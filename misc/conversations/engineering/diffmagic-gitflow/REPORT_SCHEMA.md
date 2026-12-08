@@ -57,6 +57,18 @@ The `summary.json` samples also contain `example`, `status`, `diff_component_cou
 
 `manifest.json` is also not a viewer payload. Only its already-trusted identity fields (artifact name, base/head revisions) may be cross-checked; do not copy `input_references`, checksums or free-form provenance into the projection.
 
+## Trusted changed-file metadata (independent of the analysis)
+
+An empty `diff_components` array is an **analysis** result, not evidence that the input diff had no changed files. The `complexArgument` sample is exactly this case: `result.txt` contains `Novel` lines while `diff_components` is `[]`.
+
+Therefore changed-file metadata must be derived independently from trusted input metadata, never from `components` or `files` inferred from components. The workflow that materializes `base_sha` and `head_sha` should record the authoritative changed-file list, for example the output of `git diff --name-status <base_sha> <head_sha>` (or an equivalent trusted manifest field captured from the same immutable inputs). The projection builder then:
+
+1. Reads the trusted name-status list and maps each status (`A`, `D`, `M`, `R`, `C`, `T`, ...) to a bounded `files[].change` enum.
+2. Sets `summary.changed_files` to that list's length and `summary.input_diff_status` to `present` (nonzero) or `empty` (zero).
+3. If the trusted list is missing or cannot be verified against the recorded SHAs, sets `summary.input_diff_status` to `unknown`, `summary.changed_files` to `null`, and does not emit a false zero. It may still emit component-derived `files[]` entries with `change: "unknown"`, but must not claim the repository had zero changed files.
+
+Component paths never determine the changed-file set. A path may appear in both the trusted list and the components; the trusted list is authoritative for `files[].change` and `summary.changed_files`.
+
 ## Field allowlist
 
 | Field | Type | Limits | Derivation / policy |
@@ -74,15 +86,17 @@ The `summary.json` samples also contain `example`, `status`, `diff_component_cou
 | `artifact.name` | string | 1–128 chars, `[a-z0-9][a-z0-9-]*` | Join key; must match discovered artifact exactly. |
 | `revisions.base_sha`, `head_sha` | string | 40 lowercase hex | Immutable source retrieval. |
 | `generated_at` | string | RFC 3339 UTC | Report creation time. |
-| `summary.outcome` | enum | `success`, `empty`, `failed`, `unknown` | `empty` when no components were produced. |
+| `summary.outcome` | enum | `success`, `empty_analysis`, `empty_input`, `failed`, `unknown` | `empty_analysis` when the trusted input diff had changes but analysis produced zero components; `empty_input` only when the trusted input diff had zero changed files; `success` when components were produced. Never infer either empty case from `components.length` alone. |
 | `summary.pipeline_status` | enum | `pass`, `fail`, `unknown` | Transformed from `summary.json` status; never copy notes. |
-| `summary.files_changed` | integer | 0–5,000 | `files.length`. |
-| `summary.components` | object | Counts 0–20,000 each | Counts by component `change`. |
-| `summary.changes` | object | Counts 0–50,000 each | Counts by change `kind`. |
+| `summary.input_diff_status` | enum | `present`, `empty`, `unknown` | Whether trusted changed-file metadata was available and, if so, whether it had any changed files. `unknown` when the workflow did not record it. |
+| `summary.changed_files` | integer or null | 0–5,000, or null | Count of changed files from **trusted input diff metadata** (for example `git diff --name-status <base_sha> <head_sha>` recorded by the workflow), never from `components.length`. `null` (never `0`) when the metadata is unavailable. |
+| `summary.components` | object | Counts 0–20,000 each | Counts by component `change` from the analysis result. |
+| `summary.changes` | object | Counts 0–50,000 each | Counts by change `kind` from the analysis result. |
 | `summary.novel_markers` | integer | 0–1,000,000 | Optional count only. |
 | `files[].path` | string | 1–1,024 chars, relative | Navigation only; reject absolute, `.`/`..`, backslash, NUL. |
-| `files[].change` | enum | `added`, `removed`, `modified`, `unchanged`, `unclassified` | Derived from components touching the path. |
-| `files[].base_location`, `.head_location` | object or null | Same location bounds as below | Bounding box for that file. |
+| `files[].change` | enum | `added`, `removed`, `modified`, `renamed`, `unclassified`, `unknown` | Derived from trusted input diff status (`A`, `D`, `M`, `R`, ...), not from components. Use `unknown` if the trusted status is unavailable. |
+| `files[].previous_path` | string or null | 1–1,024 chars, relative, or null | Old path for a rename from trusted diff metadata; null otherwise. |
+| `files[].base_location`, `.head_location` | object or null | Same location bounds as below | Component-derived bounding box for that file, or null when no component touches it. |
 | `components[].ref` | string | `cmp-[0-9]{6}` | Report-local, assigned in deterministic order. |
 | `components[].parent_ref` | string or null | `cmp-[0-9]{6}` or null | Raw outputs have no reliable parent; use null unless a future mapper proves it. |
 | `components[].kind` | enum | `import`, `type`, `method`, `constructor`, `field`, `variable`, `parameter`, `unknown` | Derived only from a fixed leading-keyword map; never serialize the sentence. |
@@ -120,23 +134,42 @@ Raw `position` is `line:col-col`. Interpret the line as 1-based, columns as 0-ba
 3. For each change, map `kind`; transform `from` into `base_location` and `to` into `head_location`. This from/to ↔ base/head assumption matches the rename and add samples but must be validated by the mapper tests, especially for edges that are not simple renames.
 4. Compute component and file bounding boxes from the transformed locations.
 5. Sort components deterministically (for example by `path`, `start_line`, `start_column`, then raw `component_id`) and assign `cmp-NNNNNN` refs. Do not reuse raw `component_id` values.
-6. Build `files[]` from the unique paths in the transformed components and derive each file `change`.
-7. Compute summary counts from the transformed arrays; optionally read only the `status` enum and `novel_count` integer from `summary.json`.
-8. Serialize with the fixed allowlist and validate against the schema and bounds. Run the canary checks before upload.
+6. Build `files[]` from the trusted changed-file metadata (name-status between the recorded `base_sha` and `head_sha`), not from component paths. Set each `change` from the trusted status and `previous_path` from a rename record. If the metadata is unavailable, set `summary.input_diff_status: "unknown"`, `summary.changed_files: null` and do not claim zero files.
+7. Attach component-derived `base_location`/`head_location` bounding boxes to matching files; leave them null for changed files with no components. Compute analysis summary counts from the transformed component/change arrays; optionally read only the `status` enum and `novel_count` integer from `summary.json`.
+8. Set `summary.outcome` from the trusted input status and the analysis result: `empty_input` only for a verified zero-file input diff, `empty_analysis` when the input had changes but analysis produced no components, `success` when components exist, otherwise `failed`/`unknown`.
+9. Serialize with the fixed allowlist and validate against the schema and bounds. Run the canary checks before upload.
 
-## Empty-output case
+## Empty analysis result vs empty input diff
 
-The `complexArgument` sample is `{"diff_components": []}` while its summary reports `FAIL` and three novel markers. The projection must not copy `notes` or marker text. Represent the empty case explicitly:
+These are different states and must never collapse into each other.
+
+**Empty analysis result.** The trusted input diff had one or more changed files, but analysis produced zero components. The `complexArgument` sample is exactly this: `{"diff_components": []}` while `result.txt` contains `Novel` lines and its summary reports `FAIL` and three novel markers. Represent it explicitly:
+
+- `components`: `[]`
+- `summary.outcome`: `empty_analysis`
+- `summary.input_diff_status`: `present`
+- `summary.changed_files`: the trusted changed-file count (for example `1`), never derived from `components.length`
+- `files`: the trusted changed files with their `change` from name-status; locations are `null` because no component touches them
+- `summary.pipeline_status`: transformed from the pipeline summary (`fail` for this sample, or `unknown` if absent)
+- all `summary.components` and `summary.changes` counts: `0`
+- optional `summary.novel_markers`: the count only (for example `3`); never copy marker text or `notes`
+
+**Empty input diff.** The trusted input metadata verified zero changed files:
 
 - `components`: `[]`
 - `files`: `[]`
-- `summary.outcome`: `empty`
-- `summary.pipeline_status`: transformed from the pipeline summary (`fail` for this sample, or `unknown` if absent)
-- `summary.files_changed`: `0`
+- `summary.outcome`: `empty_input`
+- `summary.input_diff_status`: `empty`
+- `summary.changed_files`: `0`
 - all `summary.components` and `summary.changes` counts: `0`
-- optional `summary.novel_markers`: the count only (for example `3`)
 
-An empty component list is valid report data, not a schema error. The viewer must show "no components produced" and must not infer source text from the summary.
+**Unknown input metadata.** The trusted changed-file list is unavailable or cannot be verified:
+
+- `summary.input_diff_status`: `unknown`
+- `summary.changed_files`: `null` (never `0`)
+- `files`: either `[]` or component-derived paths marked `change: "unknown"`; the viewer must not say "0 files changed"
+
+An empty component list is valid report data, not a schema error. The viewer must show "no components produced" without inferring source text from the summary, and must show "input changed-file metadata unavailable" when `changed_files` is null.
 
 ## Example projected JSON (derived from `funcRename`, source-free)
 
@@ -171,7 +204,8 @@ The `funcRename` sample has one `rename` component named after a method, with tw
   "summary": {
     "outcome": "success",
     "pipeline_status": "unknown",
-    "files_changed": 1,
+    "input_diff_status": "present",
+    "changed_files": 1,
     "components": {
       "added": 0,
       "removed": 0,
@@ -190,6 +224,7 @@ The `funcRename` sample has one `rename` component named after a method, with tw
     {
       "path": "Prog.java",
       "change": "modified",
+      "previous_path": null,
       "base_location": {
         "path": "Prog.java",
         "start_line": 3,
@@ -268,7 +303,54 @@ The `funcRename` sample has one `rename` component named after a method, with tw
 }
 ```
 
-`pipeline_status` is `unknown` in this example because no `summary.json` was present for `funcRename` in the inspected sample set. The identity fields are placeholders, not data from a real run.
+`pipeline_status` is `unknown` in this example because no `summary.json` was present for `funcRename` in the inspected sample set. `input_diff_status: "present"` and `changed_files: 1` are shown from an assumed trusted `git diff --name-status` record for the same base/head SHAs; if that record were absent the projection must use `"unknown"` and `null`, not `0`. The identity fields are placeholders, not data from a real run.
+
+## Example empty analysis result (`complexArgument` shape, source-free)
+
+The input diff has a changed file and the analysis produced no components. The changed file comes from trusted name-status metadata, not from `components`.
+
+```json
+{
+  "summary": {
+    "outcome": "empty_analysis",
+    "pipeline_status": "fail",
+    "input_diff_status": "present",
+    "changed_files": 1,
+    "components": { "added": 0, "removed": 0, "modified": 0, "unchanged": 0, "unclassified": 0 },
+    "changes": { "added": 0, "removed": 0, "unchanged": 0, "unclassified": 0 },
+    "novel_markers": 3
+  },
+  "files": [
+    {
+      "path": "result.txt",
+      "change": "modified",
+      "previous_path": null,
+      "base_location": null,
+      "head_location": null
+    }
+  ],
+  "components": []
+}
+```
+
+## Example empty input diff (verified zero changed files)
+
+Only use this when the trusted input metadata proves the diff changed no files. Do not use it merely because `diff_components` is empty.
+
+```json
+{
+  "summary": {
+    "outcome": "empty_input",
+    "pipeline_status": "pass",
+    "input_diff_status": "empty",
+    "changed_files": 0,
+    "components": { "added": 0, "removed": 0, "modified": 0, "unchanged": 0, "unclassified": 0 },
+    "changes": { "added": 0, "removed": 0, "unchanged": 0, "unclassified": 0 }
+  },
+  "files": [],
+  "components": []
+}
+```
 
 ## Artifact identity supplied by GitHub, not embedded in report.json
 
