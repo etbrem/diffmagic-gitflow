@@ -47,7 +47,7 @@ class MaterializeTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp) / "Files"
             root.mkdir()
-            entries = [("src/a/Main.java", "1"), ("test/a/Main.java", "2"), ("nested/deep/X.java", "3")]
+            entries = [(path, m.git_blob_sha(("data:" + path).encode())) for path in ("src/a/Main.java", "test/a/Main.java", "nested/deep/X.java")]
             def raw(_repo, _rev, path, _token):
                 return ("data:" + path).encode()
             with patch.object(m, "fetch_raw", side_effect=raw):
@@ -106,6 +106,13 @@ class MaterializeTests(unittest.TestCase):
         self.assertEqual({path for path, _ in regular}, {"safe.java", "nested/new.java"})
         self.assertEqual(skipped, 2)
 
+    def test_downloaded_content_must_match_git_blob_sha(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            with patch.object(m, "fetch_raw", return_value=b"tampered"):
+                with self.assertRaisesRegex(m.MaterializeError, "Git blob hash mismatch"):
+                    m.materialize_entries("org/repo", "a" * 40,
+                        [("src/Main.java", "0" * 40)], Path(tmp), None)
+
     def test_directory_materialization_fetches_full_repository_path(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
@@ -115,7 +122,7 @@ class MaterializeTests(unittest.TestCase):
                 return b"file"
             with patch.object(m, "fetch_raw", side_effect=raw):
                 count, size = m.materialize_entries("org/repo", "c" * 40,
-                    [("src/Main.java", "blob")], root, None,
+                    [("src/Main.java", m.git_blob_sha(b"file"))], root, None,
                     source_prefix="diff-files/0-kafka/lhs")
             self.assertEqual((count, size), (1, 4))
             self.assertEqual(calls, ["diff-files/0-kafka/lhs/src/Main.java"])
@@ -135,7 +142,9 @@ class MaterializeTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             left, right = Path(tmp) / "lhs", Path(tmp) / "rhs"
             left.mkdir(); right.mkdir()
-            with patch.object(m, "compare_paths", return_value=changes), patch.object(m, "regular_blob_paths", side_effect=lambda _repo, _rev, paths, _token: ([(p, "blob") for p in paths], 0)), patch.object(m, "fetch_raw", side_effect=raw):
+            def blobs(_repo, revision, paths, _token):
+                return [(p, m.git_blob_sha((revision[:4] + ":" + p).encode())) for p in paths], 0
+            with patch.object(m, "compare_paths", return_value=changes), patch.object(m, "regular_blob_paths", side_effect=blobs), patch.object(m, "fetch_raw", side_effect=raw):
                 stats = m.materialize_commit_pair("org/repo", "a" * 40, "b" * 40, left, right, None)
             self.assertEqual(stats["changed_paths"], 4)
             self.assertEqual({p for rev,p in calls if rev.startswith("aaaa")}, {
