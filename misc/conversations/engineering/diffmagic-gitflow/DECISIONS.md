@@ -52,3 +52,10 @@ The persistent runtime is a versioned container image. Build caches may accelera
 **Status:** Accepted.
 
 Each run uploads a downloadable artifact containing the produced Diffmagic outputs, sanitized logs, input manifest and provenance (source repository, base/head SHAs, changed paths, tool/image versions). Do not upload the full source repository by default.
+
+
+## D-008 — Distribution access is unresolved
+
+**Status:** Open.
+
+The umbrella, Java/Python and Difftastic source repositories are currently private, and `etbrem/diffmagic-gitflow` is also private. Before implementing cross-repository installation/adoption, decide how the installation workflow receives read access to all source repos, how consumer repositories are authorized to call the reusable workflow, and whether the published GHCR runtime image is private or public. Prefer a narrowly scoped GitHub App installation token or fine-grained read-only token for the build-only stage; do not expose it to analysis jobs. If the image is private, consumers need package-read access; if public, confirm that publishing the compiled runtime is intended.
