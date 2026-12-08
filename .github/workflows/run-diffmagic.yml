@@ -22,6 +22,11 @@ on:
       source_repository:
         required: true
         type: string
+      artifact_prefix:
+        description: Optional artifact-name prefix (1-32 letters, digits or hyphens)
+        required: false
+        type: string
+        default: ''
 
 permissions:
   contents: read
@@ -40,6 +45,7 @@ jobs:
           BEFORE_SHA: ${{ inputs.before_sha }}
           AFTER_SHA: ${{ inputs.after_sha }}
           SOURCE_REPOSITORY: ${{ inputs.source_repository }}
+          ARTIFACT_PREFIX: ${{ inputs.artifact_prefix }}
         run: |
           python3 - <<'PY'
           import os, re, urllib.parse
@@ -66,6 +72,9 @@ jobs:
               raise SystemExit("input_mode must be directory or commits")
           if not re.fullmatch(r"[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+", os.environ["SOURCE_REPOSITORY"]):
               raise SystemExit("Invalid source_repository")
+          prefix = os.environ["ARTIFACT_PREFIX"].lower()
+          if prefix and not re.fullmatch(r"[a-z0-9][a-z0-9-]{0,31}", prefix):
+              raise SystemExit("artifact_prefix must contain 1-32 letters, digits or hyphens and start with an alphanumeric character")
           PY
 
       - name: Require a validated runtime image before execution
