@@ -80,7 +80,7 @@ jobs:
           temp="$(mktemp -d)"
           trap 'rm -rf "$temp"' EXIT
           before=5ab9e75d20fa1fe26bf6e1245e67b093408482fc
-          after=0e4636b798cd0ff06537ca2ea8ad12c274c0d9ca
+          after=04a7dc85b080938edd577fe30be27f1ecc0a1858
           python3 .github/scripts/materialize.py --before "$before" --after "$after" --source-repository etbrem/diffmagic-gitflow --output-root "$temp/Files" > "$temp/materialization.json"
           python3 - "$temp" <<'PY'
           import json, pathlib, sys
