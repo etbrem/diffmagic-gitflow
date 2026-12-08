@@ -107,6 +107,16 @@ def main() -> None:
         assert same.returncode == 0, same.stderr
         assert same_outputs["artifact_name"] == name, (same_outputs["artifact_name"], name)
 
+        # GNU diff status 0 (identical input trees) is also a valid hash input.
+        rhs_source = files / "rhs/src/Main.java"
+        original_rhs = rhs_source.read_text(encoding="utf-8")
+        rhs_source.write_text((files / "lhs/src/Main.java").read_text(encoding="utf-8"), encoding="utf-8")
+        identical, _, identical_outputs = run_helper(base, files, label="identical")
+        assert identical.returncode == 0, identical.stderr
+        identical_manifest = json.loads((Path(identical_outputs["artifact_path"]) / "manifest.json").read_text(encoding="utf-8"))
+        assert identical_manifest["identity"]["full_hash"] == hashlib.sha256(b"").hexdigest()
+        rhs_source.write_text(original_rhs, encoding="utf-8")
+
         prefixed, _, prefixed_outputs = run_helper(base, files, prefix="Kafka", label="prefix")
         assert prefixed.returncode == 0, prefixed.stderr
         assert prefixed_outputs["artifact_name"] == "kafka-" + full_hash[:16]
@@ -126,7 +136,7 @@ def main() -> None:
         assert "Required Diffmagic output is missing or empty" in missing.stdout
         assert not missing_parent.exists()
 
-    print("Artifact staging tests passed: default/prefixed naming, deterministic hash, changed-diff identity, exact-root staging, and fail-closed missing output.")
+    print("Artifact staging tests passed: default/prefixed naming, identical/different diff identity, exact-root staging, and fail-closed missing output.")
 
 
 if __name__ == "__main__":
