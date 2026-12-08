@@ -23,7 +23,7 @@ Related documents: [DISTRIBUTION.md](DISTRIBUTION.md), [DECISIONS.md](DECISIONS.
 
 ## Options considered
 
-### Option A — Use the job context identity (`job.workflow_repository` / `job.workflow_sha`)
+### Option A — Use the job context identity (`job.workflow_repository` / `job.workflow_sha`) — REQUIRED
 
 Check out the callee repository at the exact SHA that defines the running job:
 
@@ -41,15 +41,20 @@ Check out the callee repository at the exact SHA that defines the running job:
 ```
 
 - **Pros:** No extra input; automatically tracks the `uses:` pin; works for public release hosts without a credential; separate path keeps caller files untouched; the SHA is the callee's immutable workflow commit.
-- **Cons:** `job.workflow_*` identity properties are newer and are not available on GitHub Enterprise Server; availability on the target GitHub.com runners should be confirmed during implementation. `actions/checkout` must be able to read the public release host. `hashFiles` paths and script paths must be updated to the new directory.
-- **Caveat:** The older `github.job_workflow_sha` property has a history of being unavailable/undocumented. Do not rely on it. Use the documented `job.workflow_sha` / `job.workflow_repository` pair, or the explicit input fallback.
+- **Documented availability:** The current GitHub contexts reference documents `job.workflow_repository`, `job.workflow_sha`, `job.workflow_ref` and `job.workflow_file_path`, and includes an example that checks out the reusable workflow's own source with `repository: ${{ job.workflow_repository }}` and `ref: ${{ job.workflow_sha }}`. See [Contexts reference](https://docs.github.com/en/actions/learn-github-actions/contexts#job-context). The same reference states that these properties are **not available on GitHub Enterprise Server**. So this approach is documented for GitHub.com Actions and documented as unavailable on GHES; it has **not** been executed against this project's target runners, so runtime availability there remains unverified.
+- **Cons:** Not available on GHES (per the documentation above). `actions/checkout` must be able to read the public release host. `hashFiles` paths and script paths must be updated to the new directory.
+- **Fail closed:** If the job context properties are empty/unavailable on the target platform, the job must stop with a clear error. Do not substitute caller inputs or a branch/tag.
+- **Caveat:** The older `github.job_workflow_sha` property is not part of the current contexts reference and must not be relied on. Use only the documented `job.workflow_sha` / `job.workflow_repository` pair.
 
-### Option B — Explicit pinned `release_repository` and `release_sha` inputs
+### Option B — Explicit pinned `release_repository` and `release_sha` inputs — NOT an equivalent fallback
 
-Add optional inputs (or required inputs for GHES) and validate them:
+A caller-supplied `release_repository`/`release_sha` pair **cannot prove** that the SHA matches the reusable workflow's `uses:` pin. The caller controls those inputs, so they can point at a different (or mutable) commit while still invoking this workflow. Treating them as a drop-in replacement for `job.workflow_repository`/`job.workflow_sha` would defeat the immutable-identity constraint.
+
+They are acceptable only if a **separate trusted verification mechanism** proves the inputs equal the actual `uses:` pin, and that mechanism would itself need review and testing. No such mechanism is implemented or verified here. Without it, these inputs must not be used to fetch central files.
 
 ```yaml
-- name: Checkout central support files
+# ILLUSTRATIVE ONLY — do not use without a separate trusted verification step.
+- name: Checkout central support files from caller-supplied pin
   uses: actions/checkout@v4
   with:
     repository: ${{ inputs.release_repository }}
@@ -58,8 +63,8 @@ Add optional inputs (or required inputs for GHES) and validate them:
     persist-credentials: false
 ```
 
-- **Pros:** Works where `job.workflow_*` is unavailable; explicit and auditable; no new credential for a public host.
-- **Cons:** Duplicates the pin already present in `uses:`; a caller can pass a different or mutable value, so the workflow must validate `release_sha` as a full 40-hex SHA and enforce an allowlisted `release_repository`; every release requires caller updates; drift between the `uses:` pin and `release_sha` must be detected. This is a fallback, not the default.
+- **Pros (only with a separate trusted verifier):** Could work where `job.workflow_*` is unavailable, if the verifier can prove the pair matches the `uses:` pin.
+- **Cons / rejection without a verifier:** Duplicates the pin already present in `uses:` without proving equality; a caller can pass a different or mutable value; every release requires caller updates. This is **not** a safe GHES fallback as written.
 
 ### Option C — Fetch individual files with `curl` from `raw.githubusercontent.com` at the pinned SHA
 
@@ -77,21 +82,39 @@ Rejected. In a called reusable workflow these identify the caller, not the calle
 
 ## Recommendation
 
-**Prefer Option A** (`job.workflow_repository` + `job.workflow_sha`) for GitHub.com, with **Option B as a validated fallback** when the job context is unavailable (for example GHES or an older runner). Do not use `github.job_workflow_sha`, `github.workflow_sha` or a movable ref.
+**Require Option A** (`job.workflow_repository` + `job.workflow_sha`). Do **not** use caller-supplied `release_repository`/`release_sha` as an equivalent fallback: they cannot prove the SHA matches the `uses:` pin. Do not use `github.job_workflow_sha`, `github.workflow_sha` or a movable ref. **If Option A's job context is unavailable (documented as the case on GHES), fail closed** with a clear error rather than reading caller files or a caller-selected ref.
+
+A GHES deployment would need a separately designed and verified trusted mechanism to recover the callee SHA; that mechanism is out of scope here and is explicitly **unverified**. Do not implement it by trusting caller inputs alone.
 
 Implementation outline, subject to authorization:
 
 1. Add a step that checks out `job.workflow_repository` at `job.workflow_sha` into `.diffmagic-central` with `persist-credentials: false` and a sparse checkout of `.github/scripts` and `pom.xml`.
 2. Verify the checkout: `.diffmagic-central/.github/scripts/materialize.py`, `.diffmagic-central/.github/scripts/stage-diffmagic-artifact.sh` and `.diffmagic-central/pom.xml` exist and are non-empty. Record `job.workflow_sha` in provenance.
-3. Invoke `python3 .diffmagic-central/.github/scripts/materialize.py ...` with the caller-selected `source_repository` unchanged.
-4. Use `.diffmagic-central/pom.xml` for the Maven cache key (`hashFiles('.diffmagic-central/pom.xml')`) and for installation into `Diffmagic/diffmagic/diffmagicmaven/pom.xml`.
-5. Run `bash .diffmagic-central/.github/scripts/stage-diffmagic-artifact.sh`.
-6. Keep any future caller source checkout in a separate directory with an explicit `repository`/`ref`; never let it shadow the central checkout.
-7. If Option B is used, require both inputs, validate `release_repository` against an allowlist and `release_sha` as 40 hex, and fail if they disagree with the `uses:` pin.
+3. Before checkout, require both `job.workflow_repository` and `job.workflow_sha` to be non-empty and the SHA to be 40 lowercase hex; otherwise fail the job. This is the fail-closed gate for GHES without a trusted mechanism.
+4. Invoke `python3 .diffmagic-central/.github/scripts/materialize.py ...` with the caller-selected `source_repository` unchanged.
+5. Use `.diffmagic-central/pom.xml` for the Maven cache key (`hashFiles('.diffmagic-central/pom.xml')`) and for installation into `Diffmagic/diffmagic/diffmagicmaven/pom.xml`.
+6. Run `bash .diffmagic-central/.github/scripts/stage-diffmagic-artifact.sh`.
+7. Keep any future caller source checkout in a separate directory with an explicit `repository`/`ref`; never let it shadow the central checkout.
+8. Do not add a caller-input fallback. If a future separate trusted verifier for a caller-declared pin is approved, it must be documented and tested on its own; it is not part of this proposal.
 
 Illustrative (not applied) workflow excerpt:
 
 ```yaml
+- name: Fail closed if the job workflow identity is unavailable
+  env:
+    CENTRAL_REPOSITORY: ${{ job.workflow_repository }}
+    CENTRAL_SHA: ${{ job.workflow_sha }}
+  run: |
+    set -euo pipefail
+    if [[ -z "${CENTRAL_REPOSITORY}" || -z "${CENTRAL_SHA}" ]]; then
+      echo "::error::job.workflow_repository/job.workflow_sha are unavailable on this platform. Refusing to read central support files from caller inputs or a movable ref."
+      exit 1
+    fi
+    if [[ ! "${CENTRAL_SHA}" =~ ^[0-9a-f]{40}$ ]]; then
+      echo "::error::job.workflow_sha is not a full 40-character lowercase hex SHA."
+      exit 1
+    fi
+
 - name: Checkout central support files at the pinned release commit
   uses: actions/checkout@v4
   with:
@@ -112,6 +135,22 @@ Illustrative (not applied) workflow excerpt:
     echo "Central support SHA: ${{ job.workflow_sha }}"
 ```
 
+## GitHub.com vs GitHub Enterprise Server availability
+
+What is documented (current GitHub contexts reference):
+
+- `job.workflow_repository`, `job.workflow_sha`, `job.workflow_ref` and `job.workflow_file_path` are documented properties of the `job` context, with a documented example that checks out the reusable workflow's own source.
+- The reference states that these `job.workflow_*` properties are **not available on GitHub Enterprise Server**.
+- The older `github.job_workflow_sha` property is not listed in the current contexts reference.
+
+What is not verified:
+
+- Runtime availability of these properties on this project's actual GitHub.com runners (or any GHES instance) was **not** exercised here; no live workflow was run.
+- Whether a future GHES version changes the documented limitation was not checked and is **unverified**.
+- A trusted, non-caller-input way to recover the callee SHA on GHES is **not** designed, implemented or verified in this proposal.
+
+Consequence: the fix is specified for the documented GitHub.com behavior and must fail closed everywhere the identity is unavailable. Do not silently downgrade to caller-supplied inputs.
+
 ## Private-repository access
 
 The proposal does not solve private central hosting by itself.
@@ -129,10 +168,11 @@ All tests below are un-executed. They require explicit authorization to change t
 4. **Shadowing:** add decoy files with the same names to the consumer repo and confirm they are ignored.
 5. **Source scope:** confirm `source_repository`, `before`/`after` and directory selectors still materialize only the caller-selected source, and that the central checkout does not appear in the materialized inputs.
 6. **Cache identity:** confirm the Maven cache key uses the central POM hash and that a central POM change invalidates it.
-7. **Fail closed:** force an unresolvable/invalid central SHA or repository and confirm a clear failure with no fallback to caller files.
-8. **Private-host behavior:** confirm a public consumer cannot call a private host, and that the approved public-host path works. Do not change visibility during the test.
-9. **Least privilege:** inspect logs/artifacts for credentials, tokens or source leakage; confirm `persist-credentials: false`.
-10. **Rollback:** confirm reverting the workflow restores the current behavior without changing consumer files.
+7. **Fail closed:** force `job.workflow_repository`/`job.workflow_sha` to be unavailable (for example emulate the documented GHES limitation) and confirm the job fails clearly with no fallback to caller files or a movable ref. Also force an invalid/non-40-hex SHA.
+8. **Caller inputs ignored:** pass a deliberately wrong caller-supplied `release_repository`/`release_sha` pair (if any such inputs exist) and confirm they cannot influence the checkout; the identity must come only from the job context.
+9. **Private-host behavior:** confirm a public consumer cannot call a private host, and that the approved public-host path works. Do not change visibility during the test.
+10. **Least privilege:** inspect logs/artifacts for credentials, tokens or source leakage; confirm `persist-credentials: false`.
+11. **Rollback:** confirm reverting the workflow restores the current behavior without changing consumer files.
 
 ## Authorization and scope
 
