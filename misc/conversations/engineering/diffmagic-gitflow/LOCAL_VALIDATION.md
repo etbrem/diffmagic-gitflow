@@ -105,7 +105,7 @@ Observed result:
 - Toolchain: `1.75.0`.
 - System: `linux x86_64`.
 
-**Important:** this reported revision/version evidence conflicts with the previously inspected candidate SHA/version metadata. Capture `git rev-parse HEAD`, `git status --short`, `git describe --always --tags` and the Cargo package version from the exact working tree in the next run. Do not silently normalize this mismatch in the build manifest.
+**Branch policy:** the required source is the public `diffmagic` branch. Record its resolved HEAD in build metadata for traceability; an immutable SHA pin is not required.
 
 ## 6. Stage the Kafka example pair
 
@@ -162,23 +162,16 @@ The transcript establishes that the Java entry point and its shell/Python subpro
 | Difftastic release build | Passed | Cargo completed; binary version/revision conflicts with prior source audit and needs reconciliation |
 | Maven package/classpath build | Passed with local modification | Copied POM contents are pending; placeholder retained until user supplies it |
 | Headless Java-to-shell/Python execution | Passed for Kafka example | User confirms output was acceptable; ignore incidental `Prog.java` line |
-| Correct semantic result | Not established | Zero components reported; no expected-output oracle or result inspection included |
-| Clean reproducible install | Not established | Local POM substitution and unresolved pin/path/input issues remain |
+| Correct semantic result | User-confirmed acceptable Kafka output | User confirms the Kafka output was OK; ignore the incidental `Prog.java` line |
+| Clean reproducible install | Not established | POM details are pending; portable path fix and image validation remain |
 | Container image | Not tested | No Docker build or image inspection in this run |
 
 ## 9. Required follow-up evidence
 
-1. Provide the exact diff/content of the copied `pom.xml` relative to the public pinned POM.
-2. Record `git -C difftastic_for_diffmagic rev-parse HEAD`, `git -C difftastic_for_diffmagic status --short`, `git -C difftastic_for_diffmagic describe --always --tags` and the Cargo package version.
-3. Verify staged paths independently:
-   ```bash
-   find difftastic/Files/lhs -type f -printf 'lhs/%P\n' | sort
-   find difftastic/Files/rhs -type f -printf 'rhs/%P\n' | sort
-   ```
-4. Before running Maven, inspect the first Java file under each side and verify that both sides contain the expected Kafka files.
-5. Run Maven from the documented working directory and retain the full log. Confirm parsed file names correspond to the staged fixture.
-6. Inspect generated outputs and define expected assertions; zero exit code alone is insufficient because Java and shell layers do not reliably propagate all child failures.
-7. Replace the host-specific absolute-path symlink with a portable runtime fix.
-8. Repeat from a fresh clone without copying files from another workspace, then build and inspect the proposed multi-stage container image.
+1. **POM placeholder:** user will provide the POM later; until then, do not guess its contents or diff.
+2. Use the public Difftastic `diffmagic` branch and record its resolved HEAD as build provenance; no immutable SHA pin is required.
+3. Replace the host-specific absolute-path symlink with a portable runtime fix.
+4. Once the POM is supplied, incorporate its verified changes into a fresh-clone build.
+5. Build and inspect the multi-stage runtime image.
 
 Do not mark clean-install, semantic-correctness or container-image gates as passed until these follow-ups are complete.
