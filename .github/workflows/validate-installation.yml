@@ -182,11 +182,11 @@ jobs:
 
       - name: Build Java/Maven project
         if: steps.maven-build-cache.outputs.cache-hit != 'true'
-        working-directory: Diffmagic/diffmagicmaven
+        working-directory: Diffmagic/diffmagic/diffmagicmaven
         run: mvn -B -q package dependency:build-classpath -Dmdep.outputFile=cp.txt
 
       - name: Validate cached or freshly built Java outputs
-        working-directory: Diffmagic/diffmagicmaven
+        working-directory: Diffmagic/diffmagic/diffmagicmaven
         run: |
           test -s target/classes/Main.class
           test -s cp.txt
