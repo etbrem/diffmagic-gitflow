@@ -191,7 +191,7 @@ Its current sequence is:
 7. Fetch only `change_viewer/diff-files/` at the pinned fixture commit and stage the Kafka pair.
 8. Create the known temporary WSL-path symlink on the ephemeral runner, execute Maven's `compile exec:java`, and fail the job if expected output files are missing or empty.
 
-The workflow is currently a validation harness, not the production runtime or issue-command executor. It deliberately uses the same absolute-path workaround as the local run; this does not close the portable-path issue. It has not yet been run successfully on GitHub Actions, so its status remains implemented-but-unverified.
+The workflow is a validation harness, not the production runtime or issue-command executor. It deliberately uses the same absolute-path workaround as the local run; this does not close the portable-path issue. GitHub Actions run `48115315642` completed successfully before artifact staging was added; the artifact implementation requires a subsequent run.
 
 ### Output contract and future artifact
 
