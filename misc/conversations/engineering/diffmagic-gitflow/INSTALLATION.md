@@ -14,7 +14,7 @@ The execution target is a GitHub-hosted ephemeral Linux runner. A separate persi
 |---|---|---|
 | Umbrella | `https://github.com/Diffmagic/Diffmagic.git` | `main` at `cd663e03084108d6290bf93d6c46629e6d3d5b60` |
 | Java/JDT + Python | `https://github.com/Bitroix1/diffmagic.git` | Umbrella gitlink `aa35f2546c879a247102c7b7365a818cab32f572` |
-| Customized Difftastic | `https://github.com/peleghila/difftastic_for_diffmagic.git` | Umbrella gitlink `5db893726257c79ead436867f4d2e9ec4fbef06d`; use public `diffmagic` branch at resolved SHA `c83b1885c57b4fa3ff568e78a789f1ec072904dd` |
+| Customized Difftastic | `https://github.com/peleghila/difftastic_for_diffmagic.git` | Start from the umbrella gitlink, then fetch and check out the public `diffmagic` branch; record the resolved HEAD as build provenance (no separate immutable SHA requirement) |
 | Change-viewer examples only | `https://github.com/Bitroix1/change_viewer.git` | Read only `diff-files/` at `e726e9a64ebe5a889d9015d28ce3e6665394c279`; do not initialize or build the repository |
 
 The umbrella's pinned `main` commit has public HTTPS mappings in `.gitmodules`. The three gitlinks match the SHAs above.
@@ -174,6 +174,39 @@ The inspected Difftastic `Cargo.toml` at the selected `diffmagic` branch identif
 
 The earlier evidence text describing version `0.16.0` and edition `2018` was stale and is superseded by this source inspection.
 
+
+
+## GitHub Actions installation validation
+
+The workflow `.github/workflows/validate-installation.yml` is intended to reproduce the known Kafka smoke run on a fresh `ubuntu-24.04` runner.
+
+Its current sequence is:
+
+1. Check out this Gitflow repository so the committed root `pom.xml` is available.
+2. Install Maven, native build prerequisites and the distribution-provided `python3-networkx` package.
+3. Clone the public umbrella at `cd663e03084108d6290bf93d6c46629e6d3d5b60`; initialize only `diffmagic` and `difftastic_for_diffmagic`; leave the `change_viewer` gitlink uninitialized.
+4. Fetch/check out the public Difftastic `diffmagic` branch and record its resolved HEAD.
+5. Build Difftastic with Rust 1.75.0.
+6. Copy the repository-root `pom.xml` into `Diffmagic/diffmagic/diffmagicmaven/pom.xml`, then build with Temurin Java 21.
+7. Fetch only `change_viewer/diff-files/` at the pinned fixture commit and stage the Kafka pair.
+8. Create the known temporary WSL-path symlink on the ephemeral runner, execute Maven's `compile exec:java`, and fail the job if expected output files are missing or empty.
+
+The workflow is currently a validation harness, not the production runtime or issue-command executor. It deliberately uses the same absolute-path workaround as the local run; this does not close the portable-path issue. It has not yet been run successfully on GitHub Actions, so its status remains implemented-but-unverified.
+
+### Output contract and future artifact
+
+The current workflow checks for these generated files somewhere under the umbrella checkout:
+
+- `lhs.json`, `rhs.json`;
+- `result.txt` (singular; this is the filename used by the inspected Difftastic script, not `results.txt`);
+- `log.txt`;
+- `diff_components.json`, `diff_nodes.json`;
+- `precomputed_diffs.json`.
+
+It also prints any discovered `output.json`, but does not require it because no producing stage/path has yet been verified. The exact output inventory must be confirmed by a real Actions run.
+
+A subsequent change should gather the confirmed outputs into a dedicated directory and upload that directory with `actions/upload-artifact`. Include the source/toolchain provenance and diagnostic logs alongside the pipeline products. Do not add artifact upload until the paths and output contract have been confirmed; avoid wildcard-uploading unrelated source/build files.
+
 ## Runtime image design
 
 Use a multi-stage Dockerfile.
@@ -219,7 +252,7 @@ A user-run Linux session has now demonstrated the following steps: public umbrel
 This is **partial validation**, not yet a clean reproducible installation:
 
 - The user checked out the moving `diffmagic` branch but did not record its post-checkout SHA. The binary reported revision `5db893726`, which conflicts with the previously audited candidate SHA `c83b1885c57b4fa3ff568e78a789f1ec072904dd`; reconcile before pinning the build.
-- The user copied `pom.xml` from another local checkout before Maven ran. The copied file's diff against the public pinned POM is unknown; therefore the public POM has not been proven to build unchanged.
+- The local run copied `pom.xml` from another local checkout before Maven ran; the transcript did not capture that file's contents. PR #3 has since added a root `pom.xml` to this Gitflow repository. The Actions workflow now copies this committed root POM into the upstream Maven project and builds with Java 21. This makes the CI input explicit, but does not prove the committed file is byte-identical to the POM used in the earlier local run.
 - The Rust code's hardcoded `/mnt/c/Users/Bitroix/...` path was satisfied with a host-specific symlink. A portable runtime fix remains necessary.
 - The user confirms the Kafka output was OK and explicitly says to ignore the incidental `Prog.java` log line. Do not treat it as a fixture failure. The RHS `find` output repeats the `lhs/` prefix in the pasted transcript; retain it as a transcript anomaly, not a blocker.
 - No Docker image was built or inspected.
