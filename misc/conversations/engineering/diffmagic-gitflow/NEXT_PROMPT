@@ -1,39 +1,64 @@
-Continue the Diffmagic GitHub Actions Gitflow project. Start by reading:
+Diffmagic Gitflow — Continue Consumer Integration Proofs
 
-- misc/conversations/engineering/diffmagic-gitflow/README.md
-- INDEX.md, PROGRESS.md, DECISIONS.md
-- DISTRIBUTION.md and GITHUB_PAGES.md
-- ARCHITECTURE.md, POC.md, INSTALLATION.md, SECURITY.md, EVIDENCE.md, PLAN.md
-- misc/playbooks/conversations.md and misc/playbooks/plan.md
+Repository: etbrem/diffmagic-gitflow
+Documentation PR: #4, branch docs/manual-install-github-pages
+Execution PR: #2, branch gitflow/issue-comment-bootstrap
+Documentation directory: misc/conversations/engineering/diffmagic-gitflow/
 
-Related product exploration:
-- personal34/ws-diffmagic PR #11
-- misc/conversations/distribution/github-pr-viewer/ in that repository
+Start by inspecting the live repository, branches, PRs, checks and docs. Do not assume the SHAs below are still current.
 
-## Current accepted direction
+## Read first
 
-- First release uses **manual workflow installation**. Consumer repository owners add the thin caller workflow themselves. Do not implement automatic setup PRs or App-driven repository file writes.
-- Each consumer repo's caller workflow triggers on pull_request and calls a centrally maintained reusable workflow pinned to an immutable SHA.
-- The reusable workflow runs in the caller repository context and uploads the report artifact to that repository/run.
-- GitHub Pages is the preferred host for a generic static viewer frontend.
-- The browser should authenticate the human reviewer and retrieve the exact private Actions artifact and immutable source revisions directly from GitHub.
-- No report database, source proxy, external report storage or persistent execution server is planned.
-- Pages assets are public and must contain only generic viewer code. Never deploy raw pipeline outputs, source, diffs, logs, credentials or report payloads to Pages.
-- A minimal auth-only callback may be required for GitHub App web authorization because token exchange requires a client secret. It must never proxy source/report data.
-- PR #2 remains open, draft and unmerged.
+- README.md and INDEX.md
+- DISTRIBUTION.md
+- GITHUB_PAGES.md
+- REPORT_SCHEMA.md
+- DECISIONS.md and PROGRESS.md
+- SECURITY.md and the current reusable workflow definition for read-only contract inspection
 
-## Important technical gates
+## Accepted constraints
 
-1. The current reusable workflow host repository is private. Public consumer repositories cannot call a private reusable workflow. Decide the public release repository before publishing the caller template; do not change visibility without explicit approval.
-2. Verify browser CORS, redirect handling and ZIP parsing for private Actions artifact downloads from a Pages origin.
-3. Prove two independently authorized users can retrieve the same private report and source; prove an unauthorized user is denied.
-4. Define a versioned, allowlisted viewer report projection separately from current raw pipeline outputs. The current artifact contains raw outputs/input diff and must not be mirrored to public Pages.
-5. Decide the GitHub App web auth callback/token handoff and browser token storage policy. Do not ship a client secret or private key in static assets.
-6. Verify Check Run creation from the caller workflow using GITHUB_TOKEN with checks: write; otherwise use a job summary/PR-comment fallback.
-7. Define fork PR policy, retention/expiry states, rerun identity and stale-link behavior.
+- Manual consumer installation only; no setup PR, App-driven workflow-file writes or Contents: write onboarding permission.
+- Thin caller workflow invokes a central workflow_call reusable workflow pinned to a full immutable SHA.
+- The reusable workflow runs in the caller repository context and uploads artifacts there.
+- GitHub Pages is the preferred host for generic static assets only.
+- The browser authenticates as the human and retrieves private artifacts/source directly from GitHub.
+- No report database, source proxy, artifact proxy, external report storage or report backend.
+- A minimal auth-only Worker may exchange GitHub App authorization codes; it must not handle report/source payloads.
+- Raw pipeline outputs and input diffs must not be deployed to Pages. Use the versioned allowlisted projection in REPORT_SCHEMA.md.
+- Do not change repository visibility without explicit approval.
+- Do not merge PR #2 or PR #4. Preserve PR #4's base on PR #2.
 
-## Scope constraints
+## Verified findings to carry forward
 
-The user explicitly paused pipeline work. Do not fix the Java/JDT, Difftastic or Python pipeline and do not run further pipeline tests. Do not modify existing execution workflows or implement the viewer/auth callback unless explicitly requested. Continue with product architecture and bounded browser/auth/API proofs only when authorized.
+1. Current repository is private; public consumer repositories cannot call its private reusable workflow. A public release host must be approved/designated.
+2. GitHub REST API supports CORS for cross-origin AJAX and its preflight sample allows Authorization.
+3. Artifact download API is GET /repos/{owner}/{repo}/actions/artifacts/{artifact_id}/zip, requires Actions: read for a GitHub App user token, returns 302, and the temporary Location URL expires after one minute.
+4. CORS behavior of the final artifact-storage host and browser ZIP extraction are not yet proven.
+5. Contents API supports ?ref=<full-commit-sha> with Contents: read for immutable source retrieval.
+6. GitHub App user-token permissions/resources are the intersection of the app's and user's access. Browser web auth uses state + PKCE S256 but code exchange requires client_secret. Use an exchange-only Worker, no offline_access, memory-only access token (8-hour default lifetime), and no data proxy.
+7. Device Flow is intended for headless/no-browser apps; web application flow is recommended for browser apps.
+8. Check Runs require a GitHub App installation/user token with Checks: write. GITHUB_TOKEN is an installation token for the Actions GitHub App, so a separate caller job with checks: write and actions: read is supported in principle; integration test pending.
+9. Fork PRs should be skipped in first release: current workflow has one source_repository for both SHAs, while fork base/head may live in different repos; fork pull_request tokens are read-only by default.
+10. Critical arbitrary-consumer blocker: current reusable workflow checks out without explicit repository/ref and then reads central .github/scripts and root pom.xml. In reusable workflow context, github context is caller-associated. It must explicitly fetch central support files at the immutable release revision before consumer use. This was found by inspection; do not fix it without authorization.
 
-Preserve the legacy Java/JDT -> customized Difftastic -> Python pipeline and its existing identity/matching semantics. Do not redesign it. Do not merge PR #2.
+## Next tasks
+
+A. Plan/run an isolated browser proof only if a browser environment and disposable test repository are available:
+- Static test page on a Pages origin.
+- Private harmless artifact.
+- Two authorized GitHub users and one unauthorized user.
+- Record preflight, API 302, final redirect CORS, ZIP response and in-browser extraction.
+- Verify Contents API reads a harmless file at a full immutable SHA.
+- Test fresh redirects, expiry, deletion and access revocation.
+Do not use a backend proxy to make the proof pass. If browser access is unavailable, document exactly what remains unproven.
+
+B. Refine REPORT_SCHEMA.md only after read-only inspection of representative output shapes. Do not copy raw fields by default. Keep the projection source-free and bounded.
+
+C. Design/test the caller-owned Check Run publisher job, without modifying the execution pipeline. Use the reusable workflow artifact_name output plus exact run ID/attempt to discover the artifact; create a Check Run on the PR head SHA with details_url pointing to the exact viewer URL. Keep job summary/comment fallback.
+
+D. Prepare a separately scoped proposal for resolving the reusable-workflow self-checkout issue. The central workflow must obtain its own scripts/POM at the exact release commit, while source retrieval remains scoped to the caller repo. Do not modify run-diffmagic.yml or related execution workflows until explicitly authorized.
+
+## Strict scope
+
+Do not modify materialize.py, run-diffmagic.yml, install-diffmagic.yml, validation workflows, artifact staging scripts, Java, Difftastic, Python or shell pipeline code. Do not run pipeline tests, rebuild caches, merge PRs, change visibility, or implement an App that writes to consumer repos. Keep work to consumer contract, report projection design, static viewer/auth proof and documentation.
