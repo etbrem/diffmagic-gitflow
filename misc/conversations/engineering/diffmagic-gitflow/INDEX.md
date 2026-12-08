@@ -16,6 +16,9 @@
 | Build the runtime image | INSTALLATION, SECURITY, EVIDENCE |
 | Design first-release distribution | DISTRIBUTION, DECISIONS, SECURITY |
 | Design/implement the static viewer | GITHUB_PAGES, REPORT_SCHEMA, DISTRIBUTION, plus the ws-diffmagic PR-viewer workspace |
+| Run the isolated browser artifact proof | BROWSER_PROOF, GITHUB_PAGES, proof/artifact-proof.html |
+| Design/verify PR status publishing | CHECK_RUN_PUBLISHER, DISTRIBUTION, REPORT_SCHEMA |
+| Plan the reusable-workflow self-checkout fix | SELF_CHECKOUT_PROPOSAL, DISTRIBUTION, SECURITY |
 | Fix upstream Diffmagic execution | EVIDENCE, INSTALLATION, then inspect current source at pinned commits |
 | Review safety | SECURITY, DISTRIBUTION, GITHUB_PAGES, REPORT_SCHEMA |
 | Continue project planning | PLAN, PROGRESS, DECISIONS |
@@ -34,6 +37,10 @@
 - First-release user onboarding, manual workflow setup, reusable workflow and report lifecycle: [DISTRIBUTION.md](DISTRIBUTION.md)
 - GitHub Pages hosting, browser API access and authentication boundary: [GITHUB_PAGES.md](GITHUB_PAGES.md)
 - Versioned source-free report projection: [REPORT_SCHEMA.md](REPORT_SCHEMA.md)
+- Isolated browser artifact-download proof plan (all rows UNPROVEN): [BROWSER_PROOF.md](BROWSER_PROOF.md)
+- Static proof harness, not deployed: [proof/artifact-proof.html](proof/artifact-proof.html)
+- Caller-owned Check Run publisher design (integration UNPROVEN): [CHECK_RUN_PUBLISHER.md](CHECK_RUN_PUBLISHER.md)
+- Reusable-workflow self-checkout proposal (not implemented): [SELF_CHECKOUT_PROPOSAL.md](SELF_CHECKOUT_PROPOSAL.md)
 - Current status: [PROGRESS.md](PROGRESS.md)
 
 The related viewer exploration in `personal34/ws-diffmagic` is documented in its `misc/conversations/distribution/github-pr-viewer/` workspace, especially PR #11. This Gitflow workspace records the execution/distribution decisions specific to this repository.

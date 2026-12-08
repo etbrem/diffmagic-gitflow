@@ -1,15 +1,14 @@
 # Progress
 
-**Current status (2026-12-08):** PR #2 and PR #4 remain open, draft and unmerged. PR #4 remains stacked on PR #2. The user has paused execution-pipeline work and is focusing on arbitrary-repository consumption and report viewing.
+**Current status (2026-12-09):** PR #2 and PR #4 remain open, draft and unmerged. PR #4 remains stacked on PR #2. The user has paused execution-pipeline work and is focusing on arbitrary-repository consumption and report viewing.
 
-## Repository and PR state verified this session
+## Repository and PR state
 
 - Repository: `etbrem/diffmagic-gitflow`, private; default branch `main`.
-- `main` HEAD: `97f1f4dae787cccdcb9e1eca2ff4140d3ad6aea4`.
-- PR #2: `gitflow/issue-comment-bootstrap` at `a53f2a8feb5858ba96fe84f4337df37c833757b9`, base `main` at `97f1f4d`; open, draft, unmerged, reported mergeable.
-- PR #4: `docs/manual-install-github-pages` (current tip tracked by PR #4), base `gitflow/issue-comment-bootstrap` at `a53f2a8feb5858ba96fe84f4337df37c833757b9`; open, draft, unmerged, reported mergeable.
-- Branch refs matched the PR head SHAs at inspection time.
-- PR #2 changes 15 files; PR #4 changes 8 documentation files.
+- PR #2: `gitflow/issue-comment-bootstrap`, open, draft, unmerged, reported mergeable; base `main`.
+- PR #4: `docs/manual-install-github-pages`, open, draft, unmerged, reported mergeable; base `gitflow/issue-comment-bootstrap`.
+- Branch head SHAs are intentionally not recorded here; they go stale. Re-check branches, PRs and checks at the start of each session.
+- At the 2026-12-08 inspection, PR #2 changed 15 files and PR #4 changed 8 documentation files.
 - No issue comments, PR conversation comments, submitted reviews or inline review threads were returned for either PR.
 - The head commits had zero Check Runs and no workflow runs returned by the commit/event lookup.
 - The only open issue returned was #1, “Bootstrap Diffmagic installation and issue-comment Gitflow”.
@@ -33,6 +32,18 @@ The existing artifact has seven raw pipeline outputs, `input-diff.patch`, `prove
 - [x] Check Runs are supported in principle by the documented GitHub App installation token + Checks: write model; an actual publisher-job test remains pending.
 - [ ] Designate/approve a public release host and SHA pinning process.
 
+## Consumer integration proof/design work added (2026-12-09)
+
+- [x] Added [BROWSER_PROOF.md](BROWSER_PROOF.md): an executable, isolated Pages-origin proof plan for a private harmless artifact, two authorized users, one unauthorized user, redirect/CORS/ZIP extraction, immutable Contents reads, expiry, deletion and revocation. Every evidence row is `UNPROVEN`; no browser proof was run.
+- [x] Added [proof/artifact-proof.html](proof/artifact-proof.html): a dependency-free static harness that calls `api.github.com` directly, holds a pasted token in memory only, follows the browser redirect, parses the ZIP in memory and logs observable status/headers. It is **not deployed** and has not been executed. The exchange-only auth flow is a TODO.
+- [x] Refined [REPORT_SCHEMA.md](REPORT_SCHEMA.md) after read-only inspection of the sample shapes: field-level audit of source-bearing raw fields (`content`, `component_name`, `edge_label`, `edge_label_full`, `java_id`, `type`), a versioned allowlist with bounds, the empty-output case, and a source-free projected example derived from `funcRename`. No mapper was implemented.
+- [x] Added [CHECK_RUN_PUBLISHER.md](CHECK_RUN_PUBLISHER.md): caller-owned publisher job design using `artifact_name` + exact run ID/attempt, `actions: read` + `checks: write`, exact viewer `details_url`, job-summary/comment fallback and fork skipping. Integration test is `UNPROVEN`.
+- [x] Added [SELF_CHECKOUT_PROPOSAL.md](SELF_CHECKOUT_PROPOSAL.md): separately scoped proposal for finding 10 using `job.workflow_repository`/`job.workflow_sha` (with a validated explicit-pin fallback), the private-host constraint, options and test plan. Not implemented; requires I B authorization to modify `run-diffmagic.yml`.
+- [ ] Execute the browser proof when a Pages origin, disposable private repository, test App and three test users exist.
+- [ ] Implement and test the source-free projection mapper and its canary/limits tests.
+- [ ] Run the Check Run publisher integration test in a disposable consumer repository.
+- [ ] Obtain authorization for, then implement and test, the self-checkout fix.
+
 ## Browser retrieval and authentication findings
 
 - [x] GitHub REST API documents CORS for AJAX requests from any origin, including Authorization in the preflight example.
@@ -40,7 +51,8 @@ The existing artifact has seven raw pipeline outputs, `input-diff.patch`, `prove
 - [x] Artifact download returns HTTP 302 to a temporary URL that expires after one minute.
 - [x] Contents API supports immutable ref selection and Contents: read for source files.
 - [ ] CORS on the redirected artifact-storage host and browser ZIP extraction are unproven.
-- [ ] No isolated Pages-origin browser proof was run in this session; no authenticated browser session was available.
+- [x] Wrote an executable isolated proof plan and a not-deployed harness. It has not been run; all evidence rows remain `UNPROVEN`.
+- [ ] No isolated Pages-origin browser proof was run; no browser, disposable repository, test App or set of test users was available.
 - [x] GitHub App user access tokens are the right user-boundary model: resource access/permissions are the intersection of the app's and user's grants.
 - [x] Browser web auth requires the App client secret for code exchange; recommended design is a minimal exchange-only Worker.
 - [x] Default user access token lifetime is 8 hours; do not request offline_access or persist refresh tokens for the initial viewer.
@@ -53,7 +65,8 @@ The existing artifact has seven raw pipeline outputs, `input-diff.patch`, `prove
 - [x] Defined an allowlist of repository/PR/run/revision identity, summary counts, component enums and file/line navigation.
 - [x] Artifact ID, digest, size, created_at and expires_at are joined from GitHub API metadata after upload; the artifact ID is not self-embedded in report.json.
 - [x] Explicitly excluded source text, symbol names, literals, raw outputs, raw node identifiers, diff hunks and logs.
-- [ ] Audit representative raw outputs and design a deterministic projection mapper. This is a separate report-projection task; do not alter the semantic pipeline.
+- [x] Audited the representative raw shapes (`funcRename`, `classRename`, `intersectingChanges`, `0-kafka`, `complexArgument`) read-only and refined the allowlist, bounds, empty-output case and source-free example in REPORT_SCHEMA.md.
+- [ ] Implement the deterministic projection mapper, JSON Schema and canary/limits tests. This is a separate report-projection task; do not alter the semantic pipeline.
 
 ## Existing execution validation (not reopened)
 
@@ -66,14 +79,14 @@ The existing artifact has seven raw pipeline outputs, `input-diff.patch`, `prove
 ## Next design/proof sequence
 
 1. Approve a public release host (without changing visibility of this repository).
-2. Resolve the reusable-workflow self-checkout/support-file issue in a separately authorized workflow change.
-3. Run the isolated Pages-origin private artifact CORS/redirect/ZIP proof.
+2. Obtain authorization for, then resolve, the reusable-workflow self-checkout/support-file issue in a separately authorized workflow change (proposal in SELF_CHECKOUT_PROPOSAL.md).
+3. Provision the browser-proof prerequisites and run the isolated Pages-origin private artifact CORS/redirect/ZIP proof (plan in BROWSER_PROOF.md; currently all `UNPROVEN`).
 4. Run immutable source retrieval at base/head SHAs and verify unauthorized denial.
 5. Implement/test the auth-only code-exchange Worker after the App registration and callback model are approved.
-6. Confirm the report projection mapping from representative raw outputs without changing the pipeline.
-7. Test a separate caller publisher job using `GITHUB_TOKEN`, `checks: write`, and `actions: read`.
+6. Implement the report projection mapper, schema and canary/limits tests from the refined REPORT_SCHEMA.md contract.
+7. Run the separate caller publisher integration test using `GITHUB_TOKEN`, `checks: write`, and `actions: read` (design in CHECK_RUN_PUBLISHER.md).
 8. Finalize retention, rerun, missing-artifact and stale-link UX.
 
 ## Scope boundary
 
-No execution workflow, `materialize.py`, artifact staging script, Java, Difftastic, Python or shell pipeline code was modified. No pipeline tests were run. No PR was merged and no repository visibility was changed.
+No execution workflow, `materialize.py`, artifact staging script, Java, Difftastic, Python or shell pipeline code was modified. No pipeline tests, browser proofs, GitHub API calls, Check Run integrations or workflow self-checkout changes were run. The proof harness was not deployed. No PR was merged, no GitHub API was called and no repository visibility was changed. All work in this session was documentation and a static harness under `misc/conversations/engineering/diffmagic-gitflow/`.

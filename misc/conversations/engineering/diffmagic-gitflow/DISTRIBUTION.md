@@ -23,7 +23,7 @@ The caller repository's Actions settings must allow the selected reusable workfl
 
 ## Current reusable-workflow contract (read-only inspection)
 
-At PR #2 head `a53f2a8feb5858ba96fe84f4337df37c833757b9`, `.github/workflows/run-diffmagic.yml` declares:
+At the inspected PR #2 head (branch head SHAs are deliberately not recorded here because they go stale), `.github/workflows/run-diffmagic.yml` declares:
 
 | Input | Required | Meaning |
 |---|---:|---|
@@ -36,7 +36,7 @@ At PR #2 head `a53f2a8feb5858ba96fe84f4337df37c833757b9`, `.github/workflows/run
 
 Exactly one selector is required per side. Supported pairs include directory/directory, commit/commit and mixed directory/commit. The current reusable workflow exposes `artifact_name`, `artifact_path` and `artifact_run_url` outputs. The artifact name is derived from the materialized diff hash and optional prefix.
 
-**Consumer integration blocker found:** the current reusable workflow's checkout step uses `actions/checkout@v4` without a `repository` or `ref`, then reads `.github/scripts/materialize.py`, `.github/scripts/stage-diffmagic-artifact.sh` and root `pom.xml`. In a reusable workflow, the `github` context is associated with the caller workflow. A default checkout therefore checks out the caller repository, not automatically the repository containing the reusable workflow. These central support files will not exist in an arbitrary consumer repository. Before external use, the reusable workflow must explicitly obtain its own pinned support files. This was identified by read-only inspection; no workflow was changed. See [reusable workflow context semantics](https://docs.github.com/en/actions/reference/workflows-and-actions/reusing-workflow-configurations#github-context) and [checkout action inputs](https://github.com/actions/checkout).
+**Consumer integration blocker found:** the current reusable workflow's checkout step uses `actions/checkout@v4` without a `repository` or `ref`, then reads `.github/scripts/materialize.py`, `.github/scripts/stage-diffmagic-artifact.sh` and root `pom.xml`. In a reusable workflow, the `github` context is associated with the caller workflow. A default checkout therefore checks out the caller repository, not automatically the repository containing the reusable workflow. These central support files will not exist in an arbitrary consumer repository. Before external use, the reusable workflow must explicitly obtain its own pinned support files. This was identified by read-only inspection; no workflow was changed. A separately scoped proposal is in [SELF_CHECKOUT_PROPOSAL.md](SELF_CHECKOUT_PROPOSAL.md). See [reusable workflow context semantics](https://docs.github.com/en/actions/reference/workflows-and-actions/reusing-workflow-configurations#github-context) and [checkout action inputs](https://github.com/actions/checkout).
 
 ## Recommended first-release caller
 
@@ -101,7 +101,7 @@ The artifact API metadata is the authoritative source for `artifact_id`, `create
 
 A Check Run is the preferred PR integration: associate it with the PR head SHA, set a concise title/summary and set `details_url` to the exact viewer URL. Use an external ID such as `diffmagic:<run_id>:<run_attempt>` to correlate the check to the workflow attempt.
 
-The Checks REST API requires a GitHub App installation or user token with `Checks: write`. GitHub documents that Actions' `GITHUB_TOKEN` is itself a GitHub App installation access token; therefore a separate caller job with `checks: write` is a supported candidate, not a PAT requirement. The current reusable workflow declares only `contents: read`, so it cannot elevate its token. A separate caller-owned publisher job can request `checks: write` and `actions: read`, discover the exact artifact using the workflow output, and create the Check Run. This is documented API compatibility, not yet an end-to-end integration test.
+The Checks REST API requires a GitHub App installation or user token with `Checks: write`. GitHub documents that Actions' `GITHUB_TOKEN` is itself a GitHub App installation access token; therefore a separate caller job with `checks: write` is a supported candidate, not a PAT requirement. The current reusable workflow declares only `contents: read`, so it cannot elevate its token. A separate caller-owned publisher job can request `checks: write` and `actions: read`, discover the exact artifact using the workflow output, and create the Check Run. This is documented API compatibility, not yet an end-to-end integration test. The concrete design and viewer URL format are in [CHECK_RUN_PUBLISHER.md](CHECK_RUN_PUBLISHER.md).
 
 References: [Create a check run](https://docs.github.com/en/rest/checks/runs#create-a-check-run), [GITHUB_TOKEN](https://docs.github.com/en/actions/concepts/security/github_token), [workflow permissions](https://docs.github.com/en/actions/reference/workflows-and-actions/workflow-syntax#permissions).
 
@@ -135,7 +135,7 @@ Required viewer states:
 2. Resolve the central-workflow checkout issue so arbitrary callers receive the central support files at the immutable release revision.
 3. Freeze the caller workflow and same-repository-only fork policy.
 4. Complete the source-free report projection and validation.
-5. Prove browser retrieval of private artifacts through the redirect and ZIP extraction.
+5. Prove browser retrieval of private artifacts through the redirect and ZIP extraction; the isolated plan is in [BROWSER_PROOF.md](BROWSER_PROOF.md) and remains unexecuted.
 6. Complete GitHub App user auth and verify user-permission enforcement.
 7. Verify the separate Check Run publisher job; retain summary/comment fallback.
 8. Test expiration, missing artifacts, reruns, stale links and denied access.

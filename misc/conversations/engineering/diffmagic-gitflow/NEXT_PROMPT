@@ -42,22 +42,22 @@ Start by inspecting the live repository, branches, PRs, checks and docs. Do not 
 9. Fork PRs should be skipped in first release: current workflow has one source_repository for both SHAs, while fork base/head may live in different repos; fork pull_request tokens are read-only by default.
 10. Critical arbitrary-consumer blocker: current reusable workflow checks out without explicit repository/ref and then reads central .github/scripts and root pom.xml. In reusable workflow context, github context is caller-associated. It must explicitly fetch central support files at the immutable release revision before consumer use. This was found by inspection; do not fix it without authorization.
 
+## Status of the previous brief's tasks
+
+A. **Browser proof: planned, not executed.** BROWSER_PROOF.md contains the executable plan and evidence table; every row is `UNPROVEN`. proof/artifact-proof.html is a static harness, **not deployed** and not run. No browser, disposable repository, test App or test users were available.
+B. **Report schema: refined, mapper not implemented.** REPORT_SCHEMA.md now audits source-bearing raw fields, defines the bounded allowlist, empty-output case and a source-free example derived from `funcRename`. No producer/mapper or pipeline change was made.
+C. **Check Run publisher: designed, integration UNPROVEN.** CHECK_RUN_PUBLISHER.md defines the separate caller job, permissions, exact artifact discovery, viewer URL, Check Run creation and fallback. No API call was made.
+D. **Self-checkout: proposed, not implemented.** SELF_CHECKOUT_PROPOSAL.md compares options and recommends the callee job identity plus a validated explicit-pin fallback. It requires I B authorization to modify `run-diffmagic.yml`.
+
 ## Next tasks
 
-A. Plan/run an isolated browser proof only if a browser environment and disposable test repository are available:
-- Static test page on a Pages origin.
-- Private harmless artifact.
-- Two authorized GitHub users and one unauthorized user.
-- Record preflight, API 302, final redirect CORS, ZIP response and in-browser extraction.
-- Verify Contents API reads a harmless file at a full immutable SHA.
-- Test fresh redirects, expiry, deletion and access revocation.
-Do not use a backend proxy to make the proof pass. If browser access is unavailable, document exactly what remains unproven.
-
-B. Refine REPORT_SCHEMA.md only after read-only inspection of representative output shapes. Do not copy raw fields by default. Keep the projection source-free and bounded.
-
-C. Design/test the caller-owned Check Run publisher job, without modifying the execution pipeline. Use the reusable workflow artifact_name output plus exact run ID/attempt to discover the artifact; create a Check Run on the PR head SHA with details_url pointing to the exact viewer URL. Keep job summary/comment fallback.
-
-D. Prepare a separately scoped proposal for resolving the reusable-workflow self-checkout issue. The central workflow must obtain its own scripts/POM at the exact release commit, while source retrieval remains scoped to the caller repo. Do not modify run-diffmagic.yml or related execution workflows until explicitly authorized.
+1. Approve/designate a public release host and pinning process without changing this repository's visibility.
+2. Obtain I B authorization, then implement and test the reusable-workflow self-checkout fix in a separately scoped change.
+3. Provision a Pages origin, disposable private repository, harmless artifact, test GitHub App and two authorized plus one unauthorized user; execute BROWSER_PROOF.md and record real evidence. Do not use a proxy.
+4. Implement the source-free projection mapper, JSON Schema and canary/limits tests from REPORT_SCHEMA.md; do not change the semantic pipeline.
+5. Run the CHECK_RUN_PUBLISHER.md integration test in a disposable consumer repository, including rerun, missing/expired artifact, denied permission and fork-skip cases.
+6. Implement/test the auth-only code-exchange Worker after App registration and callback approval.
+7. Finalize retention, rerun, missing-artifact and stale-link viewer UX.
 
 ## Strict scope
 

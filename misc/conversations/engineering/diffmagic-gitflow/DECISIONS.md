@@ -139,6 +139,30 @@ GitHub's Checks API requires a GitHub App token with Checks: write. GitHub docum
 
 The current reusable workflow checks out without an explicit repository/ref and then reads central scripts and the root POM from that checkout. GitHub documents that the github context in a called reusable workflow is associated with the caller. An arbitrary consumer repo will not contain those central files. Before external release, the reusable workflow must explicitly retrieve its own support files at the immutable release revision. This documentation update does not modify the workflow.
 
+## D-022 — Projection allowlist is derived from a raw-field audit, not raw copying
+
+**Status:** Proposed.
+
+The viewer `report.json` allowlist is refined from read-only inspection of representative `diff_components.json` and `summary.json` shapes. Raw `content`, `component_name`, `edge_label`, `edge_label_full`, `java_id` and raw node `type` are source-bearing or source-derived and must never be serialized. `position` is parsed into bounded integers; `file` is retained only as validated relative navigation metadata. Component refs are report-local (`cmp-NNNNNN`), not raw `component_id`. The projection is bounded (2 MiB, 5,000 files, 20,000 components, 2,000 changes/component, 50,000 total changes) and has an explicit empty-output state. See REPORT_SCHEMA.md.
+
+## D-023 — Check Run publishing is a separate caller-owned job
+
+**Status:** Proposed; integration test UNPROVEN.
+
+The consumer caller workflow adds a `publish-check` job after the reusable run job. It requests only `actions: read` and `checks: write`, discovers the artifact by the reusable workflow's exact `artifact_name` output plus the exact `github.run_id`/`github.run_attempt`, verifies artifact metadata and head SHA, and creates a Check Run on the PR head SHA with `details_url` pointing at the exact viewer URL. The always-on fallback is the Actions job summary; an optional PR comment needs `pull-requests: write`. Fork PRs are skipped. See CHECK_RUN_PUBLISHER.md.
+
+## D-024 — Reusable workflow checks out its own support files at the pinned release commit
+
+**Status:** Proposed; NOT implemented; requires I B authorization to modify `run-diffmagic.yml`.
+
+Resolve finding 10 by checking out the callee repository at `job.workflow_sha` (repository `job.workflow_repository`) into a separate path, with a validated explicit `release_repository`/`release_sha` fallback where the job context is unavailable. Do not use caller-associated `github.workflow_sha` or the unreliable `github.job_workflow_sha`. Source materialization remains scoped to `source_repository`. A public release host is required for public consumers; do not change visibility without approval. See SELF_CHECKOUT_PROPOSAL.md.
+
+## D-025 — Browser artifact proof must be executed without a proxy
+
+**Status:** Proposed gate; all evidence rows UNPROVEN.
+
+Direct browser retrieval of a private artifact from a Pages origin must be proven end-to-end, including preflight, redirect following, final storage-host CORS/readability, in-browser ZIP extraction, immutable Contents reads, fresh redirects, one-minute expiry, deletion and access revocation. The proof uses two authorized users and one unauthorized user. No backend/proxy/relay may make the proof pass. The static harness in `proof/artifact-proof.html` is not deployed and has not been executed. See BROWSER_PROOF.md.
+
 ## Release constraint
 
 The current etbrem/diffmagic-gitflow repository is private. External public consumer repositories cannot call a private reusable workflow. Before first public release, host the reusable workflow in a repository accessible to public callers (likely a dedicated public release repository) and pin its SHA. Changing repository visibility is a separate explicit action; do not change visibility without approval.
