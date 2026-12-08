@@ -1,12 +1,14 @@
 # Implementation plan
 
-## Phase 0 — Source audit and runtime contract
+## Phase 0 — Reconstruct public installation and source audit
 
 **Goal:** understand the exact current end-to-end pipeline before writing the container or workflow.
 
 Tasks:
+- Fresh-clone the public umbrella with recursive submodules and no credentials configured.
+- Verify the public .gitmodules remotes and pinned gitlinks.
+- Apply the documented difftastic symlink and Difftastic diffmagic branch switch; record exact resulting SHAs.
 - Pin the umbrella, Java/Python and Difftastic repository revisions.
-- Inspect umbrella gitlinks and submodule URLs.
 - Trace Java entry point, working-directory assumptions, hardcoded paths, Python subprocess calls, Difftastic binary invocation and output generation.
 - Identify required runtime dependencies and distinguish runtime files from build/test sources.
 - Run or reproduce the pipeline in a clean environment only within the authorized scope; record failures precisely.
@@ -33,7 +35,7 @@ Acceptance:
 - Pipeline failures propagate as nonzero exit codes.
 - Required outputs are validated.
 
-## Phase 2 — Issue-comment POC
+## Phase 2 — Issue-comment POC (deferred until installation is validated)
 
 Tasks:
 - Add an issue-comment listener and exact command parser.
