@@ -19,6 +19,10 @@ on:
       - ".github/workflows/install-diffmagic.yml"
       - ".github/scripts/stage-diffmagic-artifact.sh"
       - ".github/scripts/test-stage-diffmagic-artifact.py"
+      - ".github/scripts/materialize.py"
+      - ".github/scripts/test-materialize.py"
+      - ".github/workflows/run-diffmagic.yml"
+      - ".github/workflows/diffmagic-issue-comment.yml"
 
 permissions:
   contents: read
@@ -38,6 +42,9 @@ jobs:
     steps:
       - name: Checkout Gitflow repository (workflow, tests and authoritative Maven POM)
         uses: actions/checkout@v4
+
+      - name: Test GitHub input materialization
+        run: python3 .github/scripts/test-materialize.py
 
       - name: Test deterministic artifact staging helper
         run: python3 .github/scripts/test-stage-diffmagic-artifact.py
