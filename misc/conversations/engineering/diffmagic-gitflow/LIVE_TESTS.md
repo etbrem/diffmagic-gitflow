@@ -52,3 +52,19 @@ issue #6 closed; PR #5 closed and branch test/live-check deleted (the commit rem
 | GitHub App | PREPARED, not created | Manifest and notes in /workspace/diffmagic/live-tests (github-app-manifest.json, github-app-notes.md); recommended owner etbrem. |
 
 Cleanup round 2: issue #7 closed; test PR #8 closed and branches test/live-sc, test/live-sc-neg deleted. Kept open as drafts for I B: PR #9 and PR #10. PR #4 and PR #2's branch (gitflow/issue-comment-bootstrap, still needed by the slash-ref smoke test) are kept.
+
+## Round 3 (2026-12-09)
+
+| Step | Result | Evidence |
+| --- | --- | --- |
+| Merge PR #10 (slash-ref smoke fix) and PR #9 (self-checkout fix) into main | DONE | PR #10 merge commit e8495d3; PR #9 merge commit 3894158. PR #4 not merged. |
+| Seed main caches via the install push run | DONE | https://github.com/etbrem/diffmagic-gitflow/actions/runs/48189683184 succeeded on main; main now has the Difftastic and Maven compiled-output caches. |
+| issue_comment end-to-end on main | PASS | Test issue #11 (closed) comment `/diffmagic lhs=... rhs=...` -> run https://github.com/etbrem/diffmagic-gitflow/actions/runs/48190662130: validate-command, dispatch-run (with the self-checkout fix, cache hit) and post-result all success; artifact diffmagic-f7874c544ec8fefc (1,215,089 bytes); the workflow commented back "Diffmagic completed successfully and uploaded its result artifact." No Check Run is produced by this workflow (publisher is a separate design, proven in round 1). |
+| Pre-publication secret scan, all branches and PR refs (229 commits) | PASS | No gitleaks/trufflehog on the box; regex scan of the full patch history for ghp_/gho_/github_pat_, AKIA/ASIA, private-key blocks, Slack/OpenAI/Google key shapes, key=value secrets, and file names (.env, .pem, .key, id_rsa, credentials) found nothing. Non-secret exposure: commit author email of the Untimely3078 commits and a few local paths (/home/et/...) in docs. |
+| issue_comment authorization gate | PASS | validate-command rejects unless comment.author_association is OWNER, MEMBER or COLLABORATOR, and only open issues (not PRs); outsiders' comments fail validation before any run job. |
+| Make the repository public | DONE | etbrem login, visibility change only. |
+| Enable GitHub Pages | DONE | Source: branch gh-pages, path /, containing only artifact-proof.html, zip-guard.mjs, index.html, .nojekyll (the rest of the repo is not published). URL https://etbrem.github.io/diffmagic-gitflow/ . |
+| Browser proof from the real Pages HTTPS origin | PASS | Headless Chrome 156 on https://etbrem.github.io/diffmagic-gitflow/artifact-proof.html (secure context): list/metadata/zip all 200 type=cors, zip redirected to the Azure blob host and was readable, extracted hello.txt sha256 ca13213d... matched, Contents API at SHA 3894158 for pom.xml matched blob sha and sha256. Still a classic PAT, not a GitHub App user token. |
+| GitHub App creation, no-access-user denial, fork-PR/failed-publish Check Run cases | STILL UNPROVEN | App needs a browser; manifest prepared in /workspace/diffmagic/live-tests. |
+
+Cleanup: test issue #11 closed. Hung T3 job diffmagic-live-selfcheckout could not be stopped through acc-bg (stop is a no-op, status stays "running"); it shows $0 and 0 tokens, so it has not burned anything.
