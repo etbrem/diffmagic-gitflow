@@ -1,6 +1,6 @@
 # Progress
 
-**Status:** The user-run Kafka pipeline has completed successfully on a Linux workstation, and PR #3 has since merged the root Maven POM into `main`. PR #2 now contains a corrected installation-validation workflow that consumes that committed POM. The workflow has been pushed and its first updated GitHub Actions run (#3) is currently in progress; no successful result is established yet. The issue-comment/reusable workflow bootstrap remains present, with actual execution deliberately gated. Result artifact publication is a follow-up, not part of this change.
+**Status:** The installation workflow completed successfully in GitHub Actions run `48115315642` (job `build-and-smoke-test`). The run confirms all eight generated output files exist at the root of `Diffmagic/difftastic_for_diffmagic/Files/`, including `output.json`. PR #2 remains open and unmerged. Deterministic artifact staging/upload and a conditional issue-comment publication hook are now implemented on the PR branch; these new changes still require a fresh Actions run and end-to-end comment validation.
 
 ## Completed
 
@@ -19,18 +19,18 @@
 
 ## Current implementation boundaries
 
-- The installation workflow is an automated reproduction attempt, not yet a passed CI validation. It must run successfully before its gate can be upgraded.
-- The workflow currently requires these known outputs to exist and be non-empty: `lhs.json`, `rhs.json`, `result.txt`, `log.txt`, `diff_components.json`, `diff_nodes.json`, and `precomputed_diffs.json`.
-- `output.json` has not been established as a current pipeline output. Do not assert it until the producing stage and actual path are confirmed.
+- Installation validation passed in run `48115315642`. The artifact changes added after that run have not yet been exercised.
+- Artifact staging requires eight non-empty root-level outputs: `lhs.json`, `rhs.json`, `result.txt`, `log.txt`, `output.json`, `diff_components.json`, `diff_nodes.json`, and `precomputed_diffs.json`. The run `48115315642` log confirmed these exact root-level paths; recursive searching is no longer used.
+- `output.json` was present at the exact `Files/output.json` path in run `48115315642` and is now a required artifact output.
 - The user requested a later artifact step containing outputs such as `lhs.json`, `rhs.json`, `result.txt` (not `results.txt` in the inspected code), `log.txt`, `output.json` if produced, `diff_components.json`, `diff_nodes.json`, and other generated files. This artifact upload is intentionally not added yet.
 - The smoke workflow still creates the legacy `/mnt/c/Users/Bitroix/Desktop/Technion/Diff/difftastic` symlink on the ephemeral runner because upstream Rust code hardcodes that path. This reproduces the known local workaround; it is not the portable runtime fix.
 - The root POM is now committed, but the exact POM copied during the user's earlier local run was not captured. CI will test the committed root POM; do not claim that it is byte-identical to the previously copied local file.
 
 ## Open validation issues
 
-- [ ] Run `Validate public Diffmagic installation` from GitHub Actions and fix any actual failures.
-- [ ] Confirm the output locations and whether `output.json` is genuinely generated; adjust the required-output contract based on observed runs.
-- [ ] Add a post-run artifact upload in a later change, retaining the full output set and provenance/logs. Prefer uploading a curated output directory rather than relying on scattered workspace paths.
+- [x] Run `Validate public Diffmagic installation` successfully in Actions run `48115315642` (pre-artifact implementation).
+- [x] Confirm all eight output files and their exact root-level locations from run `48115315642` logs.
+- [x] Implement a curated artifact directory, manifest/checksums, deterministic diff hash, and `actions/upload-artifact@v4` with 30-day retention. A new Actions run is still required to validate it.
 - [ ] Replace the hardcoded Windows/WSL absolute JSON path with a portable upstream/runtime implementation.
 - [ ] Record OS, JDK, Maven and Python versions from the successful CI run.
 - [ ] Verify output contents and failure propagation; test added/deleted/empty-side cases.
@@ -42,15 +42,15 @@
 - **G2 — clean install:** PARTIALLY VALIDATED locally; automated workflow not yet run against the committed root POM.
 - **G3 — minimal runtime image:** NOT PASSED.
 - **G4 — pipeline correctness:** USER-CONFIRMED for the Kafka example; broader semantic and edge-case assertions remain open.
-- **G5 — Actions installation validation:** IMPLEMENTED, FIRST RUN IN PROGRESS.
+- **G5 — Actions installation validation:** PASSED in run `48115315642` for the pre-artifact workflow revision.
 - **G6 — issue-comment execution:** BOOTSTRAPPED BUT DELIBERATELY GATED.
-- **G7 — result artifact publication:** PLANNED, NOT IMPLEMENTED.
+- **G7 — result artifact publication:** IMPLEMENTED ON PR BRANCH; post-change Actions validation pending.
 - **G8 — reusable runtime package:** DEFERRED.
 
 ## Immediate next actions
 
-1. Run the installation workflow and debug only observed failures.
-2. Confirm the exact output inventory and then add a post-run artifact upload in a separate step/change.
+1. Run the updated installation workflow and validate default/prefixed naming, deterministic identity, checksums, exact output staging, and upload.
+2. Exercise the reusable workflow's issue-comment path end to end once its runtime execution gate is legitimately removed; do not claim comment delivery before that test.
 3. Fix the hardcoded absolute path and validate failure propagation/edge cases.
 4. Build and inspect the minimal runtime image; only then remove the reusable workflow's execution gate.
 
