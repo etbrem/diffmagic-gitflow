@@ -1,0 +1,23 @@
+name: Live test - harmless proof artifact (test/live-check only)
+on:
+  push:
+    branches: [test/live-check]
+    paths:
+      - .github/workflows/live-proof-artifact.yml
+permissions:
+  contents: read
+jobs:
+  upload:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Create harmless fixture
+        run: |
+          printf 'diffmagic browser proof fixture v1\n' > hello.txt
+          sha256sum hello.txt > hello.txt.sha256
+      - name: Upload harmless artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: proof-harmless
+          path: |
+            hello.txt
+            hello.txt.sha256

@@ -1,0 +1,242 @@
+name: Live test - Check Run publisher (test/live-check only)
+
+on:
+  pull_request:
+    types: [opened, synchronize, reopened]
+    paths:
+      - .github/workflows/live-check-publisher.yml
+
+permissions:
+  contents: read
+
+jobs:
+  diffmagic:
+    if: github.event.pull_request.head.repo.full_name == github.repository
+    permissions:
+      contents: read
+    uses: ./.github/workflows/run-diffmagic.yml
+    with:
+      lhs: https://github.com/Bitroix1/change_viewer/tree/e726e9a64ebe5a889d9015d28ce3e6665394c279/diff-files/0-kafka/lhs
+      rhs: https://github.com/Bitroix1/change_viewer/tree/e726e9a64ebe5a889d9015d28ce3e6665394c279/diff-files/0-kafka/rhs
+      source_repository: Bitroix1/change_viewer
+      artifact_prefix: pr-${{ github.event.pull_request.number }}-a${{ github.run_attempt }}
+
+  publish-check:
+    needs: diffmagic
+    if: >-
+      always() &&
+      needs.diffmagic.result == 'success' &&
+      github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-latest
+    permissions:
+      actions: read
+      checks: write
+    steps:
+      # Step 1: artifact discovery + job summary, with NO Checks API call.
+      # The summary is written here first, so it exists even if step 2 fails.
+      - name: Resolve report link and write job summary
+        id: resolve
+        continue-on-error: true
+        # Pin third-party actions to a full commit SHA for production use.
+        uses: actions/github-script@v7
+        env:
+          ARTIFACT_NAME: ${{ needs.diffmagic.outputs.artifact_name }}
+          VIEWER_BASE: https://viewer.invalid/diffmagic/
+          RUN_ID: ${{ github.run_id }}
+          RUN_ATTEMPT: ${{ github.run_attempt }}
+        with:
+          script: |
+            const owner = context.repo.owner;
+            const repo = context.repo.repo;
+            const runId = Number(process.env.RUN_ID);
+            const attempt = Number(process.env.RUN_ATTEMPT);
+            const artifactName = process.env.ARTIFACT_NAME;
+            const viewerBase = process.env.VIEWER_BASE;
+            const pr = context.payload.pull_request;
+            const headSha = pr.head.sha;
+            const baseSha = pr.base.sha;
+            const checkName = "Diffmagic report";
+            const externalId = `diffmagic:${runId}:${attempt}`;
+
+            core.setOutput("publish", "false");
+            core.setOutput("head_sha", headSha);
+            core.setOutput("check_name", checkName);
+            core.setOutput("external_id", externalId);
+
+            try {
+              if (!artifactName) throw new Error("reusable workflow returned no artifact_name");
+              if (!viewerBase) throw new Error("DIFFMAGIC_VIEWER_URL is not configured");
+
+              const listed = await github.rest.actions.listWorkflowRunArtifacts({
+                owner, repo, run_id: runId, name: artifactName, per_page: 100
+              });
+              const matches = listed.data.artifacts.filter((a) => a.name === artifactName);
+              if (matches.length !== 1) {
+                throw new Error(`expected exactly one artifact named \`${artifactName}\`, found ${matches.length}`);
+              }
+
+              const artifact = matches[0];
+              if (artifact.expired) throw new Error(`artifact \`${artifactName}\` has expired`);
+              if (artifact.workflow_run && artifact.workflow_run.id !== runId) {
+                throw new Error("artifact belongs to a different workflow run; refusing to publish");
+              }
+              if (artifact.workflow_run && artifact.workflow_run.head_sha && artifact.workflow_run.head_sha !== headSha) {
+                throw new Error("artifact head SHA does not match the PR head SHA; refusing to publish");
+              }
+
+              const params = new URLSearchParams({
+                repo: `${owner}/${repo}`,
+                pr: String(pr.number),
+                run_id: String(runId),
+                run_attempt: String(attempt),
+                artifact: artifactName,
+                base: baseSha,
+                head: headSha
+              });
+              const detailsUrl = `${viewerBase.replace(/#.*$/, "")}#${params.toString()}`;
+              const artifactSummary =
+                `Artifact \`${artifactName}\` (${artifact.size_in_bytes} bytes, ` +
+                `digest ${artifact.digest || "unavailable"}) for run ${runId} attempt ${attempt}.`;
+
+              core.setOutput("publish", "true");
+              core.setOutput("details_url", detailsUrl);
+              core.setOutput("artifact_summary", artifactSummary);
+
+              await core.summary
+                .addRaw(`Diffmagic report: [open viewer](${detailsUrl})`)
+                .addRaw(`\n\n${artifactSummary}\n`)
+                .write();
+            } catch (err) {
+              const message = err && err.message ? err.message : String(err);
+              core.warning(`Diffmagic job-summary fallback: ${message}. No Check Run will be published.`);
+              await core.summary
+                .addRaw(`Diffmagic report unavailable: ${message}. No Check Run was published.`)
+                .write();
+            }
+
+      # Safety net: if the resolve step itself crashes before writing a
+      # summary, still leave a fallback summary in $GITHUB_STEP_SUMMARY.
+      - name: Ensure fallback summary exists
+        if: always() && steps.resolve.outcome == 'failure'
+        shell: bash
+        run: |
+          {
+            echo "## Diffmagic report"
+            echo ""
+            echo "Diffmagic report unavailable: the resolve step failed before writing a summary. No Check Run was published."
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      # Step 2: best-effort, idempotent Check Run. The summary already exists.
+      # List check runs for the head SHA with the fixed name, match external_id,
+      # PATCH the existing run, else POST a new one.
+      - name: Publish Check Run (best effort, idempotent)
+        if: steps.resolve.outputs.publish == 'true'
+        continue-on-error: true
+        uses: actions/github-script@v7
+        env:
+          DETAILS_URL: ${{ steps.resolve.outputs.details_url }}
+          ARTIFACT_SUMMARY: ${{ steps.resolve.outputs.artifact_summary }}
+          HEAD_SHA: ${{ steps.resolve.outputs.head_sha }}
+          CHECK_NAME: ${{ steps.resolve.outputs.check_name }}
+          EXTERNAL_ID: ${{ steps.resolve.outputs.external_id }}
+        with:
+          script: |
+            const owner = context.repo.owner;
+            const repo = context.repo.repo;
+            const headSha = process.env.HEAD_SHA;
+            const checkName = process.env.CHECK_NAME;
+            const externalId = process.env.EXTERNAL_ID;
+            const detailsUrl = process.env.DETAILS_URL;
+            const artifactSummary = process.env.ARTIFACT_SUMMARY;
+            const output = { title: "Diffmagic report ready", summary: artifactSummary };
+
+            try {
+              const listed = await github.rest.checks.listForRef({
+                owner, repo, ref: headSha, check_name: checkName, filter: "all", per_page: 100
+              });
+              const matches = listed.data.check_runs.filter((c) => c.external_id === externalId);
+              if (matches.length > 1) {
+                core.warning(`Found ${matches.length} check runs with external_id ${externalId}; updating the newest.`);
+              }
+              const existing = matches.sort((a, b) => b.id - a.id)[0];
+
+              if (existing) {
+                await github.rest.checks.update({
+                  owner, repo, check_run_id: existing.id,
+                  name: checkName, external_id: externalId,
+                  status: "completed", conclusion: "neutral",
+                  details_url: detailsUrl, output
+                });
+                core.info(`Updated existing Check Run ${existing.id} for ${externalId}.`);
+              } else {
+                const created = await github.rest.checks.create({
+                  owner, repo, name: checkName, head_sha: headSha,
+                  status: "completed", conclusion: "neutral",
+                  external_id: externalId, details_url: detailsUrl, output
+                });
+                core.info(`Created Check Run ${created.data.id} for ${externalId}.`);
+              }
+            } catch (err) {
+              const status = err && err.status ? `HTTP ${err.status}` : "request error";
+              const message = err && err.message ? err.message : String(err);
+              core.warning(
+                `Check Run publish failed (${status}): ${message}. ` +
+                `The job-summary fallback above already exists; not retrying with another credential.`
+              );
+            }
+
+      - name: Publish Check Run AGAIN (same attempt, idempotency test)
+        if: steps.resolve.outputs.publish == 'true'
+        continue-on-error: true
+        uses: actions/github-script@v7
+        env:
+          DETAILS_URL: ${{ steps.resolve.outputs.details_url }}
+          ARTIFACT_SUMMARY: ${{ steps.resolve.outputs.artifact_summary }}
+          HEAD_SHA: ${{ steps.resolve.outputs.head_sha }}
+          CHECK_NAME: ${{ steps.resolve.outputs.check_name }}
+          EXTERNAL_ID: ${{ steps.resolve.outputs.external_id }}
+        with:
+          script: |
+            const owner = context.repo.owner;
+            const repo = context.repo.repo;
+            const headSha = process.env.HEAD_SHA;
+            const checkName = process.env.CHECK_NAME;
+            const externalId = process.env.EXTERNAL_ID;
+            const detailsUrl = process.env.DETAILS_URL;
+            const artifactSummary = process.env.ARTIFACT_SUMMARY;
+            const output = { title: "Diffmagic report ready", summary: artifactSummary };
+
+            try {
+              const listed = await github.rest.checks.listForRef({
+                owner, repo, ref: headSha, check_name: checkName, filter: "all", per_page: 100
+              });
+              const matches = listed.data.check_runs.filter((c) => c.external_id === externalId);
+              if (matches.length > 1) {
+                core.warning(`Found ${matches.length} check runs with external_id ${externalId}; updating the newest.`);
+              }
+              const existing = matches.sort((a, b) => b.id - a.id)[0];
+
+              if (existing) {
+                await github.rest.checks.update({
+                  owner, repo, check_run_id: existing.id,
+                  name: checkName, external_id: externalId,
+                  status: "completed", conclusion: "neutral",
+                  details_url: detailsUrl, output
+                });
+                core.info(`Updated existing Check Run ${existing.id} for ${externalId}.`);
+              } else {
+                const created = await github.rest.checks.create({
+                  owner, repo, name: checkName, head_sha: headSha,
+                  status: "completed", conclusion: "neutral",
+                  external_id: externalId, details_url: detailsUrl, output
+                });
+                core.info(`Created Check Run ${created.data.id} for ${externalId}.`);
+              }
+            } catch (err) {
+              const status = err && err.status ? `HTTP ${err.status}` : "request error";
+              const message = err && err.message ? err.message : String(err);
+              core.warning(
+                `Check Run publish failed (${status}): ${message}. ` +
+                `The job-summary fallback above already exists; not retrying with another credential.`
+              );
+            }
