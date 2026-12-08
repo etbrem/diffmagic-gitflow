@@ -207,7 +207,7 @@ The artifact helper stages only those files under `outputs/`; it does not search
 
 ### Artifact identity and publication
 
-The helper runs GNU `diff --recursive --unified=3 --new-file --text lhs rhs` from the exact `Files/` directory with `LC_ALL=C` and `TZ=UTC`. Relative paths appear in the diff headers, avoiding runner-specific absolute paths. Exit status 0 (identical inputs) and 1 (differences found) are valid; all other statuses fail before staging/upload.
+The helper runs GNU `diff --recursive --unified=3 --new-file --text lhs rhs` from the exact `Files/` directory with `LC_ALL=C` and `TZ=UTC`. The recursive output retains relative `lhs/...` and `rhs/...` paths; a normalization pass removes only the filesystem-mtime suffixes from unified file headers, avoiding runner-specific paths and timestamp-dependent hashes. GNU diff's C-locale directory ordering and fixed three-line context make the representation stable. Exit status 0 (identical inputs) and 1 (differences found) are valid; all other statuses fail before staging/upload.
 
 SHA-256 is calculated over the diff output. The artifact name is `diffmagic-<first-16-hex>` by default, or `<prefix>-<first-16-hex>` when a valid 1–32 character alphanumeric/hyphen prefix is supplied. Prefixes are normalized to lowercase. The manifest retains the full hash and documents that it identifies the diff representation, not complete input snapshots or filesystem metadata.
 
