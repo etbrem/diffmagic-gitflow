@@ -63,7 +63,7 @@ esac
 
 # GNU diff includes filesystem mtimes in unified file headers. Remove only
 # those timestamp suffixes, retaining the relative lhs/... and rhs/... paths.
-sed -E 's/^((---|\\+\\+\\+) .*)\\t[0-9]{4}-[0-9]{2}-[0-9]{2} .*/\\1/' "$raw_diff_file" > "$diff_file"
+sed -E 's/^((---|\+\+\+) .*)\t[0-9]{4}-[0-9]{2}-[0-9]{2} .*/\1/' "$raw_diff_file" > "$diff_file"
 
 full_hash="$(sha256sum "$diff_file" | awk '{print $1}')"
 short_hash="${full_hash:0:16}"
