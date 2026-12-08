@@ -9,7 +9,7 @@
 |---|---|---|---|
 | Umbrella | [Diffmagic/Diffmagic](https://github.com/Diffmagic/Diffmagic) | `cd663e03084108d6290bf93d6c46629e6d3d5b60` | Commit and tree inspected through GitHub API |
 | Java/JDT + Python | [Bitroix1/diffmagic](https://github.com/Bitroix1/diffmagic) | Umbrella gitlink `aa35f2546c879a247102c7b7365a818cab32f572` | Commit and recursive tree inspected |
-| Customized Difftastic | [peleghila/difftastic_for_diffmagic](https://github.com/peleghila/difftastic_for_diffmagic) | Parent gitlink `5db893726257c79ead436867f4d2e9ec4fbef06d`; public `diffmagic` branch at `c83b1885c57b4fa3ff568e78a789f1ec072904dd` | Branch/commit inspected; `diffmagic.sh` exists at branch SHA |
+| Customized Difftastic | [peleghila/difftastic_for_diffmagic](https://github.com/peleghila/difftastic_for_diffmagic) | Parent gitlink `5db893726257c79ead436867f4d2e9ec4fbef06d`; use public `diffmagic` branch and record resolved HEAD | User confirms branch selector is sufficient; installation workflow records resolved HEAD |
 | Example fixtures only | [Bitroix1/change_viewer](https://github.com/Bitroix1/change_viewer) | `diff-files/` at `e726e9a64ebe5a889d9015d28ce3e6665394c279` | Commit and recursive tree inspected |
 
 ### Umbrella commit and gitlinks
@@ -119,7 +119,7 @@ Source-level limitations:
 - JDT compiler options set source, compliance and target platform to `24`.
 - It constructs a classpath entry at `$JAVA_HOME/lib/rt.jar`, which is a legacy JDK layout assumption that must be tested with the selected JDK.
 
-The POM declares JDT Core 3.44.0, Gson 2.8.9 and org.json 20231013. It does not declare an explicit Maven compiler-plugin configuration or Java release. The previous note claiming an explicit Java 17 release was incorrect.
+The root `pom.xml` in this Gitflow repository is now the explicit Maven build input (merged via PR #3). The installation workflow copies it into `Diffmagic/diffmagic/diffmagicmaven/pom.xml` before building. It sets compiler release 21, compiler plugin 3.13.0, exec plugin 3.5.0/main class `Main`, and dependencies JDT Core 3.44.0, Gson 2.8.9 and org.json 20231013. This differs from the unmodified upstream submodule POM; the CI workflow must test the committed root POM rather than assume the submodule POM works unchanged.
 
 ### Difftastic
 
@@ -228,3 +228,12 @@ The assistant execution environment's earlier clone attempt still failed at DNS 
 ## Existing issue-comment Gitflow precedent (future phase)
 
 The xMix workflow is a future precedent for exact commands, actor validation, immutable SHA pinning and least-privilege permissions. Reuse generic principles later; do not bring private xMix dependencies into Diffmagic installation.
+
+
+## Actions validation status
+
+The updated `.github/workflows/validate-installation.yml` checks out the Gitflow repository and copies its committed root POM into the upstream Maven project, uses Temurin Java 21 and Rust 1.75.0, installs `python3-networkx`, follows the public Difftastic `diffmagic` branch, fetches only the pinned `change_viewer/diff-files/` subtree, and runs the Kafka pipeline. It checks for non-empty `lhs.json`, `rhs.json`, `result.txt`, `log.txt`, `diff_components.json`, `diff_nodes.json`, and `precomputed_diffs.json`. `output.json` is listed for discovery only until its producer is identified.
+
+This workflow has been committed to the PR branch but has **not yet been run**. The temporary WSL absolute-path symlink is retained solely to reproduce the known local workaround on the ephemeral runner. A portable path fix remains open.
+
+Post-run GitHub artifact upload is a planned follow-up. First confirm actual output paths and whether `output.json` is produced; then gather the confirmed files and provenance into a dedicated artifact directory.
