@@ -195,18 +195,25 @@ The workflow is currently a validation harness, not the production runtime or is
 
 ### Output contract and future artifact
 
-The current workflow checks for these generated files somewhere under the umbrella checkout:
+Run `48115315642` established the exact root output directory as `Diffmagic/difftastic_for_diffmagic/Files/`. Its log showed that recursive `find` could select stale fixtures under `Files/Examples/` for `rhs.json` and `log.txt`. The updated workflow therefore checks only these eight exact files directly under `Files/`, and fails if any is missing or empty:
 
 - `lhs.json`, `rhs.json`;
-- `result.txt` (singular; this is the filename used by the inspected Difftastic script, not `results.txt`);
-- `log.txt`;
+- `result.txt`, `log.txt`;
+- `output.json`;
 - `diff_components.json`, `diff_nodes.json`;
 - `precomputed_diffs.json`.
 
-It also prints any discovered `output.json`, but does not require it because no producing stage/path has yet been verified. The exact output inventory must be confirmed by a real Actions run.
+The artifact helper stages only those files under `outputs/`; it does not search the checkout recursively. It also includes `input-diff.patch` and `provenance.txt`, plus `manifest.json`.
 
-A subsequent change should gather the confirmed outputs into a dedicated directory and upload that directory with `actions/upload-artifact`. Include the source/toolchain provenance and diagnostic logs alongside the pipeline products. Do not add artifact upload until the paths and output contract have been confirmed; avoid wildcard-uploading unrelated source/build files.
+### Artifact identity and publication
 
+The helper runs GNU `diff --recursive --unified=3 --new-file --text lhs rhs` from the exact `Files/` directory with `LC_ALL=C` and `TZ=UTC`. Relative paths appear in the diff headers, avoiding runner-specific absolute paths. Exit status 0 (identical inputs) and 1 (differences found) are valid; all other statuses fail before staging/upload.
+
+SHA-256 is calculated over the diff output. The artifact name is `diffmagic-<first-16-hex>` by default, or `<prefix>-<first-16-hex>` when a valid 1–32 character alphanumeric/hyphen prefix is supplied. Prefixes are normalized to lowercase. The manifest retains the full hash and documents that it identifies the diff representation, not complete input snapshots or filesystem metadata.
+
+The manifest includes input references, source revisions, toolchain provenance, and SHA-256 checksums for staged files (excluding the manifest itself). The curated directory is uploaded using `actions/upload-artifact@v4` with 30-day retention. The local staging path exists only on the runner; the workflow run page is the stable access point for the uploaded artifact.
+
+The optional prefix is exposed by `workflow_dispatch` and accepted by the reusable workflow input contract. The existing issue-comment command syntax is unchanged. Its follow-up comment is conditional on successful reusable-workflow completion and a non-empty artifact-name output. Since the reusable workflow remains gated pending a validated runtime image, comment delivery is not yet end-to-end operational.
 ## Runtime image design
 
 Use a multi-stage Dockerfile.
