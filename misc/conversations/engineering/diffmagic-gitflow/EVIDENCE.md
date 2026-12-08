@@ -232,8 +232,19 @@ The xMix workflow is a future precedent for exact commands, actor validation, im
 
 ## Actions validation status
 
-The updated `.github/workflows/validate-installation.yml` checks out the Gitflow repository and copies its committed root POM into the upstream Maven project, uses Temurin Java 21 and Rust 1.75.0, installs `python3-networkx`, follows the public Difftastic `diffmagic` branch, fetches only the pinned `change_viewer/diff-files/` subtree, and runs the Kafka pipeline. It checks for non-empty `lhs.json`, `rhs.json`, `result.txt`, `log.txt`, `diff_components.json`, `diff_nodes.json`, and `precomputed_diffs.json`. `output.json` is listed for discovery only until its producer is identified.
+The installation workflow completed successfully in GitHub Actions run [48115315642](https://github.com/etbrem/diffmagic-gitflow/actions/runs/48115315642). The job built customized Difftastic, built the Maven project, ran the Kafka pipeline, and passed the then-current output verification step.
 
-This workflow has been committed to the PR branch but has **not yet been run**. The temporary WSL absolute-path symlink is retained solely to reproduce the known local workaround on the ephemeral runner. A portable path fix remains open.
+The run log is also evidence of a defect in that old verification step: recursive `find` selected stale files under `Files/Examples/` for some names. The actual current-run products were all present directly under `Diffmagic/difftastic_for_diffmagic/Files/`:
 
-Post-run GitHub artifact upload is a planned follow-up. First confirm actual output paths and whether `output.json` is produced; then gather the confirmed files and provenance into a dedicated artifact directory.
+- `lhs.json`, `rhs.json`;
+- `result.txt`, `log.txt`, `output.json`;
+- `diff_components.json`, `diff_nodes.json`;
+- `precomputed_diffs.json`.
+
+The PR branch now replaces recursive discovery with exact root-level checks and adds `.github/scripts/stage-diffmagic-artifact.sh`. It hashes the deterministic GNU diff representation of `Files/lhs` and `Files/rhs` (recursive, unified context of 3 lines, new-file handling, text mode, C locale, UTC). Exit statuses 0 and 1 are handled as successful comparisons; other statuses fail. The artifact name is `diffmagic-<16-hex>` by default, or `<prefix>-<16-hex>`; the optional prefix is validated and lowercased. The manifest retains the full SHA-256, input references, source revisions, provenance and checksums.
+
+The uploaded artifact contains the eight exact generated outputs under `outputs/`, the hashed `input-diff.patch`, `provenance.txt`, and `manifest.json`. Upload uses `actions/upload-artifact@v4` with 30-day retention. The local staging directory is runner-local; the stable access link is the workflow run page. These artifact changes have not yet been exercised by a GitHub Actions run.
+
+The issue-comment workflow now includes a guarded follow-up comment step. It uses the original triggering issue number and posts only after the reusable workflow succeeds and returns a non-empty artifact name. The link targets the caller workflow run page and the comment includes the artifact name and run ID. The reusable workflow is still intentionally gated because the production runtime image is not configured, so the comment integration has not been exercised end to end. Do not claim that comment delivery works until a real issue-comment-triggered run uploads an artifact and the correct issue receives the comment.
+
+The temporary WSL absolute-path symlink remains a validation workaround. A portable path fix, runtime-image validation, and execution for arbitrary user-provided directory/commit inputs remain separate outstanding work.
