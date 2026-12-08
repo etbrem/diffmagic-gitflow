@@ -24,7 +24,7 @@ The project begins with a proof of concept driven by a command in a GitHub issue
 
 ## Current status
 
-<badge>Documentation and initial design</badge>
+**Status:** Documentation and initial design
 
 The repository was empty at project start. Shared playbooks have been copied from `personal34/ws-diffmagic`; this workspace records the initial architecture, decisions, POC contract, installation design, security model and staged plan. No workflow, Dockerfile, installer or runner has been implemented or executed yet.
 
