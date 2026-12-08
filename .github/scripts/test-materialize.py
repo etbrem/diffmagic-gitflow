@@ -96,11 +96,15 @@ class MaterializeTests(unittest.TestCase):
 
     def test_directory_url_ref_can_contain_slashes(self):
         response = {"sha":"c" * 40}
-        with patch.object(m, "api_json", return_value=response) as api:
+        def resolve(path, _token):
+            if "feature%2Fwork%2Fsubtree" in path:
+                raise m.MaterializeError("not a ref")
+            return response
+        with patch.object(m, "api_json", side_effect=resolve) as api:
             repo, sha, ref, path = m.parse_directory_url(
                 "https://github.com/org/repo/tree/feature/work/subtree/src", None)
         self.assertEqual((repo, sha, ref, path), ("org/repo", "c" * 40, "feature/work", "subtree/src"))
-        api.assert_called_once()
+        self.assertEqual(api.call_count, 2)
 
     def test_invalid_urls_and_shas_fail(self):
         for url in ("http://github.com/org/repo/tree/main/src", "https://evil.example/org/repo/tree/main/src",
