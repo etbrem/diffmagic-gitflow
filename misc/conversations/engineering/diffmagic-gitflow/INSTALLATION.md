@@ -221,7 +221,7 @@ This is **partial validation**, not yet a clean reproducible installation:
 - The user checked out the moving `diffmagic` branch but did not record its post-checkout SHA. The binary reported revision `5db893726`, which conflicts with the previously audited candidate SHA `c83b1885c57b4fa3ff568e78a789f1ec072904dd`; reconcile before pinning the build.
 - The user copied `pom.xml` from another local checkout before Maven ran. The copied file's diff against the public pinned POM is unknown; therefore the public POM has not been proven to build unchanged.
 - The Rust code's hardcoded `/mnt/c/Users/Bitroix/...` path was satisfied with a host-specific symlink. A portable runtime fix remains necessary.
-- The intended staged fixture was Kafka, but the logged Java output processed `Prog.java`; the recorded RHS `find` output also repeats the `lhs/` path prefix. Do not claim the Kafka example was successfully processed until this discrepancy is resolved.
+- The user confirms the Kafka output was OK and explicitly says to ignore the incidental `Prog.java` log line. Do not treat it as a fixture failure. The RHS `find` output repeats the `lhs/` prefix in the pasted transcript; retain it as a transcript anomaly, not a blocker.
 - No Docker image was built or inspected.
 
 The earlier clone attempt from the assistant execution environment still failed at DNS resolution; the user's separate Linux machine subsequently cloned successfully. The two observations are not contradictory.
