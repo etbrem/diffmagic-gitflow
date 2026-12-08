@@ -42,13 +42,14 @@ fi
 
 # Hash GNU diff's stable textual representation. Run from FILES_DIR so headers
 # contain relative lhs/... and rhs/... paths, never runner-specific absolute paths.
+raw_diff_file="$(mktemp)"
 diff_file="$(mktemp)"
-trap 'rm -f "$diff_file"' EXIT
+trap 'rm -f "$raw_diff_file" "$diff_file"' EXIT
 set +e
 (
   cd "$FILES_DIR"
-  LC_ALL=C TZ=UTC diff --recursive --unified=3 --new-file --text --label=lhs --label=rhs lhs rhs
-) > "$diff_file"
+  LC_ALL=C TZ=UTC diff --recursive --unified=3 --new-file --text lhs rhs
+) > "$raw_diff_file"
 diff_status=$?
 set -e
 
@@ -59,6 +60,10 @@ case "$diff_status" in
     exit "$diff_status"
     ;;
 esac
+
+# GNU diff includes filesystem mtimes in unified file headers. Remove only
+# those timestamp suffixes, retaining the relative lhs/... and rhs/... paths.
+sed -E 's/^((---|\\+\\+\\+) .*)\\t[0-9]{4}-[0-9]{2}-[0-9]{2} .*/\\1/' "$raw_diff_file" > "$diff_file"
 
 full_hash="$(sha256sum "$diff_file" | awk '{print $1}')"
 short_hash="${full_hash:0:16}"
@@ -118,7 +123,7 @@ manifest = {
         "algorithm": "sha256",
         "full_hash": os.environ["FULL_HASH"],
         "short_hash": os.environ["FULL_HASH"][:16],
-        "input": "GNU diff --recursive --unified=3 --new-file --text --label=lhs --label=rhs lhs rhs, run from the Files directory with LC_ALL=C and TZ=UTC",
+        "input": "GNU diff --recursive --unified=3 --new-file --text lhs rhs, run from the Files directory with LC_ALL=C and TZ=UTC; unified file-header mtime suffixes are removed before hashing",
         "scope": "This hash identifies the generated diff representation; it is not a hash of the complete input snapshots or filesystem metadata."
     },
     "input_references": {
