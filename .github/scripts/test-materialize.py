@@ -141,6 +141,45 @@ class MaterializeTests(unittest.TestCase):
         with self.assertRaises(m.MaterializeError):
             m.resolve_commit("org/repo", "abc", None)
 
+    def test_main_supports_all_four_selector_pairings_and_cleans_destinations(self):
+        import contextlib, io, sys
+        pairings = [
+            (["--lhs", "https://github.com/acme/left/tree/main/src",
+              "--rhs", "https://github.com/acme/right/tree/main/src"], "independent-snapshots"),
+            (["--before", "a" * 40, "--after", "b" * 40], "changed-files"),
+            (["--lhs", "https://github.com/acme/left/tree/main/src", "--after", "b" * 40], "independent-snapshots"),
+            (["--before", "a" * 40, "--rhs", "https://github.com/acme/right/tree/main/src"], "independent-snapshots"),
+        ]
+        for selectors, expected_mode in pairings:
+            with self.subTest(selectors=selectors), tempfile.TemporaryDirectory() as tmp:
+                root = Path(tmp) / "Files"
+                for side in ("lhs", "rhs"):
+                    (root / side).mkdir(parents=True)
+                    (root / side / "stale.txt").write_text("stale")
+                def parse_url(url, _token):
+                    side = "left" if "left" in url else "right"
+                    return (f"acme/{side}", "c" * 40, "main", "src")
+                def walk(repository, revision, subtree, _token):
+                    return [("nested/Main.java", "blob")]
+                def resolve(_repository, sha, _token):
+                    return sha.lower()
+                def materialize(_repository, _revision, entries, destination, _token):
+                    for path, _blob in entries:
+                        m.write_bytes(destination, path, b"materialized")
+                    return len(entries), len(entries) * len(b"materialized")
+                args = ["materialize.py", *selectors, "--source-repository", "acme/source",
+                        "--output-root", str(root)]
+                with patch.object(sys, "argv", args), patch.object(m, "parse_directory_url", side_effect=parse_url), \\
+                     patch.object(m, "walk_tree", side_effect=walk), patch.object(m, "resolve_commit", side_effect=resolve), \\
+                     patch.object(m, "materialize_entries", side_effect=materialize), \\
+                     patch.object(m, "compare_paths", return_value=[{"status":"modified","filename":"nested/Main.java"}]), \\
+                     contextlib.redirect_stdout(io.StringIO()):
+                    self.assertEqual(m.main(), 0)
+                self.assertFalse((root / "lhs/stale.txt").exists())
+                self.assertFalse((root / "rhs/stale.txt").exists())
+                self.assertTrue((root / "lhs/nested/Main.java").is_file())
+                self.assertTrue((root / "rhs/nested/Main.java").is_file())
+
     def test_destination_cleanup_is_explicitly_safe(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp) / "Files"
