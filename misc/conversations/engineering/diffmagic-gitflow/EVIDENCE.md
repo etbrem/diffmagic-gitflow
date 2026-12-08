@@ -7,9 +7,9 @@
 
 | Role | Repository | Observed default branch | Notes |
 |---|---|---|---|
-| Umbrella | `personal34/Diffmagic` | `main` | Private; tree contains gitlinks for Java, Difftastic and change viewer |
+| Umbrella | `personal34/Diffmagic` | `main` | Private; inspected branch head `4a9f2008def0f498e15006392499624dd13b49f7`; tree contains gitlinks for Java, Difftastic and change viewer |
 | Java/Python | `personal34/diffmagic2` | `main` | Private; Maven project and Python processing scripts |
-| Difftastic fork | `personal34/difftastic_for_diffmagic` | `a_star_module` | Private; Rust Cargo project, binary target `difft` |
+| Difftastic fork | `personal34/difftastic_for_diffmagic` | `a_star_module` | Private; inspected branch head `f84dbb27999bcac0c698d5c54b3bbffe6bdb1788`; Rust Cargo project, binary target `difft` |
 
 ## Umbrella repository observations
 
@@ -20,7 +20,7 @@ At the inspected `main` tree:
 - Top-level tracked runtime-related scripts include `.cursor/cloud-agent-install-manual.sh`, `validation/run-paper-example.sh` and `validation/setup-difft-json-paths.sh`.
 - No top-level README.md was present in the inspected tree.
 
-The exact submodule URL mapping in `.gitmodules` and whether the gitlinks correspond to the current personal34 fork heads still need to be reconciled.
+The umbrella `.gitmodules` maps `diffmagic` to `https://github.com/personal34/diffmagic2.git` and `difftastic` to `https://github.com/personal34/difftastic_for_diffmagic.git`; `change_viewer` maps to `Bitroix1/change_viewer`. The inspected umbrella gitlinks are Java `51752546fecc1a3ff77099358dcea55689e33053` and Difftastic `dd519b3bf8f1b7b1b19b54ff1a8d34e326852324`, which differ from the inspected branch heads above. Decide and record the intended reproducible pin set; do not silently build branch heads instead of the umbrella gitlinks (or vice versa).
 
 ## Developer installer observations
 
@@ -84,5 +84,6 @@ Adapt the security and validation principles. Do not copy the xMix-specific comm
 - Exact Difftastic executable invocation and any custom environment requirements.
 - Which output files are mandatory and their schemas.
 - Correctness of the current submodule URL and gitlink pins.
-- Whether all three source repositories are private to the same owner and accessible to the installation workflow credential.
+- Whether the private source repositories are accessible to the installation workflow credential; current metadata marks all three private.
+- Whether the private workflow repository can be shared with the intended consumer repositories, and whether the GHCR runtime package should be public or private.
 - Final image size, startup behavior and absence of source/build leftovers.
