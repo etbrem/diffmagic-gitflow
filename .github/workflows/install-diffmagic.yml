@@ -97,6 +97,30 @@ jobs:
           print("Live changed-only comparison passed: one modified file on both sides; no unchanged files fetched.")
           PY
 
+      - name: Smoke-test directory URL with a slash-containing branch ref
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          temp="$(mktemp -d)"
+          trap 'rm -rf "$temp"' EXIT
+          url="https://github.com/etbrem/diffmagic-gitflow/tree/gitflow/issue-comment-bootstrap/.github/scripts"
+          python3 .github/scripts/materialize.py --lhs "$url" --rhs "$url" --source-repository etbrem/diffmagic-gitflow --output-root "$temp/Files" > "$temp/materialization.json"
+          python3 - "$temp" "$GITHUB_SHA" <<'PY'
+          import json, pathlib, sys
+          root = pathlib.Path(sys.argv[1])
+          expected_sha = sys.argv[2]
+          data = json.loads((root / "materialization.json").read_text())
+          assert data["mode"] == "independent-snapshots"
+          lhs, rhs = data["statistics"]["lhs"], data["statistics"]["rhs"]
+          assert lhs["ref"] == rhs["ref"] == "gitflow/issue-comment-bootstrap"
+          assert lhs["revision"] == rhs["revision"] == expected_sha
+          assert lhs["files"] == rhs["files"] > 0
+          assert (root / "Files/lhs/materialize.py").is_file()
+          assert (root / "Files/rhs/materialize.py").is_file()
+          print(f"Slash-containing ref materialized {lhs['files']} files per side at {expected_sha}.")
+          PY
+
       - name: Test deterministic artifact staging helper
         run: python3 .github/scripts/test-stage-diffmagic-artifact.py
 
