@@ -1,0 +1,155 @@
+name: Validate public Diffmagic installation
+
+on:
+  workflow_dispatch:
+    inputs:
+      run_kafka:
+        description: Run the Kafka example after building
+        type: boolean
+        default: true
+        required: true
+  push:
+    paths:
+      - "pom.xml"
+      - ".github/workflows/validate-installation.yml"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: diffmagic-install-validation-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build-and-smoke-test:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - name: Checkout Gitflow repository (including the authoritative Maven POM)
+        uses: actions/checkout@v4
+
+      - name: Install system prerequisites
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y git curl build-essential pkg-config libssl-dev python3 python3-pip python3-networkx maven
+
+      - name: Checkout public umbrella and only the required code submodules
+        run: |
+          git clone https://github.com/Diffmagic/Diffmagic.git Diffmagic
+          cd Diffmagic
+          git checkout --detach cd663e03084108d6290bf93d6c46629e6d3d5b60
+          git submodule sync
+          git submodule update --init -- diffmagic difftastic_for_diffmagic
+          test "$(git -C diffmagic rev-parse HEAD)" = "aa35f2546c879a247102c7b7365a818cab32f572"
+          test "$(git -C difftastic_for_diffmagic rev-parse HEAD)" = "5db893726257c79ead436867f4d2e9ec4fbef06d"
+          test -z "$(git -C change_viewer status --short 2>/dev/null)" || true
+          test ! -e change_viewer/.git
+
+      - name: Select the public Difftastic diffmagic branch
+        working-directory: Diffmagic
+        run: |
+          git -C difftastic_for_diffmagic fetch origin diffmagic
+          git -C difftastic_for_diffmagic checkout diffmagic
+          git -C difftastic_for_diffmagic rev-parse HEAD | tee "$GITHUB_WORKSPACE/difftastic-branch-head.txt"
+          test -f difftastic_for_diffmagic/diffmagic.sh
+          ln -sfn difftastic_for_diffmagic difftastic
+
+      - name: Set up Java 21
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "21"
+          cache: maven
+
+      - name: Install Rust 1.75.0
+        uses: dtolnay/rust-toolchain@master
+        with:
+          toolchain: "1.75.0"
+
+      - name: Build customized Difftastic
+        working-directory: Diffmagic/difftastic_for_diffmagic
+        run: |
+          cargo build --release
+          ./target/release/difft --version
+
+      - name: Install the committed Maven POM into the upstream Java project
+        run: |
+          install -D -m 0644 "$GITHUB_WORKSPACE/pom.xml" "$GITHUB_WORKSPACE/Diffmagic/diffmagic/diffmagicmaven/pom.xml"
+          cmp "$GITHUB_WORKSPACE/pom.xml" "$GITHUB_WORKSPACE/Diffmagic/diffmagic/diffmagicmaven/pom.xml"
+
+      - name: Build Java/Maven project
+        working-directory: Diffmagic/diffmagic/diffmagicmaven
+        run: |
+          mvn -B -q package dependency:build-classpath -Dmdep.outputFile=cp.txt
+
+      - name: Fetch only the pinned change_viewer examples
+        run: |
+          git clone --filter=blob:none --no-checkout https://github.com/Bitroix1/change_viewer.git change_viewer-examples
+          git -C change_viewer-examples sparse-checkout init --cone
+          git -C change_viewer-examples sparse-checkout set diff-files
+          git -C change_viewer-examples checkout --detach e726e9a64ebe5a889d9015d28ce3e6665394c279
+          test -d change_viewer-examples/diff-files/0-kafka/lhs
+          test -d change_viewer-examples/diff-files/0-kafka/rhs
+          test ! -e change_viewer-examples/.gitmodules || echo "change_viewer has .gitmodules; no submodules were initialized"
+
+      - name: Record toolchain and source provenance
+        run: |
+          {
+            echo "## Toolchain"
+            java -version 2>&1
+            mvn -version
+            python3 --version
+            rustc --version
+            cargo --version
+            echo "## Difftastic diffmagic branch"
+            cat difftastic-branch-head.txt
+            echo "## Source revisions"
+            git -C Diffmagic rev-parse HEAD
+            git -C Diffmagic/diffmagic rev-parse HEAD
+            git -C Diffmagic/difftastic_for_diffmagic rev-parse HEAD
+            git -C change_viewer-examples rev-parse HEAD
+          } | tee "$GITHUB_WORKSPACE/installation-provenance.txt"
+
+      - name: Run Kafka semantic pipeline
+        if: github.event_name == 'push' || inputs.run_kafka
+        working-directory: Diffmagic
+        shell: bash
+        run: |
+          set -euo pipefail
+          # Compatibility bridge for the current upstream hardcoded WSL path.
+          # This is intentionally confined to the ephemeral runner; it is not
+          # the portable runtime fix, which remains a separate task.
+          sudo mkdir -p /mnt/c/Users/Bitroix/Desktop/Technion/Diff
+          sudo ln -sfn "$GITHUB_WORKSPACE/Diffmagic/difftastic" /mnt/c/Users/Bitroix/Desktop/Technion/Diff/difftastic
+
+          FILES=difftastic/Files
+          rm -rf "$FILES/lhs" "$FILES/rhs"
+          cp -a "$GITHUB_WORKSPACE/change_viewer-examples/diff-files/0-kafka/lhs" "$FILES/"
+          cp -a "$GITHUB_WORKSPACE/change_viewer-examples/diff-files/0-kafka/rhs" "$FILES/"
+
+          test -n "$(find "$FILES/lhs" -type f -name '*.java' -print -quit)"
+          test -n "$(find "$FILES/rhs" -type f -name '*.java' -print -quit)"
+          find "$FILES/lhs" -type f | sort
+          find "$FILES/rhs" -type f | sort
+
+          cd diffmagic/diffmagicmaven
+          mvn -B -q compile exec:java
+
+      - name: Verify expected pipeline outputs and print inventory
+        if: github.event_name == 'push' || inputs.run_kafka
+        shell: bash
+        run: |
+          set -euo pipefail
+          ROOT="$GITHUB_WORKSPACE/Diffmagic"
+          required=(lhs.json rhs.json result.txt log.txt diff_components.json diff_nodes.json precomputed_diffs.json)
+          for name in "${required[@]}"; do
+            found="$(find "$ROOT" -type f -name "$name" -print -quit)"
+            if [ -z "$found" ]; then
+              echo "::error::Expected pipeline output not found: $name"
+              exit 1
+            fi
+            echo "$name: $found"
+            test -s "$found"
+          done
+          echo "Output inventory:"
+          find "$ROOT" -type f \( -name 'lhs.json' -o -name 'rhs.json' -o -name 'result.txt' -o -name 'log.txt' -o -name 'output.json' -o -name 'diff_components.json' -o -name 'diff_nodes.json' -o -name 'precomputed_diffs.json' \) -print | sort
