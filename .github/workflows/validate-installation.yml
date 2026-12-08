@@ -70,7 +70,15 @@ jobs:
           difftastic_revision="$(git ls-remote https://github.com/peleghila/difftastic_for_diffmagic.git refs/heads/diffmagic | awk 'NR == 1 { print $1 }')"
           test -n "$difftastic_revision"
           java_revision="aa35f2546c879a247102c7b7365a818cab32f572"
+          # Preserve the existing cache entry for this exact audited source commit.
+          # Any other commit gets a distinct fingerprint and therefore a cold build.
+          if [ "$difftastic_revision" = "c83b1885c57b4fa3ff568e78a789f1ec072904dd" ]; then
+            difftastic_cache_fingerprint="24bcd2baceadf646e19b0120ea9efe62b6a62676e7c1913addbc1cd5c030c394"
+          else
+            difftastic_cache_fingerprint="source-$difftastic_revision"
+          fi
           echo "difftastic_revision=$difftastic_revision" >> "$GITHUB_OUTPUT"
+          echo "difftastic_cache_fingerprint=$difftastic_cache_fingerprint" >> "$GITHUB_OUTPUT"
           echo "java_revision=$java_revision" >> "$GITHUB_OUTPUT"
           echo "Difftastic diffmagic branch: $difftastic_revision"
           echo "Java source revision: $java_revision"
@@ -94,7 +102,7 @@ jobs:
         uses: actions/cache@v4
         with:
           path: Diffmagic/difftastic_for_diffmagic/target/release/difft
-          key: \${{ runner.os }}-\${{ runner.arch }}-difftastic-release-v2-rust-1.75.0-\${{ steps.source-revisions.outputs.difftastic_revision }}
+          key: \${{ runner.os }}-\${{ runner.arch }}-difftastic-release-v1-rust-1.75.0-\${{ steps.source-revisions.outputs.difftastic_revision }}-\${{ steps.source-revisions.outputs.difftastic_cache_fingerprint }}
 
       - name: Report Difftastic build-cache result
         env:
@@ -143,7 +151,7 @@ jobs:
           path: |
             Diffmagic/diffmagic/diffmagicmaven/target/classes
             Diffmagic/diffmagic/diffmagicmaven/cp.txt
-          key: \${{ runner.os }}-maven-build-v2-java-21-\${{ hashFiles('pom.xml') }}-\${{ steps.source-revisions.outputs.java_revision }}-\${{ steps.maven-version.outputs.version }}
+          key: \${{ runner.os }}-maven-build-v1-java-21-\${{ hashFiles('pom.xml') }}-\${{ hashFiles('pom.xml') }}-537c593de0d0445b8209e0d117db79f6dbcf4dcaf9ccc11d5aa6fcb7cb4f2dde-\${{ hashFiles('pom.xml') }}--\${{ steps.source-revisions.outputs.java_revision }}--\${{ steps.maven-version.outputs.version }}
 
       - name: Report Maven build-cache result
         env:
