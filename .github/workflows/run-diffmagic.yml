@@ -3,23 +3,24 @@ name: Run Diffmagic (reusable)
 on:
   workflow_call:
     inputs:
-      input_mode:
-        description: directory or commits
-        required: true
-        type: string
-      lhs_url:
+      lhs:
+        description: GitHub tree-directory URL for Files/lhs
         required: false
         type: string
-      rhs_url:
+      rhs:
+        description: GitHub tree-directory URL for Files/rhs
         required: false
         type: string
-      before_sha:
+      before:
+        description: Full commit SHA for Files/lhs
         required: false
         type: string
-      after_sha:
+      after:
+        description: Full commit SHA for Files/rhs
         required: false
         type: string
       source_repository:
+        description: OWNER/REPO used for before/after commit inputs
         required: true
         type: string
       artifact_prefix:
@@ -29,76 +30,222 @@ on:
         default: ''
     outputs:
       artifact_name:
-        description: Name of the uploaded result artifact, when execution publishes one
-        value: ${{ jobs.runtime-readiness.outputs.artifact_name }}
+        description: Uploaded result artifact name
+        value: ${{ jobs.execute.outputs.artifact_name }}
       artifact_path:
-        description: Runner-local staging directory (not a durable download URL)
-        value: ${{ jobs.runtime-readiness.outputs.artifact_path }}
+        description: Runner-local artifact staging directory
+        value: ${{ jobs.execute.outputs.artifact_path }}
       artifact_run_url:
-        description: Workflow run page containing the uploaded artifact
-        value: ${{ jobs.runtime-readiness.outputs.artifact_run_url }}
+        description: Workflow run containing the uploaded artifact
+        value: ${{ jobs.execute.outputs.artifact_run_url }}
 
 permissions:
   contents: read
-  packages: read
 
 jobs:
-  runtime-readiness:
-    outputs:
-      artifact_name: ${{ steps.stage-artifact.outputs.artifact_name }}
-      artifact_path: ${{ steps.stage-artifact.outputs.artifact_path }}
-      artifact_run_url: ${{ steps.stage-artifact.outputs.artifact_run_url }}
+  execute:
     runs-on: ubuntu-24.04
-    timeout-minutes: 5
+    timeout-minutes: 30
+    outputs:
+      artifact_name: ${{ steps.stage.outputs.artifact_name }}
+      artifact_path: ${{ steps.stage.outputs.artifact_path }}
+      artifact_run_url: ${{ steps.stage.outputs.artifact_run_url }}
     steps:
-      - name: Validate workflow inputs
+      - name: Checkout Gitflow workflow, scripts and authoritative POM
+        uses: actions/checkout@v4
+
+      - name: Validate independent side selectors
         env:
-          MODE: ${{ inputs.input_mode }}
-          LHS_URL: ${{ inputs.lhs_url }}
-          RHS_URL: ${{ inputs.rhs_url }}
-          BEFORE_SHA: ${{ inputs.before_sha }}
-          AFTER_SHA: ${{ inputs.after_sha }}
+          LHS: ${{ inputs.lhs }}
+          RHS: ${{ inputs.rhs }}
+          BEFORE: ${{ inputs.before }}
+          AFTER: ${{ inputs.after }}
           SOURCE_REPOSITORY: ${{ inputs.source_repository }}
           ARTIFACT_PREFIX: ${{ inputs.artifact_prefix }}
         run: |
           python3 - <<'PY'
-          import os, re, urllib.parse
-          mode = os.environ["MODE"]
-          if mode == "directory":
-              for key in ("LHS_URL", "RHS_URL"):
-                  value = os.environ[key]
-                  u = urllib.parse.urlparse(value)
-                  parts = [p for p in u.path.split("/") if p]
-                  if u.scheme != "https" or u.netloc != "github.com" or len(parts) < 5 or parts[2] != "tree":
-                      raise SystemExit(f"Invalid {key}: expected a GitHub tree directory URL")
-                  if u.query or u.fragment or any(urllib.parse.unquote(p) in {".", ".."} for p in parts):
-                      raise SystemExit(f"Unsafe {key}")
-              if os.environ["BEFORE_SHA"] or os.environ["AFTER_SHA"]:
-                  raise SystemExit("Commit inputs must be empty in directory mode")
-          elif mode == "commits":
-              if not re.fullmatch(r"[0-9a-f]{40}", os.environ["BEFORE_SHA"]):
-                  raise SystemExit("before_sha must be a full 40-character SHA")
-              if not re.fullmatch(r"[0-9a-f]{40}", os.environ["AFTER_SHA"]):
-                  raise SystemExit("after_sha must be a full 40-character SHA")
-              if os.environ["LHS_URL"] or os.environ["RHS_URL"]:
-                  raise SystemExit("Directory inputs must be empty in commits mode")
-          else:
-              raise SystemExit("input_mode must be directory or commits")
+          import os, re
+          if bool(os.environ["LHS"]) == bool(os.environ["BEFORE"]):
+              raise SystemExit("Left side requires exactly one of lhs or before.")
+          if bool(os.environ["RHS"]) == bool(os.environ["AFTER"]):
+              raise SystemExit("Right side requires exactly one of rhs or after.")
           if not re.fullmatch(r"[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+", os.environ["SOURCE_REPOSITORY"]):
-              raise SystemExit("Invalid source_repository")
-          prefix = os.environ["ARTIFACT_PREFIX"].lower()
-          if prefix and not re.fullmatch(r"[a-z0-9][a-z0-9-]{0,31}", prefix):
-              raise SystemExit("artifact_prefix must contain 1-32 letters, digits or hyphens and start with an alphanumeric character")
+              raise SystemExit("source_repository must be OWNER/REPO.")
+          for name in ("BEFORE", "AFTER"):
+              value = os.environ[name]
+              if value and not re.fullmatch(r"[0-9a-fA-F]{40}", value):
+                  raise SystemExit(f"{name.lower()} must be a full 40-character commit SHA.")
+          prefix = os.environ["ARTIFACT_PREFIX"]
+          if prefix and not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9-]{0,31}", prefix):
+              raise SystemExit("artifact_prefix must be 1-32 alphanumeric/hyphen characters.")
           PY
 
-      - name: Require a validated runtime image before execution
-        env:
-          IMAGE: ${{ vars.DIFFMAGIC_RUNTIME_IMAGE }}
+      - name: Install runtime prerequisites
         run: |
-          if [ -z "$IMAGE" ]; then
-            echo "::error::Diffmagic runtime image is not configured yet. Complete installation validation and publish the GHCR image before running issue commands."
+          sudo apt-get update
+          sudo apt-get install -y git curl build-essential pkg-config libssl-dev python3 python3-networkx maven diffutils
+
+      - name: Set up Java 21 and Maven dependency cache
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "21"
+          cache: maven
+
+      - name: Resolve exact Difftastic source revision
+        id: source
+        shell: bash
+        run: |
+          set -euo pipefail
+          revision="$(git ls-remote https://github.com/peleghila/difftastic_for_diffmagic.git refs/heads/diffmagic | awk 'NR == 1 {print $1}')"
+          test -n "$revision"
+          if [ "$revision" = "c83b1885c57b4fa3ff568e78a789f1ec072904dd" ]; then
+            fingerprint="24bcd2baceadf646e19b0120ea9efe62b6a62676e7c1913addbc1cd5c030c394"
+          else
+            fingerprint="source-$revision"
+          fi
+          echo "difftastic_revision=$revision" >> "$GITHUB_OUTPUT"
+          echo "difftastic_cache_fingerprint=$fingerprint" >> "$GITHUB_OUTPUT"
+
+      - name: Record Maven version for exact cache identity
+        id: maven
+        run: |
+          version="$(mvn -version | head -n 1 | tr -cs 'A-Za-z0-9._-' '-')"
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+
+      - name: Prepare exact cache destinations
+        run: |
+          mkdir -p Diffmagic/difftastic_for_diffmagic/target/release
+          mkdir -p Diffmagic/diffmagic/diffmagicmaven/target/classes
+
+      - name: Restore customized Difftastic executable
+        id: difftastic-cache
+        uses: actions/cache@v4
+        with:
+          path: Diffmagic/difftastic_for_diffmagic/target/release/difft
+          key: ${{ runner.os }}-${{ runner.arch }}-difftastic-release-v1-rust-1.75.0-${{ steps.source.outputs.difftastic_revision }}-${{ steps.source.outputs.difftastic_cache_fingerprint }}
+
+      - name: Restore Maven compiled outputs
+        id: maven-cache
+        uses: actions/cache@v4
+        with:
+          path: |
+            Diffmagic/diffmagic/diffmagicmaven/target/classes
+            Diffmagic/diffmagic/diffmagicmaven/cp.txt
+          key: ${{ runner.os }}-maven-build-v1-java-21-${{ hashFiles('pom.xml') }}-${{ hashFiles('pom.xml') }}-537c593de0d0445b8209e0d117db79f6dbcf4dcaf9ccc11d5aa6fcb7cb4f2dde-${{ hashFiles('pom.xml') }}--${{ steps.source.outputs.java_revision || 'aa35f2546c879a247102c7b7365a818cab32f572' }}-${{ steps.maven.outputs.version }}
+
+      - name: Fail clearly if compiled-product caches are unavailable
+        env:
+          DIFFTASTIC_HIT: ${{ steps.difftastic-cache.outputs.cache-hit }}
+          MAVEN_HIT: ${{ steps.maven-cache.outputs.cache-hit }}
+        run: |
+          set -euo pipefail
+          if [ "$DIFFTASTIC_HIT" != true ]; then
+            echo "::error::Customized Difftastic cache miss. Run install-diffmagic.yml on this runner/toolchain to populate the exact cache; issue-triggered execution will not compile it."
             exit 1
           fi
-          echo "Configured runtime image: $IMAGE"
-          echo "::error::Input staging, execution and result artifact publication are intentionally gated until the runtime is validated."
-          exit 1
+          if [ "$MAVEN_HIT" != true ]; then
+            echo "::error::Maven compiled-output cache miss. Run install-diffmagic.yml to populate the exact cache; issue-triggered execution will not compile it."
+            exit 1
+          fi
+          test -x Diffmagic/difftastic_for_diffmagic/target/release/difft
+          Diffmagic/difftastic_for_diffmagic/target/release/difft --version
+          test -s Diffmagic/diffmagic/diffmagicmaven/target/classes/Main.class
+          test -s Diffmagic/diffmagic/diffmagicmaven/cp.txt
+
+      - name: Install authoritative root POM
+        run: |
+          install -D -m 0644 "$GITHUB_WORKSPACE/pom.xml" Diffmagic/diffmagic/diffmagicmaven/pom.xml
+          cmp pom.xml Diffmagic/diffmagic/diffmagicmaven/pom.xml
+
+      - name: Assemble minimal pinned runtime scripts
+        env:
+          DIFFTASTIC_REVISION: ${{ steps.source.outputs.difftastic_revision }}
+          JAVA_REVISION: aa35f2546c879a247102c7b7365a818cab32f572
+        run: |
+          set -euo pipefail
+          mkdir -p Diffmagic/difftastic_for_diffmagic/Files Diffmagic/diffmagic
+          curl --fail --silent --show-error --location "https://raw.githubusercontent.com/peleghila/difftastic_for_diffmagic/$DIFFTASTIC_REVISION/diffmagic.sh" -o Diffmagic/difftastic_for_diffmagic/diffmagic.sh
+          curl --fail --silent --show-error --location "https://raw.githubusercontent.com/Bitroix1/diffmagic/$JAVA_REVISION/novel_components.py" -o Diffmagic/diffmagic/novel_components.py
+          curl --fail --silent --show-error --location "https://raw.githubusercontent.com/Bitroix1/diffmagic/$JAVA_REVISION/precompute_diffs.py" -o Diffmagic/diffmagic/precompute_diffs.py
+          chmod +x Diffmagic/difftastic_for_diffmagic/diffmagic.sh
+          ln -sfn difftastic_for_diffmagic Diffmagic/difftastic
+          sudo mkdir -p /mnt/c/Users/Bitroix/Desktop/Technion/Diff
+          sudo ln -sfn "$GITHUB_WORKSPACE/Diffmagic/difftastic" /mnt/c/Users/Bitroix/Desktop/Technion/Diff/difftastic
+
+      - name: Materialize requested LHS and RHS inputs
+        id: materialize
+        env:
+          GH_TOKEN: ${{ github.token }}
+          LHS: ${{ inputs.lhs }}
+          RHS: ${{ inputs.rhs }}
+          BEFORE: ${{ inputs.before }}
+          AFTER: ${{ inputs.after }}
+          SOURCE_REPOSITORY: ${{ inputs.source_repository }}
+        run: |
+          set -euo pipefail
+          args=(--source-repository "$SOURCE_REPOSITORY" --output-root "$GITHUB_WORKSPACE/Diffmagic/difftastic_for_diffmagic/Files")
+          [ -z "$LHS" ] || args+=(--lhs "$LHS")
+          [ -z "$RHS" ] || args+=(--rhs "$RHS")
+          [ -z "$BEFORE" ] || args+=(--before "$BEFORE")
+          [ -z "$AFTER" ] || args+=(--after "$AFTER")
+          python3 .github/scripts/materialize.py "${args[@]}" | tee "$GITHUB_WORKSPACE/materialization.json"
+
+      - name: Record runtime and input provenance
+        env:
+          DIFFTASTIC_REVISION: ${{ steps.source.outputs.difftastic_revision }}
+          JAVA_REVISION: aa35f2546c879a247102c7b7365a818cab32f572
+          DIFFTASTIC_HIT: ${{ steps.difftastic-cache.outputs.cache-hit }}
+          MAVEN_HIT: ${{ steps.maven-cache.outputs.cache-hit }}
+        run: |
+          {
+            echo "## Source revisions"
+            echo "Difftastic: $DIFFTASTIC_REVISION"
+            echo "Java/JDT: $JAVA_REVISION"
+            echo "Gitflow: $GITHUB_SHA ($GITHUB_REF)"
+            echo "## Cache"
+            echo "Difftastic cache hit: $DIFFTASTIC_HIT"
+            echo "Maven compiled-output cache hit: $MAVEN_HIT"
+            echo "## Toolchain"
+            java -version 2>&1
+            mvn -version
+            python3 --version
+          } | tee "$GITHUB_WORKSPACE/installation-provenance.txt"
+
+      - name: Execute Java/JDT, customized Difftastic and Python pipeline
+        working-directory: Diffmagic/diffmagic/diffmagicmaven
+        run: |
+          set -euo pipefail
+          FILES="$GITHUB_WORKSPACE/Diffmagic/difftastic_for_diffmagic/Files"
+          rm -f "$FILES/lhs.json" "$FILES/rhs.json" "$FILES/result.txt" "$FILES/log.txt" "$FILES/diff_components.json" "$FILES/diff_nodes.json" "$FILES/precomputed_diffs.json"
+          test -d "$FILES/lhs" && test -d "$FILES/rhs"
+          find "$FILES/lhs" -type f | sort
+          find "$FILES/rhs" -type f | sort
+          mvn -B -q exec:java
+
+      - name: Validate and stage artifact
+        id: stage
+        env:
+          FILES_DIR: ${{ github.workspace }}/Diffmagic/difftastic_for_diffmagic/Files
+          PROVENANCE_FILE: ${{ github.workspace }}/installation-provenance.txt
+          MATERIALIZATION_FILE: ${{ github.workspace }}/materialization.json
+          DIFFTASTIC_REVISION: ${{ steps.source.outputs.difftastic_revision }}
+          JAVA_REVISION: aa35f2546c879a247102c7b7365a818cab32f572
+          ARTIFACT_PREFIX: ${{ inputs.artifact_prefix }}
+          STAGING_PARENT: ${{ github.workspace }}/artifact-staging
+        run: bash .github/scripts/stage-diffmagic-artifact.sh
+
+      - name: Upload verified artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: ${{ steps.stage.outputs.artifact_name }}
+          path: ${{ steps.stage.outputs.artifact_path }}
+          if-no-files-found: error
+          retention-days: 30
+          compression-level: 6
+
+      - name: Report artifact
+        run: |
+          echo "Artifact: ${{ steps.stage.outputs.artifact_name }}"
+          echo "Staging path: ${{ steps.stage.outputs.artifact_path }}"
+          echo "Run URL: ${{ steps.stage.outputs.artifact_run_url }}"
