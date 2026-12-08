@@ -34,12 +34,17 @@ def git_repo(path: Path) -> None:
 def run_helper(base: Path, files: Path, prefix: str = "", label: str = "run") -> tuple[subprocess.CompletedProcess, Path, dict]:
     output_file = base / f"{label}.outputs"
     stage_parent = base / f"staging-{label}"
+    inputs_file = base / f"{label}.inputs.json"
+    inputs_file.write_text(json.dumps({"mode": "directory-pair", "selectors": {"lhs": "https://github.com/acme/a/tree/main/src", "rhs": "https://github.com/acme/b/tree/main/src"}, "statistics": {"lhs_files": 2, "rhs_files": 2}}), encoding="utf-8")
     env = os.environ.copy()
     env.update({
         "FILES_DIR": str(files),
         "DIFFMAGIC_ROOT": str(base / "Diffmagic"),
         "FIXTURE_ROOT": str(base / "change_viewer-examples"),
         "PROVENANCE_FILE": str(base / "installation-provenance.txt"),
+        "MATERIALIZATION_FILE": str(inputs_file),
+        "DIFFTASTIC_REVISION": "d" * 40,
+        "JAVA_REVISION": "j" * 40,
         "ARTIFACT_PREFIX": prefix,
         "STAGING_PARENT": str(stage_parent),
         "GITHUB_OUTPUT": str(output_file),
@@ -92,6 +97,10 @@ def main() -> None:
         first_artifact = Path(first_outputs["artifact_path"])
         manifest = json.loads((first_artifact / "manifest.json").read_text(encoding="utf-8"))
         full_hash = manifest["identity"]["full_hash"]
+        assert manifest["input_references"]["mode"] == "directory-pair"
+        assert manifest["input_references"]["selectors"]["lhs"].endswith("/src")
+        assert manifest["source_revisions"]["difftastic_source_sha"] == "d" * 40
+        assert manifest["source_revisions"]["java_source_sha"] == "j" * 40
         assert len(full_hash) == 64 and name.endswith(full_hash[:16])
         patch_bytes = (first_artifact / "input-diff.patch").read_bytes()
         assert hashlib.sha256(patch_bytes).hexdigest() == full_hash
