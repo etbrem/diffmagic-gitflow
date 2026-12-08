@@ -44,7 +44,7 @@ Typical order:
 4. Cross-component checks, regression fixes and documentation.
 5. Final review, acceptance and merge/release when authorized.
 
-Never parallelize competing changes to the same code or let downstream stages guess an unfinished interface. Identify integration ownership and serialize shared-file edits. Prefer independent read-only research in parallel; serialize changes to shared files and branch history.
+Never parallelize competing changes to the same code or let downstream stages guess an unfinished interface. Identify integration ownership and resolve conflicts centrally. Prefer independent read-only research in parallel; serialize changes to shared files and branch history.
 
 ## 4. Execution boundaries and external operations
 
