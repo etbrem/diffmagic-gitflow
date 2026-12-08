@@ -1,0 +1,36 @@
+# Live GitHub tests for PR #4 docs (executed 2026-12-09, Asia/Jerusalem; UTC timestamps below)
+
+Tests were run against private repo etbrem/diffmagic-gitflow with a classic PAT of a collaborator account (Untimely3078, repo+workflow scopes), from test branch test/live-check (commit fcdaaef, based on PR #4 head c066e66) and disposable draft PR #5 (base gitflow/issue-comment-bootstrap so PR #2's Actions caches were readable). No merge, no force-push, nothing pushed to main. Test branch and PR #5 are closed/deleted after the run; evidence stays in Actions runs, check runs and artifacts.
+
+## Results
+
+| Test | Result | Evidence |
+| --- | --- | --- |
+| 1. PR #2 issue-comment workflow (diffmagic-issue-comment.yml) triggers on an issue comment | BLOCKED (cannot work until the workflow file is on the default branch) | Issue #6 got comment "/diffmagic before=000..0 after=111..1" (comment https://github.com/etbrem/diffmagic-gitflow/issues/6#issuecomment-7534052621); after >60 s no workflow run with event issue_comment existed (API run count for event=issue_comment = 0). main has no .github/workflows directory, GitHub runs issue_comment workflows only from the default branch. Not a defect of the workflow itself; the end-to-end test needs the workflow on main (merge decision for I B). Closest live evidence: the reusable run-diffmagic.yml called via workflow_call succeeded (run 48182184477, jobs "diffmagic / execute" success; earlier PR #2 runs e.g. 48146617863 also success). |
+| 2. Reusable run-diffmagic.yml via workflow_call produces an artifact | PASS | run https://github.com/etbrem/diffmagic-gitflow/actions/runs/48182184477 (attempt 1 and attempt 2 both success), artifact pr-5-a2-f7874c544ec8fefc, 1215286 bytes, kafka example from Bitroix1/change_viewer@e726e9a. |
+| 3. Artifact upload + download through the REST API | PASS | harmless fixture run https://github.com/etbrem/diffmagic-gitflow/actions/runs/48182138723, artifact proof-harmless id 16226981850, 363 bytes, digest sha256:2b60cf9ff7d50c669809c58a959ca6edfea151bb9d190b5055fb0f2856d7787f; downloaded zip sha256 equals the API digest. |
+| 4. zip-guard.mjs on real artifact ZIPs (Node 24) | PASS | proof-harmless.zip (2 entries) and the real Diffmagic artifact from run 48182184477 attempt 1 (10 entries, 16,517,047 bytes uncompressed, e.g. outputs/lhs.json 7,319,524 bytes) both parsed; extracted hello.txt sha256 ca13213d811e387f8d72c9d34ef2f97ae21bd26cf6c3bdae9f550717c9115e42 matches local sha256sum. Also test-zip-guard.mjs: all checks PASS. |
+| 5. Browser harness proof/artifact-proof.html: CORS + redirect + in-browser ZIP read | PASS with caveat | Headless Chrome 156 (puppeteer-core driving the unmodified harness), page served from http://127.0.0.1 (secure context; NOT a Pages https origin). api.github.com list artifacts, artifact metadata, and /zip all returned 200 type=cors; /zip redirected (redirected=true) to a productionresultssa6.blob.core.windows.net URL that the browser could read; DecompressionStream available; extracted hello.txt sha256 matched; Contents API at immutable SHA fcdaaef for pom.xml returned git blob sha 794c2902d626c2710677746ad2185b9ea375bfe7 matching API and sha256 matched local file. Token held only in memory; log scanned, token absent. |
+| 6. Browser negative: invalid token | PASS | 401 "Bad credentials" on list, metadata and zip, readable by the page (CORS ok on error responses). |
+| 7. Browser negative: artifact deleted | PASS | artifact 16227432777 (attempt-1 artifact) returns 404 for metadata and zip after the workflow was rerun (see finding A). |
+| 8. Check Run publisher (CHECK_RUN_PUBLISHER.md example, copied into test workflow live-check-publisher.yml with local reusable call, viewer URL placeholder https://viewer.invalid/diffmagic/) creates one Check Run with exact external_id | PASS | check run 147888469130 "Diffmagic report", app github-actions, conclusion neutral, external_id diffmagic:48182184477:1, head SHA fcdaaef; job permissions only actions:read + checks:write; job summary step ran before the Checks call. |
+| 9. Same-attempt idempotency: publish step executed twice in one attempt | PASS | first step "Created Check Run 147888469130", second step "Updated existing Check Run 147888469130"; exactly one check run for that external_id. |
+| 10. Workflow rerun gives a distinct attempt/external_id/check run | PASS | rerun attempt 2 created check run 147889856810 with external_id diffmagic:48182184477:2 and artifact pr-5-a2-...; attempt-1 check run 147888469130 still exists. (Note: check-runs list needs filter=all to show both.) |
+| 11. Fork-PR skip, deliberate Checks API failure (no checks:write), expired-artifact handling, publish with real viewer URL | UNPROVEN (not run) |  |
+| 12. Real GitHub Pages hosting of the harness | BLOCKED | Pages API returns 404 for the repo; repo is private and the test account has push but not admin, so Pages cannot be enabled by it. Needs I B (and a plan/visibility that supports private Pages). |
+| 13. GitHub App user-token / exchange Worker auth path, access denial for a user without repo access | UNPROVEN (classic PAT of a collaborator used instead) |  |
+| 14. Self-checkout fix in run-diffmagic.yml | NOT TESTED (needs I B approval to edit it) |  |
+
+## Findings that change the docs
+
+A. A whole-workflow rerun deleted the previous attempt's artifact. After rerun, artifact 16227432777 (attempt 1, pr-5-a1-f7874c544ec8fefc) returns 404, and listing run artifacts shows only the attempt-2 artifact. So the attempt-1 Check Run (147888469130) keeps a details_url whose artifact no longer exists. CHECK_RUN_PUBLISHER.md and BROWSER_PROOF.md should say that a viewer must handle "artifact gone" for older attempts, and that older-attempt check runs go stale on rerun (should be updated to a neutral "superseded" state or marked) - a design decision, not implemented.
+
+B. Check Run "details_url" in the published Check Run was the viewer URL placeholder; the Check Run page URL is https://github.com/etbrem/diffmagic-gitflow/runs/147888469130.
+
+C. issue_comment cannot be tested before the workflow is on main.
+
+D. Same-attempt idempotency cannot be triggered by a GitHub rerun (any rerun increments run_attempt), so it was tested by running the publish step twice in one job.
+
+## Cleanup
+
+issue #6 closed; PR #5 closed and branch test/live-check deleted (the commit remains reachable via refs/pull/5/head); local scripts live under /workspace/diffmagic/live-tests (not in repo).
