@@ -1,61 +1,77 @@
-Continue the Diffmagic GitHub Actions Gitflow project, focusing ONLY on installation/runtime preparation for now.
+Continue the Diffmagic GitHub Actions Gitflow project. Focus ONLY on public installation, headless runtime preparation and validation.
 
-Bootstrap:
-- Read README.md, PROGRESS.md, INDEX.md, ARCHITECTURE.md, POC.md, INSTALLATION.md, SECURITY.md, EVIDENCE.md, DECISIONS.md and PLAN.md.
-- Read misc/playbooks/conversations.md and misc/playbooks/plan.md.
-- Inspect the live public source repositories and verify the documented commits/branches before building.
+Read the workspace README, INDEX, PROGRESS, ARCHITECTURE, POC, INSTALLATION, SECURITY, EVIDENCE, DECISIONS and PLAN, plus:
+- misc/playbooks/conversations.md
+- misc/playbooks/plan.md
 
-Objective:
-Reconstruct and validate the public upstream Diffmagic installation, then build a minimal headless runtime image. Do not implement the issue-comment POC or reusable Actions workflows yet.
+Current branch: runtime/installation-validation. Start by verifying the branch/HEAD and reading the updated PROGRESS/EVIDENCE/INSTALLATION. The current project repo main was at 2150ab9e7ad4a4edf5a601d4d7101c01f9171b95 when this branch was created.
+
+Scope:
+- Reconstruct the public upstream installation and build a minimal headless runtime image.
+- Do not implement issue_comment, workflow_call, artifact upload, consumer templates, command parsing or generalized installer UX yet.
+- No separate persistent VPS is required; the intended execution environment is GitHub-hosted ephemeral Linux runners.
+- The future command must support either two GitHub directory URLs (lhs/rhs) or before/after commit SHAs. This is documented as a requirement only; do not implement the workflow in this stage.
 
 Public source inputs ONLY:
 - https://github.com/Diffmagic/Diffmagic.git
 - https://github.com/Bitroix1/diffmagic.git
 - https://github.com/peleghila/difftastic_for_diffmagic.git
-- https://github.com/Bitroix1/change_viewer.git — examples only; use only diff-files/ at commit e726e9a64ebe5a889d9015d28ce3e6665394c279.
+- https://github.com/Bitroix1/change_viewer.git — examples only; use only diff-files/ at e726e9a64ebe5a889d9015d28ce3e6665394c279.
 
 Do not use personal34/* repositories, private forks, PATs or any other private credentials.
 
-Umbrella checkout:
-- Use umbrella commit cd663e03084108d6290bf93d6c46629e6d3d5b60.
-- Do NOT use git clone --recurse-submodules or git submodule update --init --recursive.
-- Initialize only the two code submodules:
-  git submodule update --init -- diffmagic difftastic_for_diffmagic
-- Verify diffmagic is at aa35f2546c879a247102c7b7365a818cab32f572 and Difftastic's parent gitlink is 5db893726257c79ead436867f4d2e9ec4fbef06d.
-- Leave the change_viewer gitlink uninitialized. It is not a build or runtime dependency.
+Pinned source state:
+- Umbrella: cd663e03084108d6290bf93d6c46629e6d3d5b60.
+- Java/Python gitlink: aa35f2546c879a247102c7b7365a818cab32f572.
+- Difftastic parent gitlink: 5db893726257c79ead436867f4d2e9ec4fbef06d.
+- Difftastic public diffmagic branch observed at c83b1885c57b4fa3ff568e78a789f1ec072904dd; pin this SHA, not just the branch name.
+- change_viewer examples only: e726e9a64ebe5a889d9015d28ce3e6665394c279.
 
-Examples corpus:
-- Difftastic examples: difftastic_for_diffmagic/Files/ from its public diffmagic branch.
-- Change-viewer examples: only diff-files/ from change_viewer commit e726e9a64ebe5a889d9015d28ce3e6665394c279.
-- Fetch the latter with a filtered sparse checkout (or an equally narrow Git-tree retrieval); do not initialize the umbrella submodule or clone/build the complete application.
-- Inventory both layouts, combine them into a single validation corpus with clear source provenance, and handle filename/path collisions explicitly. Do not silently overwrite fixtures.
-- These examples are for validation, not automatically part of the production runtime image.
-
-Difftastic compatibility:
+Important constraints:
+- Do NOT use --recurse-submodules or git submodule update --init --recursive.
+- Initialize only diffmagic and difftastic_for_diffmagic.
+- Leave change_viewer gitlink uninitialized.
+- Fetch only change_viewer/diff-files at its pinned commit using filtered sparse checkout or an equally narrow Git-tree retrieval.
+- Keep change_viewer and Difftastic fixtures source-namespaced and isolated by example; do not flatten/overwrite repeated names.
 - Create ln -sfn difftastic_for_diffmagic difftastic.
-- The parent-pinned Difftastic commit lacks diffmagic.sh; fetch and checkout the public diffmagic branch.
-- Record the exact resolved SHA with git -C difftastic_for_diffmagic rev-parse HEAD; verify diffmagic.sh exists. Do not rely on a moving branch name alone.
+- Preserve the semantic Java/JDT -> customized Difftastic -> Python pipeline. Do not use the structural-export adapter or change algorithms.
+
+Source-audit findings already documented:
+- Difftastic reads lhs.json/rhs.json through a hardcoded /mnt/c/Users/Bitroix/Desktop/Technion/Diff/... path.
+- Main.java assumes a particular working directory and uses relative paths to difftastic and Python scripts.
+- Main.java indexes syntax by basename, so duplicate basenames can collide.
+- Main.java interleaves sorted LHS/RHS files for ID assignment; added/deleted files break this assumption.
+- processFiles() accesses javaFiles.get(0), so an empty Java side fails.
+- Main.java uses JDT source/compliance/target 24 and references $JAVA_HOME/lib/rt.jar; Maven POM has no explicit compiler-plugin/release configuration.
+- diffmagic.sh only processes LHS Java files with an RHS counterpart and does not reliably propagate individual difft failures.
+- Main.java logs child-process failures and catches exceptions without guaranteeing a nonzero exit.
+- novel_components.py needs networkx and writes diff_components.json/diff_nodes.json.
+- precompute_diffs.py writes precomputed_diffs.json; its missing-input branch uses sys without importing it.
+- Correct Difftastic Cargo metadata is version 0.64.0, edition 2021, rust-version 1.74.1.
+- No validation/run-paper-example.sh or setup-difft-json-paths.sh was found in the inspected pinned diffmagic or umbrella trees; treat that earlier reference as unverified.
+
+Previous attempt:
+- GitHub API source/tree inspection worked.
+- Local git clone https://github.com/Diffmagic/Diffmagic.git failed with exit 128 because this execution container could not resolve github.com. No clean checkout/build/run occurred. Do not claim otherwise.
+- Resume in a network-enabled environment; do not repeat futile network attempts in a DNS-blocked environment.
 
 Tasks:
-1. Reproduce a clean public checkout with no GitHub credentials configured and only the two required code submodules initialized.
-2. Verify submodule origins, exact SHAs, clean working trees, symlink and uninitialized change_viewer gitlink.
-3. Fetch only change_viewer/diff-files at the pinned SHA; combine its examples with Difftastic's Files examples without collisions.
-4. Trace the complete legacy Java/JDT -> Difftastic -> Python pipeline, runtime dependencies, filesystem assumptions and outputs.
-5. Build and run the combined example corpus headlessly. Preserve the existing semantic pipeline; do not use the structural-export adapter.
-6. Create a multi-stage Docker image. Final stage contains only compiled binaries/classes, runtime dependencies, required Python/runtime scripts and wrappers—not upstream source checkouts, .git, Maven target trees, Cargo registry/target, compilers, build caches, change_viewer application code or validation fixtures.
-7. Document each compatibility fix individually. Do not silently patch upstream source or change algorithms.
-8. Inspect the final image and prove it runs without cloning sources or compiling during execution.
-
-Do not implement issue_comment, workflow_call, artifact upload, consumer templates or generalized installer UX yet.
+1. Reproduce a clean public umbrella clone without GitHub credentials.
+2. Verify only the two required code submodules initialize, with exact origins/SHAs, clean trees and uninitialized change_viewer.
+3. Fetch only change_viewer/diff-files at the pinned SHA and physically inventory/combine it with Difftastic Files examples without collisions.
+4. Trace and validate the complete runtime contract, including empty/add/delete/multiple-file cases.
+5. Apply only necessary compatibility fixes, each separately documented; preserve the semantic algorithm.
+6. Build Java and Difftastic in a multi-stage Docker build; include only required runtime scripts/dependencies in the final stage.
+7. Run the complete combined fixture corpus headlessly and verify output files, formats and failure propagation.
+8. Inspect the final image for source/build leftovers and prove execution needs no clone or compilation.
 
 Required handoff:
-- Exact public source URLs, branch names and resulting immutable commit SHAs.
-- Clean checkout, sparse example-fetch and build commands; exact exit statuses and test results.
-- Explanation of why each compatibility step is necessary.
-- Files changed and rationale for every patch.
-- Combined fixture inventory/provenance and collision handling.
-- Final image inventory and evidence that source/build leftovers and change_viewer application code are absent.
-- Runtime command contract and required output inventory.
+- Exact source URLs, branches and immutable SHAs.
+- Exact checkout/sparse-fetch/build/run commands and exit statuses.
+- Fixture inventory/provenance/collision report.
+- Every compatibility patch and its rationale.
+- Verified runtime command and output contract.
+- Final image inventory and evidence.
 - Updated PROGRESS.md, EVIDENCE.md and NEXT_PROMPT.
 
-Do not claim installation is validated until a clean public checkout and actual headless run succeed.
+Do not mark installation validated until a clean public checkout and actual headless run succeed.
