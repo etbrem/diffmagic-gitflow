@@ -69,7 +69,7 @@ They are acceptable only if a **separate trusted verification mechanism** proves
 ### Option C — Fetch individual files with `curl` from `raw.githubusercontent.com` at the pinned SHA
 
 - **Pros:** No full checkout; no credential for a public host; small downloads.
-- **Cons:** Several requests must be kept atomic; file integrity must be verified; still needs a trusted SHA source; does not naturally cover the POM plus scripts as one unit; more custom failure handling. Acceptable only as a fallback.
+- **Cons:** Several requests must be kept atomic; file integrity must be verified; still needs a trusted SHA source (it cannot derive the `uses:` pin from caller inputs); does not naturally cover the POM plus scripts as one unit; more custom failure handling. Acceptable only with a separately verified SHA source, not as a drop-in fallback.
 
 ### Option D — Publish support files as a release asset or container layer
 

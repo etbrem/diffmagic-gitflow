@@ -44,6 +44,27 @@ The existing artifact has seven raw pipeline outputs, `input-diff.patch`, `prove
 - [ ] Run the Check Run publisher integration test in a disposable consumer repository.
 - [ ] Obtain authorization for, then implement and test, the self-checkout fix.
 
+## Review-fix pass (2026-12-09, second pass)
+
+- [x] Browser proof no longer logs source text: `TextDecoder` previews removed from ZIP extraction and Contents reads; logs carry only names, byte counts and SHA-256 hashes. Verified with `grep -nE "TextDecoder|preview" artifact-proof.html` (no matches).
+- [x] ZIP parsing/limits moved to `proof/zip-guard.mjs`: duplicate entry names rejected; actual compressed/decompressed bytes counted while streaming; downloaded ZIP capped before/while buffering. `BROWSER_PROOF.md` lists each limit and value.
+- [x] Added local Node checks `proof/test-zip-guard.mjs` (built-ins only) covering valid ZIP, duplicate names, forged small declared size that inflates past the limit, and oversized download. All checks pass locally; this is **not** a browser or GitHub test.
+- [x] `REPORT_SCHEMA.md` now separates `empty_analysis` (input changed, no components) from `empty_input` (verified zero changed files) and derives changed-file metadata from trusted base/head name-status data, with `changed_files: null` when unavailable.
+- [x] `CHECK_RUN_PUBLISHER.md` writes the job summary in a resolve step before any Checks call, adds a safety net and explicit failure capture, and makes publishing idempotent via list/PATCH-before-POST.
+- [x] `SELF_CHECKOUT_PROPOSAL.md` now requires `job.workflow_repository`/`job.workflow_sha`, fails closed when unavailable, and no longer treats caller inputs as an equivalent pin.
+
+## Live test status
+
+Live GitHub testing is blocked. There is no bot-owned GitHub account or disposable test repository, and the only credential on this machine belongs to the repo owner's personal account, which must not be used. No repository was created, no workflow was triggered, no Pages site was enabled and no repository settings or visibility were changed.
+
+| Required live test | Status | Blocker |
+|---|---|---|
+| Manual install in an arbitrary repo | UNPROVEN | no bot-owned GitHub account/disposable repo available; owner's personal account must not be used |
+| Reusable workflow invocation + cached-component reuse | UNPROVEN | no bot-owned GitHub account/disposable repo available; owner's personal account must not be used |
+| Artifact creation / discoverability / download / browser validation | UNPROVEN | no bot-owned GitHub account/disposable repo available; owner's personal account must not be used |
+| Check Run publication + job-summary fallback (incl. deliberate failure path) | UNPROVEN | no bot-owned GitHub account/disposable repo available; owner's personal account must not be used |
+| GitHub Pages hosting/access | UNPROVEN | no bot-owned GitHub account/disposable repo available; owner's personal account must not be used |
+
 ## Browser retrieval and authentication findings
 
 - [x] GitHub REST API documents CORS for AJAX requests from any origin, including Authorization in the preflight example.
@@ -89,4 +110,4 @@ The existing artifact has seven raw pipeline outputs, `input-diff.patch`, `prove
 
 ## Scope boundary
 
-No execution workflow, `materialize.py`, artifact staging script, Java, Difftastic, Python or shell pipeline code was modified. No pipeline tests, browser proofs, GitHub API calls, Check Run integrations or workflow self-checkout changes were run. The proof harness was not deployed. No PR was merged, no GitHub API was called and no repository visibility was changed. All work in this session was documentation and a static harness under `misc/conversations/engineering/diffmagic-gitflow/`.
+No execution workflow, `materialize.py`, artifact staging script, Java, Difftastic, Python or shell pipeline code was modified. No pipeline tests, browser proofs, GitHub API calls, Check Run integrations or workflow self-checkout changes were run. Only local Node checks (`proof/test-zip-guard.mjs`) were executed; they are not browser or GitHub tests. The proof harness was not deployed. No PR was merged, no GitHub API was called and no repository visibility was changed. All work in this session was documentation and the static proof harness under `misc/conversations/engineering/diffmagic-gitflow/`.

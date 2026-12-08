@@ -13,6 +13,9 @@ Start by inspecting the live repository, branches, PRs, checks and docs. Do not 
 - DISTRIBUTION.md
 - GITHUB_PAGES.md
 - REPORT_SCHEMA.md
+- BROWSER_PROOF.md and proof/artifact-proof.html plus proof/zip-guard.mjs
+- CHECK_RUN_PUBLISHER.md
+- SELF_CHECKOUT_PROPOSAL.md
 - DECISIONS.md and PROGRESS.md
 - SECURITY.md and the current reusable workflow definition for read-only contract inspection
 
@@ -44,10 +47,23 @@ Start by inspecting the live repository, branches, PRs, checks and docs. Do not 
 
 ## Status of the previous brief's tasks
 
-A. **Browser proof: planned, not executed.** BROWSER_PROOF.md contains the executable plan and evidence table; every row is `UNPROVEN`. proof/artifact-proof.html is a static harness, **not deployed** and not run. No browser, disposable repository, test App or test users were available.
-B. **Report schema: refined, mapper not implemented.** REPORT_SCHEMA.md now audits source-bearing raw fields, defines the bounded allowlist, empty-output case and a source-free example derived from `funcRename`. No producer/mapper or pipeline change was made.
-C. **Check Run publisher: designed, integration UNPROVEN.** CHECK_RUN_PUBLISHER.md defines the separate caller job, permissions, exact artifact discovery, viewer URL, Check Run creation and fallback. No API call was made.
-D. **Self-checkout: proposed, not implemented.** SELF_CHECKOUT_PROPOSAL.md compares options and recommends the callee job identity plus a validated explicit-pin fallback. It requires I B authorization to modify `run-diffmagic.yml`.
+A. **Browser proof: hardened, still not executed live.** BROWSER_PROOF.md contains the plan, exact enforcement limits and evidence table; every live row is `UNPROVEN`. `proof/artifact-proof.html` plus `proof/zip-guard.mjs` are the static harness, **not deployed** and not run in a browser. The harness no longer logs source text, rejects duplicate ZIP names, enforces actual compressed/decompressed and downloaded-byte limits, and has local Node checks (`proof/test-zip-guard.mjs`, all passing). No browser, disposable repository, test App or test users were available.
+B. **Report schema: refined, mapper not implemented.** REPORT_SCHEMA.md audits source-bearing raw fields, defines the bounded allowlist, and now separates `empty_analysis` (input changed, no components) from `empty_input` (verified zero changed files). Changed-file metadata comes from trusted base/head name-status data; `changed_files` is null, never zero, when unavailable. No producer/mapper or pipeline change was made.
+C. **Check Run publisher: designed, integration UNPROVEN.** CHECK_RUN_PUBLISHER.md writes the job summary in a resolve step before any Checks call, adds a safety-net summary and explicit failure capture, and makes publishing idempotent with list/PATCH-before-POST. No API call was made.
+D. **Self-checkout: proposed, not implemented.** SELF_CHECKOUT_PROPOSAL.md requires `job.workflow_repository`/`job.workflow_sha`, fails closed when unavailable, and no longer treats caller-supplied `release_repository`/`release_sha` as an equivalent pin. It requires I B authorization to modify `run-diffmagic.yml`.
+
+## Blocked live tests and prerequisites
+
+Live GitHub testing is currently blocked: there is no bot-owned GitHub account or disposable test repository, and the owner's personal account must not be used. Once a bot-owned account/test repo exists (do not create repos under the owner's personal account), do the following:
+
+1. Create/confirm a dedicated bot-owned account or org plus disposable test repositories; confirm the owner's personal credentials are never used and no tokens are printed.
+2. Designate a public release host (without changing this repository's visibility) and a full-SHA pin.
+3. Create a public consumer repo with a same-repository PR, and a private test repo with Actions plus GitHub Pages enabled on a harmless static origin.
+4. Register/install a test GitHub App with only `Actions: read`, `Contents: read`, `Metadata: read`; enable expiring user tokens; provision two authorized users and one unauthorized user.
+5. Trigger the harmless artifact workflow (`hello.txt`) and record its trusted SHA-256 and byte length; run BROWSER_PROOF.md steps 1-15 and fill every evidence row with PASS/FAIL.
+6. Run the CHECK_RUN_PUBLISHER.md integration test, including a deliberate Check Run failure (remove `checks: write` or inject an error) to prove the job summary remains, and a same-attempt re-run to prove the PATCH/idempotency path.
+7. Run the SELF_CHECKOUT_PROPOSAL.md exact-SHA, caller-decoy and fail-closed tests; confirm caller inputs cannot influence the central checkout.
+8. Update PROGRESS.md and BROWSER_PROOF.md Live test status rows from UNPROVEN with the actual evidence, and keep the blocker text only while blocked.
 
 ## Next tasks
 
@@ -55,7 +71,7 @@ D. **Self-checkout: proposed, not implemented.** SELF_CHECKOUT_PROPOSAL.md compa
 2. Obtain I B authorization, then implement and test the reusable-workflow self-checkout fix in a separately scoped change.
 3. Provision a Pages origin, disposable private repository, harmless artifact, test GitHub App and two authorized plus one unauthorized user; execute BROWSER_PROOF.md and record real evidence. Do not use a proxy.
 4. Implement the source-free projection mapper, JSON Schema and canary/limits tests from REPORT_SCHEMA.md; do not change the semantic pipeline.
-5. Run the CHECK_RUN_PUBLISHER.md integration test in a disposable consumer repository, including rerun, missing/expired artifact, denied permission and fork-skip cases.
+5. Run the CHECK_RUN_PUBLISHER.md integration test in a disposable consumer repository, including rerun, same-attempt update, missing/expired artifact, denied permission and fork-skip cases.
 6. Implement/test the auth-only code-exchange Worker after App registration and callback approval.
 7. Finalize retention, rerun, missing-artifact and stale-link viewer UX.
 

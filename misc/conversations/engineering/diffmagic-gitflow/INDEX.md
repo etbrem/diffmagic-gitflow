@@ -38,7 +38,7 @@
 - GitHub Pages hosting, browser API access and authentication boundary: [GITHUB_PAGES.md](GITHUB_PAGES.md)
 - Versioned source-free report projection: [REPORT_SCHEMA.md](REPORT_SCHEMA.md)
 - Isolated browser artifact-download proof plan (all rows UNPROVEN): [BROWSER_PROOF.md](BROWSER_PROOF.md)
-- Static proof harness, not deployed: [proof/artifact-proof.html](proof/artifact-proof.html)
+- Static proof harness, not deployed: [proof/artifact-proof.html](proof/artifact-proof.html) with shared limits in [proof/zip-guard.mjs](proof/zip-guard.mjs) and local Node checks in [proof/test-zip-guard.mjs](proof/test-zip-guard.mjs)
 - Caller-owned Check Run publisher design (integration UNPROVEN): [CHECK_RUN_PUBLISHER.md](CHECK_RUN_PUBLISHER.md)
 - Reusable-workflow self-checkout proposal (not implemented): [SELF_CHECKOUT_PROPOSAL.md](SELF_CHECKOUT_PROPOSAL.md)
 - Current status: [PROGRESS.md](PROGRESS.md)
