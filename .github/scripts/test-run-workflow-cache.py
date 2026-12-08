@@ -6,8 +6,8 @@ import subprocess
 import tempfile
 
 ROOT = Path(__file__).resolve().parents[2]
-RUN = ROOT / "workflows" / "run-diffmagic.yml"
-INSTALL = ROOT / "workflows" / "install-diffmagic.yml"
+RUN = ROOT / ".github" / "workflows" / "run-diffmagic.yml"
+INSTALL = ROOT / ".github" / "workflows" / "install-diffmagic.yml"
 
 
 def extract_cache_guard(workflow: str) -> str:
