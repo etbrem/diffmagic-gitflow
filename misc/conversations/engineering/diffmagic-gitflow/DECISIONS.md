@@ -4,7 +4,7 @@
 
 **Status:** Accepted.
 
-The Gitflow runs the existing Diffmagic pipeline. It is an execution/distribution project, not a modernization of Diffmagic's algorithms. Preserve the semantic pipeline based on explicit JDT node tagging/identities, Difftastic matching and downstream Python processing. The experimental structural-export adapter is not the POC execution path.
+The Gitflow runs the existing Diffmagic pipeline. This is an execution/distribution project, not a modernization of Diffmagic's algorithms. Preserve the semantic pipeline based on explicit JDT node tagging/identities, Difftastic matching and downstream Python processing. The experimental structural-export adapter is not the POC execution path.
 
 ## D-002 — Build once, execute many times
 
@@ -42,7 +42,7 @@ The persistent runtime is a versioned container image. Build caches may accelera
 
 **Status:** Accepted with a viewer projection boundary.
 
-The workflow artifact is run-scoped and includes result/provenance data. Current raw pipeline outputs can contain source-derived node content and identifiers. They must not be deployed to public Pages or another unauthenticated host. The viewer-facing report is a separate, versioned, allowlisted projection; its exact schema remains to be defined.
+The workflow artifact is run-scoped and includes result/provenance data. Current raw pipeline outputs can contain source-derived node content and identifiers. They must not be deployed to public Pages or another unauthenticated host. The viewer-facing report is a separate, versioned, allowlisted projection; its schema is proposed in REPORT_SCHEMA.md.
 
 ## D-008 — Installation uses public upstream repositories only
 
@@ -83,7 +83,7 @@ Valid mixed pairings are also supported. Preserve relative paths and record sele
 
 **Status:** Accepted.
 
-Repository owners manually add a small caller workflow under `.github/workflows/`. The caller triggers on pull-request events and invokes the central reusable workflow at a pinned immutable SHA. No automatic setup PR, App-driven workflow installation, or repository Contents: write permission for onboarding in the first release.
+Repository owners manually add a small caller workflow under .github/workflows/. The caller triggers on pull-request events and invokes the central reusable workflow at a pinned immutable SHA. No automatic setup PR, App-driven repository file mutation, or repository Contents: write permission for onboarding in the first release.
 
 ## D-013 — GitHub Pages as preferred static viewer host
 
@@ -103,6 +103,42 @@ Do not build a report database, external artifact store, source proxy or general
 
 Use a GitHub App user authorization for the viewer. The effective access must be the intersection of the user's own repository permissions and the App's granted permissions. Do not use an installation token to bypass a human viewer's access. Keep tokens out of URLs and Pages assets.
 
+## D-016 — Browser retrieval uses GitHub REST directly
+
+**Status:** Documented API path; end-to-end browser proof pending.
+
+GitHub documents CORS for REST requests from any origin, and the artifact API supports fine-grained GitHub App user tokens with Actions: read. The download endpoint returns a 302 to a temporary URL that expires after one minute. The CORS policy of the final storage host and browser ZIP readability are not established by those docs. Do not add a data proxy before an isolated Pages-origin proof. See GITHUB_PAGES.md.
+
+## D-017 — Viewer projection is source-free and versioned
+
+**Status:** Proposed schema; accepted security boundary.
+
+The raw execution artifact is not the viewer contract. A separate report.json projection uses a strict allowlist, versioning and bounds. It contains identity, summary counts, enumerated component kinds/change classes and file/line navigation only. It excludes source text, symbol names, literals, raw pipeline JSON, raw node IDs and diff hunks. GitHub artifact metadata supplies the post-upload artifact ID/digest/created/expiry fields. See REPORT_SCHEMA.md.
+
+## D-018 — GitHub App web auth with an exchange-only Worker
+
+**Status:** Recommended design; implementation pending.
+
+Use a GitHub App user access token with Actions: read and Contents: read. GitHub's browser web authorization flow uses state and PKCE S256, but the code exchange requires the App client secret. Keep that secret in a minimal Worker that only exchanges authorization codes and returns the user token; it must not proxy or store report/source data. Keep the token in browser memory and do not request offline_access. Device Flow is not the default for a normal website; GitHub documents it for headless clients.
+
+## D-019 — Skip fork PRs in the first consumer release
+
+**Status:** Proposed release policy, pending approval.
+
+The current reusable workflow accepts one source_repository for both before/after SHAs. Fork PRs can have base and head commits in different repositories, and fork-triggered pull_request workflows receive read-only GITHUB_TOKEN permissions by default. Skip fork PRs until a two-repository source contract and explicit permission model are designed. Do not use pull_request_target to run untrusted fork code with privileged credentials.
+
+## D-020 — Check Run publishing via caller GITHUB_TOKEN
+
+**Status:** Documented as supported in principle; integration test pending.
+
+GitHub's Checks API requires a GitHub App token with Checks: write. GitHub documents GITHUB_TOKEN as an installation access token for the Actions GitHub App, and the Checks endpoint accepts installation access tokens. Use a separate caller-owned publisher job with checks: write and actions: read; the current reusable workflow's contents: read ceiling cannot elevate itself. If the API call fails in the real consumer test, use an Actions job summary and optional PR comment. See DISTRIBUTION.md.
+
+## D-021 — Reusable workflow must explicitly check out its own support files
+
+**Status:** Verified integration blocker; fix deferred.
+
+The current reusable workflow checks out without an explicit repository/ref and then reads central scripts and the root POM from that checkout. GitHub documents that the github context in a called reusable workflow is associated with the caller. An arbitrary consumer repo will not contain those central files. Before external release, the reusable workflow must explicitly retrieve its own support files at the immutable release revision. This documentation update does not modify the workflow.
+
 ## Release constraint
 
-The current `etbrem/diffmagic-gitflow` repository is private. External public consumer repositories cannot call a private reusable workflow. Before first public release, host the reusable workflow in a repository accessible to public callers (likely a public release repository) and pin its SHA. Changing repository visibility is a separate explicit action; do not change visibility without approval.
+The current etbrem/diffmagic-gitflow repository is private. External public consumer repositories cannot call a private reusable workflow. Before first public release, host the reusable workflow in a repository accessible to public callers (likely a dedicated public release repository) and pin its SHA. Changing repository visibility is a separate explicit action; do not change visibility without approval.
