@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import argparse
 import concurrent.futures
+import hashlib
 import json
 import os
 from pathlib import Path, PurePosixPath
@@ -115,6 +116,11 @@ def resolve_commit(repository: str, sha: str, token: str | None) -> str:
     return resolved
 
 
+def git_blob_sha(data: bytes) -> str:
+    header = f"blob {len(data)}".encode("ascii") + b"\\0"
+    return hashlib.sha1(header + data).hexdigest()
+
+
 def write_bytes(root: Path, rel: str, data: bytes) -> int:
     safe = safe_relative(rel)
     target = root.joinpath(*safe.parts)
@@ -165,9 +171,13 @@ def walk_tree(repository: str, revision: str, subtree: str, token: str | None) -
 def materialize_entries(repository: str, revision: str, entries: list[tuple[str, str]], root: Path,
                         token: str | None, source_prefix: str = "") -> tuple[int, int]:
     def one(item: tuple[str, str]) -> tuple[str, bytes]:
-        path, _blob = item
+        path, expected_blob = item
         source_path = f"{source_prefix}/{path}".strip("/") if source_prefix else path
-        return path, fetch_raw(repository, revision, source_path, token)
+        data = fetch_raw(repository, revision, source_path, token)
+        actual_blob = git_blob_sha(data)
+        if actual_blob != expected_blob:
+            raise MaterializeError(f"Git blob hash mismatch for {source_path!r} at {revision}: expected {expected_blob}, got {actual_blob}")
+        return path, data
     total = 0
     with concurrent.futures.ThreadPoolExecutor(max_workers=MAX_WORKERS) as pool:
         for path, data in pool.map(one, entries):
