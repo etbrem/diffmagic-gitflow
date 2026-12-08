@@ -1,0 +1,416 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="referrer" content="no-referrer">
+<title>Diffmagic artifact proof harness (NOT DEPLOYED)</title>
+<style>
+  :root { color-scheme: light dark; }
+  body { font: 14px/1.45 system-ui, sans-serif; margin: 0; padding: 1.25rem; max-width: 70rem; }
+  h1 { font-size: 1.3rem; }
+  .warn { border: 2px solid #b45309; background: #fef3c7; color: #111; padding: .75rem 1rem; margin-bottom: 1rem; }
+  fieldset { border: 1px solid #888; margin: 0 0 1rem; padding: .75rem 1rem; }
+  legend { font-weight: 600; }
+  label { display: block; margin: .4rem 0; }
+  input[type=text], input[type=password], select { width: 100%; max-width: 42rem; padding: .3rem; }
+  button { margin: .3rem .4rem .3rem 0; padding: .4rem .8rem; cursor: pointer; }
+  #log { background: #111; color: #d6f5d6; padding: .75rem; min-height: 14rem; max-height: 34rem; overflow: auto; white-space: pre-wrap; word-break: break-word; font: 12px/1.4 ui-monospace, monospace; }
+  .muted { color: #666; font-size: .9em; }
+  code { font-family: ui-monospace, monospace; }
+</style>
+</head>
+<body>
+<div class="warn">
+  <strong>NOT DEPLOYED — proof harness only.</strong>
+  This file is a static, dependency-free test page for an isolated browser proof. It is not a production viewer.
+  Keep the pasted token in memory only. Do not put tokens, signed URLs, source text or private metadata in logs or evidence.
+  See <code>../BROWSER_PROOF.md</code> and <code>../GITHUB_PAGES.md</code>.
+</div>
+
+<h1>Diffmagic artifact proof harness</h1>
+<p class="muted">
+  Calls <code>https://api.github.com</code> directly from this origin. No proxy, relay or backend. The token is held in a
+  JavaScript variable only; it is not written to storage, URLs, logs or telemetry. The browser follows the artifact
+  download redirect itself. This harness has not been run or deployed.
+</p>
+
+<fieldset>
+  <legend>Authorization</legend>
+  <label>User access token (memory only)
+    <input id="token" type="password" autocomplete="off" spellcheck="false" placeholder="Paste a user token; never saved">
+  </label>
+  <button id="setToken">Hold token in memory</button>
+  <button id="clearToken">Clear token</button>
+  <span id="tokenState" class="muted">No token held.</span>
+
+  <details style="margin-top:.75rem">
+    <summary>Exchange-only auth flow (TODO, not implemented)</summary>
+    <p class="muted">
+      Production uses a GitHub App user-authorization code exchange through a minimal Worker that only exchanges the
+      one-time code and returns the user token. That flow is not implemented here. This harness currently uses a
+      manually pasted token. Do not add a data proxy, token relay or report/source backend to this page.
+    </p>
+    <label>Exchange endpoint (disabled placeholder)
+      <input id="exchangeUrl" type="text" disabled placeholder="https://example.invalid/exchange (TODO)">
+    </label>
+  </details>
+</fieldset>
+
+<fieldset>
+  <legend>Target</legend>
+  <label>Repository owner <input id="owner" type="text" value="OWNER"></label>
+  <label>Repository name <input id="repo" type="text" value="REPOSITORY"></label>
+  <label>Workflow run ID <input id="runId" type="text" placeholder="e.g. 1234567890"></label>
+  <label>Exact artifact name <input id="artifactName" type="text" value="proof-harmless"></label>
+  <label>Artifact ID (filled by list, or paste) <input id="artifactId" type="text"></label>
+  <label>Base commit SHA (full 40 hex) <input id="baseSha" type="text" placeholder="40 lowercase hex"></label>
+  <label>Head commit SHA (full 40 hex) <input id="headSha" type="text" placeholder="40 lowercase hex"></label>
+  <label>Contents path at that SHA <input id="contentPath" type="text" value="hello.txt"></label>
+  <label>Revision for Contents read
+    <select id="revSide">
+      <option value="base">base SHA</option>
+      <option value="head">head SHA</option>
+    </select>
+  </label>
+  <label>Expected ZIP entry name <input id="expectedEntry" type="text" value="hello.txt"></label>
+  <label>Expected SHA-256 of extracted entry (optional) <input id="expectedSha256" type="text" placeholder="64 lowercase hex"></label>
+  <label>Expected SHA-256 of Contents bytes (optional) <input id="expectedSourceSha256" type="text" placeholder="64 lowercase hex"></label>
+</fieldset>
+
+<fieldset>
+  <legend>Steps</legend>
+  <button id="listBtn">1. List artifacts for exact run</button>
+  <button id="metaBtn">2. Get artifact metadata</button>
+  <button id="zipBtn">3. Download ZIP, parse and extract</button>
+  <button id="contentsBtn">4. Contents API at immutable SHA</button>
+  <button id="clearLogBtn">Clear log</button>
+  <p class="muted">
+    The ZIP parser supports stored and raw-deflate entries via <code>DecompressionStream('deflate-raw')</code>.
+    If that API is unavailable, the step fails clearly. An optional pinned ZIP library is a TODO, not a CDN default.
+  </p>
+</fieldset>
+
+<h2>Log</h2>
+<pre id="log" aria-live="polite"></pre>
+
+<script type="module">
+"use strict";
+
+import { LIMITS, unzip, readBodyBounded } from "./zip-guard.mjs";
+
+const API = "https://api.github.com";
+
+let token = "";
+
+const $ = (id) => document.getElementById(id);
+const logEl = $("log");
+
+function append(step, data) {
+  const line = JSON.stringify({ at: new Date().toISOString(), step, data }, redact);
+  logEl.textContent += line + "\n";
+  logEl.scrollTop = logEl.scrollHeight;
+}
+
+function redact(key, value) {
+  if (typeof value === "string") {
+    if (/token|authorization|location|cookie/i.test(key)) return "[redacted]";
+    return value;
+  }
+  return value;
+}
+
+function redactUrl(value) {
+  try {
+    const u = new URL(value);
+    return u.origin + u.pathname + (u.search ? "?[query redacted]" : "");
+  } catch (_) {
+    return String(value);
+  }
+}
+
+function readableHeaders(res) {
+  const out = {};
+  try {
+    for (const [k, v] of res.headers.entries()) out[k] = v;
+  } catch (_) {
+    out.error = "headers not iterable";
+  }
+  return out;
+}
+
+function authHeaders(extra) {
+  return Object.assign({
+    "Accept": "application/vnd.github+json",
+    "X-GitHub-Api-Version": "2022-11-28",
+    "Authorization": "Bearer " + token
+  }, extra || {});
+}
+
+function requireToken() {
+  if (!token) throw new Error("No token held in memory. Paste one and click 'Hold token in memory'.");
+}
+
+function encodePath(path) {
+  return path.split("/").map(encodeURIComponent).join("/");
+}
+
+async function apiFetch(url, options) {
+  requireToken();
+  const opts = Object.assign({}, options || {});
+  opts.headers = authHeaders(opts.headers);
+  opts.redirect = "follow";
+  const started = performance.now();
+  append("request", { url: redactUrl(url), method: opts.method || "GET", redirect: opts.redirect });
+  let res;
+  try {
+    res = await fetch(url, opts);
+  } catch (err) {
+    append("fetch-error", {
+      url: redactUrl(url),
+      name: err && err.name,
+      message: err && err.message,
+      note: "A TypeError here often means CORS/network failure or an unreadable redirect target."
+    });
+    throw err;
+  }
+  append("response", {
+    url: redactUrl(url),
+    status: res.status,
+    statusText: res.statusText,
+    type: res.type,
+    redirected: res.redirected,
+    finalUrl: redactUrl(res.url),
+    durationMs: Math.round(performance.now() - started),
+    headers: readableHeaders(res)
+  });
+  return res;
+}
+
+async function readJsonOrText(res) {
+  const text = await res.text();
+  try { return JSON.parse(text); } catch (_) { return text; }
+}
+
+function target() {
+  return {
+    owner: $("owner").value.trim(),
+    repo: $("repo").value.trim(),
+    runId: $("runId").value.trim(),
+    artifactName: $("artifactName").value.trim(),
+    artifactId: $("artifactId").value.trim()
+  };
+}
+
+function validateSha(label, value) {
+  if (!/^[0-9a-f]{40}$/.test(value)) throw new Error(label + " must be a full 40-character lowercase hex SHA.");
+  return value;
+}
+
+async function listArtifacts() {
+  const t = target();
+  if (!t.owner || !t.repo || !t.runId) throw new Error("owner, repo and run ID are required.");
+  const url = API + "/repos/" + encodeURIComponent(t.owner) + "/" + encodeURIComponent(t.repo) +
+    "/actions/runs/" + encodeURIComponent(t.runId) + "/artifacts?per_page=100";
+  const res = await apiFetch(url);
+  const data = await readJsonOrText(res);
+  if (!res.ok || typeof data !== "object" || !Array.isArray(data.artifacts)) {
+    append("artifacts", { ok: false, body: data });
+    return;
+  }
+  const artifacts = data.artifacts.map((a) => ({
+    id: a.id,
+    name: a.name,
+    size_in_bytes: a.size_in_bytes,
+    expired: a.expired,
+    expires_at: a.expires_at,
+    created_at: a.created_at,
+    digest: a.digest,
+    workflow_run_id: a.workflow_run && a.workflow_run.id,
+    workflow_run_head_sha: a.workflow_run && a.workflow_run.head_sha
+  }));
+  append("artifacts", { ok: true, total_count: data.total_count, artifacts });
+  const match = data.artifacts.find((a) => a.name === t.artifactName);
+  if (match) {
+    $("artifactId").value = String(match.id);
+    append("artifact-match", { found: true, id: match.id, name: match.name, expired: match.expired });
+  } else {
+    append("artifact-match", { found: false, wanted: t.artifactName });
+  }
+}
+
+async function getMetadata() {
+  const t = target();
+  if (!t.owner || !t.repo || !t.artifactId) throw new Error("owner, repo and artifact ID are required.");
+  const url = API + "/repos/" + encodeURIComponent(t.owner) + "/" + encodeURIComponent(t.repo) +
+    "/actions/artifacts/" + encodeURIComponent(t.artifactId);
+  const res = await apiFetch(url);
+  const data = await readJsonOrText(res);
+  if (res.ok && data && typeof data === "object") {
+    append("artifact-metadata", {
+      ok: true,
+      id: data.id,
+      name: data.name,
+      size_in_bytes: data.size_in_bytes,
+      expired: data.expired,
+      expires_at: data.expires_at,
+      created_at: data.created_at,
+      digest: data.digest,
+      workflow_run_id: data.workflow_run && data.workflow_run.id,
+      workflow_run_head_sha: data.workflow_run && data.workflow_run.head_sha
+    });
+  } else {
+    append("artifact-metadata", { ok: false, body: data });
+  }
+}
+
+async function sha256Hex(bytes) {
+  const digest = await crypto.subtle.digest("SHA-256", bytes);
+  return toHex(new Uint8Array(digest));
+}
+
+async function gitBlobSha1(bytes) {
+  const header = new TextEncoder().encode("blob " + bytes.byteLength + "\0");
+  const combined = new Uint8Array(header.byteLength + bytes.byteLength);
+  combined.set(header, 0);
+  combined.set(bytes, header.byteLength);
+  const digest = await crypto.subtle.digest("SHA-1", combined);
+  return toHex(new Uint8Array(digest));
+}
+
+function toHex(bytes) {
+  let out = "";
+  for (const b of bytes) out += b.toString(16).padStart(2, "0");
+  return out;
+}
+
+function inflateRawStream(bytes) {
+  if (typeof DecompressionStream === "undefined") {
+    throw new Error("DecompressionStream is unavailable. TODO: optional pinned ZIP library, or use a supporting browser.");
+  }
+  return new Blob([bytes]).stream().pipeThrough(new DecompressionStream("deflate-raw"));
+}
+
+async function downloadAndExtract() {
+  const t = target();
+  if (!t.owner || !t.repo || !t.artifactId) throw new Error("owner, repo and artifact ID are required.");
+  const url = API + "/repos/" + encodeURIComponent(t.owner) + "/" + encodeURIComponent(t.repo) +
+    "/actions/artifacts/" + encodeURIComponent(t.artifactId) + "/zip";
+  const res = await apiFetch(url);
+  if (!res.ok) {
+    append("zip-download", { ok: false, status: res.status, body: await readJsonOrText(res) });
+    return;
+  }
+  const bytes = await readBodyBounded(res.body, res.headers.get("content-length"), LIMITS.maxDownloadBytes);
+  const zipSha = await sha256Hex(bytes);
+  append("zip-download", { ok: true, byteLength: bytes.byteLength, sha256: zipSha });
+  const entries = await unzip(bytes, { inflateRawStream, limits: LIMITS });
+  append("zip-entries", {
+    ok: true,
+    count: entries.length,
+    entries: entries.map((e) => ({ name: e.name, method: e.method, byteLength: e.bytes.byteLength }))
+  });
+  const wanted = $("expectedEntry").value.trim();
+  const entry = entries.find((e) => e.name === wanted) || entries.find((e) => e.name.endsWith("/" + wanted));
+  if (!entry) {
+    append("zip-extract", { ok: false, reason: "expected entry not found", wanted });
+    return;
+  }
+  const sha = await sha256Hex(entry.bytes);
+  const expected = $("expectedSha256").value.trim();
+  append("zip-extract", {
+    ok: true,
+    name: entry.name,
+    byteLength: entry.bytes.byteLength,
+    sha256: sha,
+    expectedSha256: expected || null,
+    matches: expected ? sha === expected : null
+  });
+}
+
+function base64ToBytes(b64) {
+  const binary = atob(b64.replace(/\s+/g, ""));
+  const out = new Uint8Array(binary.length);
+  for (let i = 0; i < binary.length; i++) out[i] = binary.charCodeAt(i);
+  return out;
+}
+
+async function contentsTest() {
+  const t = target();
+  if (!t.owner || !t.repo) throw new Error("owner and repo are required.");
+  const side = $("revSide").value;
+  const shaValue = side === "base" ? $("baseSha").value.trim() : $("headSha").value.trim();
+  const sha = validateSha(side + " SHA", shaValue);
+  const path = $("contentPath").value.trim();
+  if (!path) throw new Error("contents path is required.");
+  const url = API + "/repos/" + encodeURIComponent(t.owner) + "/" + encodeURIComponent(t.repo) +
+    "/contents/" + encodePath(path) + "?ref=" + encodeURIComponent(sha);
+  const res = await apiFetch(url);
+  const data = await readJsonOrText(res);
+  if (!res.ok || typeof data !== "object") {
+    append("contents-meta", { ok: false, status: res.status, body: data });
+    return;
+  }
+  append("contents-meta", {
+    ok: true,
+    name: data.name,
+    path: data.path,
+    sha: data.sha,
+    size: data.size,
+    encoding: data.encoding,
+    type: data.type
+  });
+  if (data.encoding !== "base64" || typeof data.content !== "string") {
+    append("contents-bytes", { ok: false, reason: "unsupported encoding or non-file response" });
+    return;
+  }
+  const bytes = base64ToBytes(data.content);
+  const blobSha = await gitBlobSha1(bytes);
+  const sha256 = await sha256Hex(bytes);
+  const expected = $("expectedSourceSha256").value.trim();
+  append("contents-bytes", {
+    ok: true,
+    byteLength: bytes.byteLength,
+    gitBlobSha: blobSha,
+    gitBlobShaMatchesApi: blobSha === data.sha,
+    sha256,
+    expectedSha256: expected || null,
+    matches: expected ? sha256 === expected : null
+  });
+}
+
+function guard(fn) {
+  return async () => {
+    try { await fn(); }
+    catch (err) { append("error", { name: err && err.name, message: err && err.message }); }
+  };
+}
+
+$("setToken").addEventListener("click", () => {
+  token = $("token").value;
+  $("token").value = "";
+  $("tokenState").textContent = token ? "Token held in memory for this tab." : "No token held.";
+  append("token", { held: Boolean(token) });
+});
+$("clearToken").addEventListener("click", () => {
+  token = "";
+  $("token").value = "";
+  $("tokenState").textContent = "No token held.";
+  append("token", { held: false });
+});
+$("clearLogBtn").addEventListener("click", () => { logEl.textContent = ""; });
+$("listBtn").addEventListener("click", guard(listArtifacts));
+$("metaBtn").addEventListener("click", guard(getMetadata));
+$("zipBtn").addEventListener("click", guard(downloadAndExtract));
+$("contentsBtn").addEventListener("click", guard(contentsTest));
+
+window.addEventListener("pagehide", () => { token = ""; });
+append("harness", {
+  note: "NOT DEPLOYED. Proof harness only. Manual token path implemented; exchange-only flow is TODO.",
+  origin: location.origin,
+  secureContext: Boolean(window.isSecureContext),
+  decompressionStream: typeof DecompressionStream !== "undefined"
+});
+</script>
+</body>
+</html>
