@@ -178,24 +178,64 @@ def compare_paths(repository: str, before: str, after: str, token: str | None) -
     return files
 
 
+def regular_blob_paths(repository: str, revision: str, paths: list[str], token: str | None) -> tuple[list[tuple[str, str]], int]:
+    """Resolve changed paths through Git trees and admit regular blobs only."""
+    owner, repo = repository.split("/", 1)
+    commit = api_json(f"/repos/{owner}/{repo}/commits/{revision}", token)
+    tree_sha = commit["commit"]["tree"]["sha"]
+    cache: dict[str, dict[str, dict]] = {}
+
+    def entries(tree_id: str) -> dict[str, dict]:
+        if tree_id not in cache:
+            tree = api_json(f"/repos/{owner}/{repo}/git/trees/{tree_id}", token)
+            cache[tree_id] = {item["path"]: item for item in tree.get("tree", [])}
+        return cache[tree_id]
+
+    regular: list[tuple[str, str]] = []
+    skipped = 0
+    for path in paths:
+        parts = safe_relative(path).parts
+        current = tree_sha
+        entry = None
+        for index, component in enumerate(parts):
+            entry = entries(current).get(component)
+            if entry is None:
+                raise MaterializeError(f"Changed path {path!r} is missing from {revision}")
+            if index < len(parts) - 1:
+                if entry.get("type") != "tree":
+                    entry = None
+                    break
+                current = entry["sha"]
+        if entry and entry.get("type") == "blob" and entry.get("mode") in ("100644", "100755"):
+            regular.append((path, entry["sha"]))
+        else:
+            # Symlinks (120000), gitlinks (160000), and non-regular entries
+            # are intentionally not dereferenced or copied.
+            skipped += 1
+    return regular, skipped
+
+
 def materialize_commit_pair(repository: str, before: str, after: str, left: Path, right: Path,
                              token: str | None) -> dict:
     changes = compare_paths(repository, before, after, token)
     status_counts: dict[str, int] = {}
-    lhs: list[tuple[str, str]] = []
-    rhs: list[tuple[str, str]] = []
+    lhs_paths: list[str] = []
+    rhs_paths: list[str] = []
     for item in changes:
         status = item.get("status")
         status_counts[status or "unknown"] = status_counts.get(status or "unknown", 0) + 1
         old = item.get("previous_filename") if status == "renamed" else item["filename"]
         new = item["filename"]
         if status != "added":
-            lhs.append((old, ""))
+            lhs_paths.append(old)
         if status != "removed":
-            rhs.append((new, ""))
+            rhs_paths.append(new)
+    lhs, skipped_left = regular_blob_paths(repository, before, lhs_paths, token)
+    rhs, skipped_right = regular_blob_paths(repository, after, rhs_paths, token)
     left_count, left_bytes = materialize_entries(repository, before, lhs, left, token)
     right_count, right_bytes = materialize_entries(repository, after, rhs, right, token)
     return {"changed_paths": len(changes), "changes_by_status": status_counts,
+            "skipped_non_regular": skipped_left + skipped_right,
             "lhs_files": left_count, "rhs_files": right_count,
             "lhs_bytes": left_bytes, "rhs_bytes": right_bytes}
 
