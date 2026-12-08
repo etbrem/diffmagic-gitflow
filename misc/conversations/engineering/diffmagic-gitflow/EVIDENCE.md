@@ -274,3 +274,25 @@ The logs establish:
 - Provenance recorded `Difftastic cache hit: true` and `Maven compiled-output cache hit: true`.
 
 Artifact `diffmagic-f7874c544ec8fefc` (ID `16201971698`) was uploaded. Its downloaded ZIP contains exactly 10 files: seven required outputs, `input-diff.patch`, `provenance.txt` and `manifest.json`. All nine manifest checksums match; `output.json`, source trees, `.git` and unrelated files are absent. The artifact's full input-diff hash is `f7874c544ec8fefc919af841b4f4f4f848cce367ed88273b4e0013f8ef0000dd`.
+
+
+## Arbitrary-input execution implementation evidence (2026-12-08)
+
+PR #2 now contains an initial implementation of cache-backed execution and materialization. The following are implementation facts from the branch, not yet new Actions validation results:
+
+- run-diffmagic.yml accepts independent lhs, rhs, before, after, source_repository and artifact_prefix inputs.
+- The Difftastic cache key/path and Maven compiled-output cache key/path are copied from install-diffmagic.yml; exact keys only, no fallback. Cache misses stop before upstream source checkout/build.
+- Runtime scripts are fetched at the Difftastic branch SHA and Java source SHA. The root POM is copied into the Maven project, and the known WSL path symlink is recreated.
+- materialize.py uses GitHub tree traversal for directories and compare metadata plus raw-file retrieval for before/after commits. File downloads are bounded to six concurrent workers. It skips Git symlinks and preserves nested paths.
+- stage-diffmagic-artifact.sh no longer requires full Diffmagic or fixture Git checkouts. It consumes explicit materialization JSON and source SHA environment variables. The seven-output contract and GNU-diff-based artifact name remain.
+- The issue command is now /diffmagic lhs=URL rhs=URL, /diffmagic before=SHA after=SHA, or either mixed pair. Authorization and issue checks remain in place.
+
+### Prior validated cache/artifact baseline
+
+Run 48134729264 (#28), commit 559f0aa7b647af66feee2b1a77b04b88bb73ce76, remains the last validated installation baseline. The job logs show Difftastic and Maven compiled-output cache hits; both source-checkout steps and both build steps were skipped. Artifact diffmagic-f7874c544ec8fefc (ID 16201971698) was downloaded again during this session. Its ZIP contains exactly 10 files (seven outputs, input-diff.patch, provenance.txt, manifest.json); all nine manifest SHA-256 entries match. The manifest still records the historical Kafka fixture for that historical artifact, as expected.
+
+No Actions run on the newly modified execution/materializer code has yet been inspected. The current implementation is not yet certified for execution or artifact correctness.
+
+### Explicit downstream limitations
+
+The upstream pipeline remains unchanged: Java assumes Java files exist on both sides, maps syntax by basename (collision risk), and has fragile added/deleted ID assignment; diffmagic.sh only compares LHS files that have matching RHS paths; Java/shell subprocess failure propagation is weak. The materializer's ability to stage an addition/deletion does not establish that the semantic pipeline handles it correctly.
