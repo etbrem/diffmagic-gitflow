@@ -137,7 +137,7 @@ jobs:
         uses: actions/cache@v4
         with:
           path: |
-            Diffmagic/diffmagic/diffmagicmaven/target
+            Diffmagic/diffmagic/diffmagicmaven/target/classes
             Diffmagic/diffmagic/diffmagicmaven/cp.txt
           key: ${{ runner.os }}-maven-build-v1-java-21-${{ hashFiles('pom.xml') }}-${{ hashFiles('Diffmagic/diffmagic/diffmagicmaven/pom.xml') }}-${{ hashFiles('Diffmagic/diffmagic/diffmagicmaven/src/**') }}-${{ hashFiles('Diffmagic/diffmagic/diffmagicmaven/**/pom.xml') }}-${{ hashFiles('Diffmagic/diffmagic/diffmagicmaven/.mvn/**') }}-${{ steps.java-source.outputs.revision }}-${{ steps.maven-version.outputs.version }}
 
