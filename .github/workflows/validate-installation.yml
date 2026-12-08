@@ -179,8 +179,8 @@ jobs:
             cargo --version
             diff --version | head -n 1
             echo "## Build cache"
-            echo "Difftastic cache hit: ${{ steps.difftastic-cache.outputs.cache-hit }}"
-            echo "Maven compiled-output cache hit: ${{ steps.maven-build-cache.outputs.cache-hit }}"
+            echo "Difftastic cache hit: ${{ steps.difftastic-cache.outputs.cache-hit == 'true' }}"
+            echo "Maven compiled-output cache hit: ${{ steps.maven-build-cache.outputs.cache-hit == 'true' }}"
             echo "## Difftastic diffmagic branch"
             cat difftastic-branch-head.txt
             echo "## Source revisions"
