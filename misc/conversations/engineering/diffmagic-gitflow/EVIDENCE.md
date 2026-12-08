@@ -322,3 +322,15 @@ Artifact ID 16207523765, name cache-smoke-f7874c544ec8fefc, was downloaded and i
 The live execution test covers directory+directory mode and the successful Kafka fixture. The live commit test covers only an empty before/after diff. Non-empty commit changes (modified, added, deleted and renamed), mixed directory/commit combinations, and symlink handling are covered by mocked/offline unit tests, not yet by a live GitHub non-empty commit comparison. The issue_comment listener and follow-up comment have not been exercised end to end because PR #2 remains draft and the workflow is not installed on the default branch.
 
 A separate local-shell test run was not performed; the scripts were run by the Actions test job on GitHub-hosted Ubuntu 24.04.
+## Final live changed-path and slash-ref evidence (2026-12-08)
+
+Run [48148415560](https://github.com/etbrem/diffmagic-gitflow/actions/runs/48148415560) (#31) completed successfully. In addition to the 14 offline materializer tests and staging tests, it exercised:
+
+- Empty commit comparison: same exact SHA on both sides, zero changed paths, zero file downloads.
+- Non-empty commit comparison: exact base 5ab9e75d20fa1fe26bf6e1245e67b093408482fc and head 04a7dc85b080938edd577fe30be27f1ecc0a1858. GitHub compare returned one modified file and one added file. Materialization produced the modified path on both sides and the added path only on RHS; the test asserted no unchanged paths were present.
+- Slash-containing branch ref: the live URL used branch gitflow/issue-comment-bootstrap and subtree .github/scripts. Five files were retrieved per side at exact commit dc3dccaa9ebd05faaecdac615e5e554af4282eb0. This also exercised authenticated raw-content retrieval from the private repository.
+- Cache contract test: exact cache-key formulas/paths matched install-diffmagic.yml, no restore-key fallback was present, both simulated cache-miss states failed early with the expected diagnostics, and the simulated cache-hit validation passed.
+
+The same run restored both real compiled-product caches; Difftastic and Java source checkouts/builds were skipped. The Kafka installation smoke pipeline and artifact staging/upload also succeeded.
+
+The earlier #29 and #30 failures were test-fixture expectation errors, not materializer failures: #29 supplied the two live-test commits in reverse order and correctly received an empty comparison; #30's chosen range contained one addition plus one modification, but its assertion expected only one modification. The corrected fixture and assertions passed in #31.
