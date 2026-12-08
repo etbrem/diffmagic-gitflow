@@ -30,3 +30,12 @@ The longer-term deliverable is an installation workflow/command plus a run workf
 **Status:** A user-run Linux session successfully cloned the public sources, initialized only the two code submodules, fetched the examples subtree, built Difftastic and ran the Maven-driven pipeline. This is partial validation only: the Maven POM was copied from another checkout and its contents are pending user input; clean reproducibility and container-image validation remain open. The user confirms the Kafka output was acceptable and says to ignore the incidental `Prog.java` log line. Difftastic should follow the public `diffmagic` branch.
 
 The exact transcript-derived flow and caveats are in [LOCAL_VALIDATION.md](LOCAL_VALIDATION.md). See [INDEX.md](INDEX.md), [PROGRESS.md](PROGRESS.md), [INSTALLATION.md](INSTALLATION.md), [EVIDENCE.md](EVIDENCE.md) and [NEXT_PROMPT](NEXT_PROMPT).
+
+
+## Current execution design (PR #2)
+
+The reusable workflow now uses independent optional selectors: lhs and rhs are GitHub tree-directory URLs; before and after are full commit SHAs. Exactly one selector is required for each side. before always materializes LHS and after always materializes RHS. Directory inputs are recursively materialized with relative paths preserved. A before/after commit pair uses GitHub's compare API and retrieves only changed files, including old/new rename paths.
+
+The reusable workflow restores the exact compiled Difftastic and Maven caches populated by install-diffmagic.yml; a cache miss fails early and directs an operator to run the installation workflow. It does not clone/build upstream source in response to an issue command. See PROGRESS.md for implementation and validation status.
+
+Known upstream semantic limitations remain: empty Java sides, added/deleted files and duplicate basenames are not reliably supported by the current Java/Difftastic pipeline. Materialization does not claim to solve those algorithmic issues.

@@ -1,56 +1,32 @@
-Continue the Diffmagic GitHub Actions Gitflow project from branch `runtime/installation-validation`.
+Continue the Diffmagic GitHub Actions Gitflow project from PR #2 branch `gitflow/issue-comment-bootstrap`.
 
-Read:
-- README.md, INDEX.md, PROGRESS.md, ARCHITECTURE.md, POC.md, INSTALLATION.md, SECURITY.md, EVIDENCE.md, DECISIONS.md, PLAN.md and LOCAL_VALIDATION.md
-- misc/playbooks/conversations.md
-- misc/playbooks/plan.md
+Read README, INDEX, PROGRESS, ARCHITECTURE, POC, INSTALLATION, SECURITY, EVIDENCE, DECISIONS, PLAN and LOCAL_VALIDATION, plus the shared conversation/plan playbooks.
 
-## Current status
+## Current state
 
-A user-run Linux session completed:
-- public clone of the umbrella at `cd663e03084108d6290bf93d6c46629e6d3d5b60`;
-- selective initialization of only `diffmagic` and `difftastic_for_diffmagic`, with observed gitlink SHAs matching the umbrella;
-- left the umbrella `change_viewer` gitlink uninitialized;
-- sparse checkout of only `Bitroix1/change_viewer/diff-files/` at `e726e9a64ebe5a889d9015d28ce3e6665394c279`;
-- created the `difftastic` compatibility symlink and host-specific symlink for the hardcoded Windows/WSL JSON path;
-- built Difftastic with Cargo release mode;
-- ran Maven package/classpath build and `mvn -q compile exec:java`;
-- observed Java -> shell/Difftastic -> Python stages complete and report output files.
-
-The full transcript-derived commands and caveats are in LOCAL_VALIDATION.md. Treat this as partial validation, not a clean reproducible install.
-
-## Resolve these discrepancies before image/workflow work
-
-1. **Difftastic branch policy:** user confirms that Difftastic only needs to be on the public `diffmagic` branch. Do not require a separately pinned immutable SHA or block on the earlier candidate-SHA discrepancy. Capture the resolved branch HEAD in image-build provenance.
-2. **Copied POM:** before Maven, user copied `pom.xml` from a different local checkout. The user will provide that POM later. Keep an explicit placeholder for its content/diff; do not guess its changes. Once supplied, compare it against the public POM and document the exact required changes.
-3. **Kafka result:** user confirms the Kafka output was acceptable and explicitly instructs us to ignore the incidental `Prog.java` log line. Do not keep that line as a blocker. The repeated `lhs/` prefix in the RHS listing can be noted as a transcript anomaly.
-4. **Environment versions:** capture OS, JDK, Maven and Python versions; Rust toolchain 1.75.0 is in the log.
-5. **Absolute path:** replace the hardcoded `/mnt/c/Users/Bitroix/Desktop/Technion/Diff/difftastic/Files/*.json` assumption with a minimal portable compatibility fix.
-6. **Correctness and failure propagation:** inspect generated JSON/text files, define expected output assertions, and test modified/add/delete/empty-side cases. The Java and shell layers do not reliably propagate child failures, so check output validity and process status explicitly.
+- PR #3 merged the root `pom.xml` into `main`. It declares compiler release 21, compiler plugin 3.13.0, exec plugin 3.5.0/main class `Main`, and JDT/Gson/org.json dependencies.
+- PR #2 has a corrected `validate-installation.yml`. It checks out this Gitflow repository, copies the root POM into the upstream Java Maven project, installs NetworkX, uses Temurin Java 21 and Rust 1.75.0, checks out the public Difftastic `diffmagic` branch (recording its resolved HEAD), fetches only the pinned `change_viewer/diff-files/` subtree, runs the Kafka pipeline, and checks for non-empty expected outputs.
+- The workflow has not yet run on GitHub Actions. Do not call it validated until a real run succeeds.
+- The workflow retains the temporary `/mnt/c/Users/Bitroix/Desktop/Technion/Diff/difftastic` symlink workaround. Replace this only as part of a separately tested portable path fix.
+- Expected current outputs: `lhs.json`, `rhs.json`, `result.txt`, `log.txt`, `diff_components.json`, `diff_nodes.json`, `precomputed_diffs.json`. `output.json` is not yet confirmed.
+- User requested a later post-run GitHub Actions artifact containing the verified outputs (and provenance/logs). Do not add artifact upload until output locations and names are confirmed by the first CI run.
+- Issue-comment and reusable workflows remain bootstrapped. The reusable workflow deliberately fails closed; do not remove that guard until runtime validation/image gates pass.
 
 ## Constraints
 
-- Use only public upstream repositories:
-  - https://github.com/Diffmagic/Diffmagic.git
-  - https://github.com/Bitroix1/diffmagic.git
-  - https://github.com/peleghila/difftastic_for_diffmagic.git
-  - https://github.com/Bitroix1/change_viewer.git (examples only; fetch only `diff-files/`)
-- Do not use private personal34/* forks, PATs or private GitHub credentials.
-- Do not use `--recurse-submodules` or recursive submodule initialization.
-- Initialize only the two code submodules; leave `change_viewer` gitlink uninitialized.
-- Preserve the Java/JDT -> customized Difftastic -> Python semantic pipeline. No structural-export adapter or algorithm redesign.
-- Keep compatibility changes minimal, individually documented and tested.
-- Do not build/package the change_viewer application.
-- No persistent VPS. Target GitHub-hosted ephemeral Linux runners; GHCR stores the reusable runtime image.
-- Keep the dual future input modes: (a) lhs/rhs GitHub directory URLs, retrieving only those directory subtrees; or (b) before/after commit SHAs, calculating changed paths with rename detection disabled and retrieving only those paths. Preserve relative paths and synthesize empty counterparts for missing paths.
-- Do not start issue-comment workflows, workflow_call, artifact upload or consumer templates until the runtime is reproducible and semantically validated. After those gates pass, proceed with the requested issue-comment Gitflow system.
+- Public upstream sources only; no private forks, PATs or credentials.
+- Do not recursively initialize submodules. Initialize only `diffmagic` and `difftastic_for_diffmagic`; leave `change_viewer` uninitialized.
+- Fetch only `Bitroix1/change_viewer/diff-files/` at `e726e9a64ebe5a889d9015d28ce3e6665394c279`.
+- Follow the public Difftastic `diffmagic` branch; record its resolved HEAD but do not require a fixed SHA.
+- Preserve Java/JDT -> customized Difftastic -> Python semantics. No structural-export adapter or algorithm redesign.
+- Target GitHub-hosted ephemeral runners; no persistent VPS.
+- Keep both future input modes: directory URL pairs and before/after commit SHAs.
 
 ## Next tasks
 
-1. Resolve the six discrepancies above, starting with the POM diff, Difftastic SHA and staged fixture manifests.
-2. Repeat the full headless run from a fresh public clone without copying files from another workspace.
-3. Record exact commands, immutable source SHAs, environment versions, output inventory and expected-output assertions in LOCAL_VALIDATION.md and EVIDENCE.md.
-4. Build and inspect a multi-stage runtime image containing runtime payload only (no source checkouts, Git metadata, build trees or fixtures); prove it runs without cloning or compiling.
-5. Update PROGRESS.md gates honestly. Only after installation/runtime gates pass, implement the issue-comment-triggered Gitflow and reusable workflows on a separate branch/PR.
-
-The previous assistant execution container's clone failed due DNS resolution, but the user's Linux machine subsequently cloned successfully. Do not repeat the failed attempt in a DNS-blocked environment.
+1. Run the installation workflow on GitHub Actions and fix observed failures only.
+2. Confirm output paths/names, including whether `output.json` exists.
+3. Add a post-run artifact staging/upload step in a follow-up change, with verified pipeline outputs plus logs and source/toolchain provenance.
+4. Implement and test the portable replacement for the hardcoded WSL path.
+5. Validate output contents, failure propagation and added/deleted/empty-side cases.
+6. Build/inspect/run the minimal runtime image. Keep issue-comment execution gated until those checks pass.

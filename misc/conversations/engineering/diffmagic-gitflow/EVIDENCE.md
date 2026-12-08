@@ -9,7 +9,7 @@
 |---|---|---|---|
 | Umbrella | [Diffmagic/Diffmagic](https://github.com/Diffmagic/Diffmagic) | `cd663e03084108d6290bf93d6c46629e6d3d5b60` | Commit and tree inspected through GitHub API |
 | Java/JDT + Python | [Bitroix1/diffmagic](https://github.com/Bitroix1/diffmagic) | Umbrella gitlink `aa35f2546c879a247102c7b7365a818cab32f572` | Commit and recursive tree inspected |
-| Customized Difftastic | [peleghila/difftastic_for_diffmagic](https://github.com/peleghila/difftastic_for_diffmagic) | Parent gitlink `5db893726257c79ead436867f4d2e9ec4fbef06d`; public `diffmagic` branch at `c83b1885c57b4fa3ff568e78a789f1ec072904dd` | Branch/commit inspected; `diffmagic.sh` exists at branch SHA |
+| Customized Difftastic | [peleghila/difftastic_for_diffmagic](https://github.com/peleghila/difftastic_for_diffmagic) | Parent gitlink `5db893726257c79ead436867f4d2e9ec4fbef06d`; use public `diffmagic` branch and record resolved HEAD | User confirms branch selector is sufficient; installation workflow records resolved HEAD |
 | Example fixtures only | [Bitroix1/change_viewer](https://github.com/Bitroix1/change_viewer) | `diff-files/` at `e726e9a64ebe5a889d9015d28ce3e6665394c279` | Commit and recursive tree inspected |
 
 ### Umbrella commit and gitlinks
@@ -119,7 +119,7 @@ Source-level limitations:
 - JDT compiler options set source, compliance and target platform to `24`.
 - It constructs a classpath entry at `$JAVA_HOME/lib/rt.jar`, which is a legacy JDK layout assumption that must be tested with the selected JDK.
 
-The POM declares JDT Core 3.44.0, Gson 2.8.9 and org.json 20231013. It does not declare an explicit Maven compiler-plugin configuration or Java release. The previous note claiming an explicit Java 17 release was incorrect.
+The root `pom.xml` in this Gitflow repository is now the explicit Maven build input (merged via PR #3). The installation workflow copies it into `Diffmagic/diffmagic/diffmagicmaven/pom.xml` before building. It sets compiler release 21, compiler plugin 3.13.0, exec plugin 3.5.0/main class `Main`, and dependencies JDT Core 3.44.0, Gson 2.8.9 and org.json 20231013. This differs from the unmodified upstream submodule POM; the CI workflow must test the committed root POM rather than assume the submodule POM works unchanged.
 
 ### Difftastic
 
@@ -161,16 +161,17 @@ The structural-export adapter is not part of the required execution path.
 
 `Main.executeScript()` records nonzero subprocess exits as warnings, catches process-start errors and continues. The outer `main()` catches exceptions and prints a stack trace without setting a nonzero process exit code. The shell wrapper likewise does not reliably propagate individual `difft` failures. A run wrapper must validate required outputs and propagate failure explicitly.
 
-## Output inventory (source-derived, not runtime-verified)
+## Output inventory (runtime-verified)
 
-The code paths indicate these files:
+Run #28 completed the Kafka pipeline and exact-root artifact validation. The seven required non-empty outputs are:
+
 - `lhs.json`, `rhs.json` — Java syntax and name-resolution output;
 - `log.txt` — Java entry-point log;
-- `result.txt` — Difftastic semantic diff text;
+- `result.txt` — customized Difftastic semantic diff text;
 - `diff_components.json`, `diff_nodes.json` — Python semantic post-processing;
 - `precomputed_diffs.json` — Python file-level diff output.
 
-The exact required/optional contract, formats, non-empty expectations and failure behavior must be established by a successful run. Do not report these as verified generated outputs yet.
+The workflow deliberately does not require `output.json`; it is not a real output of this pipeline. Run #28 artifact inspection confirmed all seven files are present directly under the staged `outputs/` directory and non-empty.
 
 ## Local clean-clone attempt and blocker
 
@@ -228,3 +229,108 @@ The assistant execution environment's earlier clone attempt still failed at DNS 
 ## Existing issue-comment Gitflow precedent (future phase)
 
 The xMix workflow is a future precedent for exact commands, actor validation, immutable SHA pinning and least-privilege permissions. Reuse generic principles later; do not bring private xMix dependencies into Diffmagic installation.
+
+
+## Actions validation status
+
+Run [48115315642](https://github.com/etbrem/diffmagic-gitflow/actions/runs/48115315642) completed the pre-artifact installation workflow. Run [48123925390](https://github.com/etbrem/diffmagic-gitflow/actions/runs/48123925390) (#12) subsequently passed the staging-helper tests, customized Difftastic build, Maven build, and Kafka semantic pipeline, but failed at artifact staging. Its log shows the helper demanded an unrelated file not emitted by the pipeline; upload was skipped and GitHub listed zero artifacts. This is a validation defect, not a pipeline/build failure.
+
+The run log is also evidence of a defect in that old verification step: recursive `find` selected stale files under `Files/Examples/` for some names. The actual current-run products relevant to the artifact contract were present directly under `Diffmagic/difftastic_for_diffmagic/Files/`:
+
+- `lhs.json`, `rhs.json`;
+- `result.txt`, `log.txt`;
+- `diff_components.json`, `diff_nodes.json`;
+- `precomputed_diffs.json`.
+
+The PR branch now replaces recursive discovery with exact root-level checks and adds `.github/scripts/stage-diffmagic-artifact.sh`. It hashes the GNU diff representation of `Files/lhs` and `Files/rhs` (recursive, unified context of 3 lines, new-file handling, text mode, C locale, UTC). A normalization pass removes only unified-header filesystem timestamps while retaining relative file paths, so identical content produces the same hash even when mtimes differ. Exit statuses 0 and 1 are valid comparisons; other statuses fail. The artifact name is `diffmagic-<16-hex>` by default, or `<prefix>-<16-hex>`; the optional prefix is validated and lowercased. The manifest retains the full SHA-256, input references, source revisions, provenance and checksums.
+
+The intended artifact contains the seven required generated outputs under `outputs/`, the hashed `input-diff.patch`, `provenance.txt`, and `manifest.json`. Upload uses `actions/upload-artifact@v4` with 30-day retention. The local staging directory is runner-local; the stable access link is the workflow run page. Run #12 exercised the helper and pipeline but produced no artifact because validation stopped before staging. Run [48129469327](https://github.com/etbrem/diffmagic-gitflow/actions/runs/48129469327) succeeded end to end. All seven required outputs were validated and the artifact uploaded as `diffmagic-f7874c544ec8fefc` (artifact ID `16198607876`). Downloaded ZIP inspection confirmed exactly 10 files (seven outputs, input diff, provenance, manifest), nine of nine manifest checksums correct, and no source checkout, `.git`, unrelated files or `output.json`. This was a cold Difftastic and Maven compiled-output cache miss; both cache entries were saved. The Maven dependency cache was a hit. The next run must verify compiled-product cache hits and actual build skipping.
+
+The issue-comment workflow now includes a guarded follow-up comment step. It uses the original triggering issue number and posts only after the reusable workflow succeeds and returns a non-empty artifact name. The link targets the caller workflow run page and the comment includes the artifact name and run ID. The reusable workflow is still intentionally gated because the production runtime image is not configured, so the comment integration has not been exercised end to end. Do not claim that comment delivery works until a real issue-comment-triggered run uploads an artifact and the correct issue receives the comment.
+
+The temporary WSL absolute-path symlink remains a validation workaround. A portable path fix, runtime-image validation, and execution for arbitrary user-provided directory/commit inputs remain separate outstanding work.
+
+
+## Build-cache design (PR #2 current implementation)
+
+The workflow uses native GitHub Actions caches, not persistent runner disks. The cache contents are limited to the customized Difftastic executable and Maven `target/classes` plus `cp.txt`. Maven dependencies are cached separately by setup-java. No source trees, `.git`, workspaces, fixtures, generated outputs or final artifacts are cached.
+
+Cache restores now occur before upstream source checkout. The Difftastic cache is keyed by OS/architecture, Rust 1.75.0 and the exact public `diffmagic` branch SHA. For the audited SHA `c83b1885c57b4fa3ff568e78a789f1ec072904dd`, the existing v1 cache fingerprint is retained to reuse the previously saved binary; other source SHAs get distinct keys. The Maven compiled-output cache key includes OS, Java 21, root POM hash, exact Java source SHA and Maven version. There are no broad restore-key fallbacks.
+
+On a cache hit, Difftastic and Java source checkouts are skipped, as are `cargo build --release` and `mvn package`. The workflow still downloads the three small runtime scripts at the exact recorded source revisions and sparse-checks out only the pinned `change_viewer/diff-files/` fixture subtree. Run #28 verified both compiled-product cache hits, skipped source/build steps, executed the Kafka pipeline, and uploaded the artifact.
+
+
+## Final cache-first workflow validation — run #28
+
+[GitHub Actions run 48134729264](https://github.com/etbrem/diffmagic-gitflow/actions/runs/48134729264), commit `559f0aa7b647af66feee2b1a77b04b88bb73ce76`, completed successfully.
+
+The logs establish:
+
+- Maven dependency cache hit: `setup-java-Linux-x64-maven-242103ba1cbec3b9ba399171296431bdb8ca45d3a9e9f81bb5c0770e39b5897b`.
+- Difftastic executable cache hit: `Linux-X64-difftastic-release-v1-rust-1.75.0-c83b1885c57b4fa3ff568e78a789f1ec072904dd-24bcd2baceadf646e19b0120ea9efe62b6a62676e7c1913addbc1cd5c030c394`.
+- Maven compiled-output cache hit: `Linux-maven-build-v1-java-21-242103ba1cbec3b9ba399171296431bdb8ca45d3a9e9f81bb5c0770e39b5897b-242103ba1cbec3b9ba399171296431bdb8ca45d3a9e9f81bb5c0770e39b5897b-537c593de0d0445b8209e0d117db79f6dbcf4dcaf9ccc11d5aa6fcb7cb4f2dde-242103ba1cbec3b9ba399171296431bdb8ca45d3a9e9f81bb5c0770e39b5897b--aa35f2546c879a247102c7b7365a818cab32f572--1mApache-Maven-3.8.7-m-`.
+- Both source checkout steps and both build steps were `skipped`.
+- The only repository clone was the filtered sparse checkout of `Bitroix1/change_viewer` for the pinned fixture. The Difftastic and Java runtime scripts were fetched individually at their recorded commits.
+- Provenance recorded `Difftastic cache hit: true` and `Maven compiled-output cache hit: true`.
+
+Artifact `diffmagic-f7874c544ec8fefc` (ID `16201971698`) was uploaded. Its downloaded ZIP contains exactly 10 files: seven required outputs, `input-diff.patch`, `provenance.txt` and `manifest.json`. All nine manifest checksums match; `output.json`, source trees, `.git` and unrelated files are absent. The artifact's full input-diff hash is `f7874c544ec8fefc919af841b4f4f4f848cce367ed88273b4e0013f8ef0000dd`.
+
+
+## Arbitrary-input execution implementation evidence (2026-12-08)
+
+PR #2 now contains an initial implementation of cache-backed execution and materialization. The following are implementation facts from the branch, not yet new Actions validation results:
+
+- run-diffmagic.yml accepts independent lhs, rhs, before, after, source_repository and artifact_prefix inputs.
+- The Difftastic cache key/path and Maven compiled-output cache key/path are copied from install-diffmagic.yml; exact keys only, no fallback. Cache misses stop before upstream source checkout/build.
+- Runtime scripts are fetched at the Difftastic branch SHA and Java source SHA. The root POM is copied into the Maven project, and the known WSL path symlink is recreated.
+- materialize.py uses GitHub tree traversal for directories and compare metadata plus raw-file retrieval for before/after commits. File downloads are bounded to six concurrent workers. It skips Git symlinks and preserves nested paths.
+- stage-diffmagic-artifact.sh no longer requires full Diffmagic or fixture Git checkouts. It consumes explicit materialization JSON and source SHA environment variables. The seven-output contract and GNU-diff-based artifact name remain.
+- The issue command is now /diffmagic lhs=URL rhs=URL, /diffmagic before=SHA after=SHA, or either mixed pair. Authorization and issue checks remain in place.
+
+### Prior validated cache/artifact baseline
+
+Run 48134729264 (#28), commit 559f0aa7b647af66feee2b1a77b04b88bb73ce76, remains the last validated installation baseline. The job logs show Difftastic and Maven compiled-output cache hits; both source-checkout steps and both build steps were skipped. Artifact diffmagic-f7874c544ec8fefc (ID 16201971698) was downloaded again during this session. Its ZIP contains exactly 10 files (seven outputs, input-diff.patch, provenance.txt, manifest.json); all nine manifest SHA-256 entries match. The manifest still records the historical Kafka fixture for that historical artifact, as expected.
+
+No Actions run on the newly modified execution/materializer code has yet been inspected. The current implementation is not yet certified for execution or artifact correctness.
+
+### Explicit downstream limitations
+
+The upstream pipeline remains unchanged: Java assumes Java files exist on both sides, maps syntax by basename (collision risk), and has fragile added/deleted ID assignment; diffmagic.sh only compares LHS files that have matching RHS paths; Java/shell subprocess failure propagation is weak. The materializer's ability to stage an addition/deletion does not establish that the semantic pipeline handles it correctly.
+
+
+## Final validation evidence for cache-backed execution (2026-12-08)
+
+### Materializer and staging tests
+
+Run [48146673762](https://github.com/etbrem/diffmagic-gitflow/actions/runs/48146673762) (#26) completed successfully. The materializer test script reported 14 tests passed. The staging-helper test passed with explicit arbitrary input provenance. The live before/after check used the same exact commit SHA for both sides and verified an empty compare result, zero changed paths, zero materialized files and empty LHS/RHS directories.
+
+Earlier test run [48144852836](https://github.com/etbrem/diffmagic-gitflow/actions/runs/48144852836) (#12) exposed a regression after changed-path symlink filtering: empty diffs still attempted a Git tree lookup and failed with 404. The materializer was corrected to short-circuit empty path lists; the later #26 run passed. The reusable smoke run [48144999121](https://github.com/etbrem/diffmagic-gitflow/actions/runs/48144999121) (#1) also exposed the missing directory subtree prefix when constructing raw file URLs; that was fixed and retested successfully.
+
+### Cache-backed reusable execution
+
+Run [48146617863](https://github.com/etbrem/diffmagic-gitflow/actions/runs/48146617863) (#8) completed successfully using the reusable workflow and the two pinned Kafka directory URLs. Logs show exact-key hits for:
+- Difftastic release cache: Linux/X64, Rust 1.75.0, Difftastic SHA c83b1885c57b4fa3ff568e78a789f1ec072904dd and the preserved audited fingerprint.
+- Maven compiled outputs: Java 21, root-POM hash, source SHA aa35f2546c879a247102c7b7365a818cab32f572 and Maven 3.8.7.
+- The Maven classpath validation confirmed all 21 entries exist. The workflow did not check out Difftastic or Java source trees and did not rebuild either compiled product.
+
+Materialization reported two files / 53,755 bytes on LHS and two files / 55,891 bytes on RHS, both at the exact e726e9a64ebe5a889d9015d28ce3e6665394c279 revision under diff-files/0-kafka/lhs and rhs. The Java/JDT → customized Difftastic → Python pipeline succeeded; all seven outputs passed non-empty validation and the artifact uploaded.
+
+Artifact ID 16207523765, name cache-smoke-f7874c544ec8fefc, was downloaded and inspected. The archive has exactly 10 entries: seven required outputs, input-diff.patch, provenance.txt and manifest.json. All nine SHA-256 entries validate. No output.json, source tree, .git directory or unrelated file is present. The manifest records both supplied directory URLs, source repository, resolved commit, per-side file/byte counts, Gitflow commit/ref and both source SHAs.
+
+### Validation boundaries
+
+The live execution test covers directory+directory mode and the successful Kafka fixture. The live commit test covers only an empty before/after diff. Non-empty commit changes (modified, added, deleted and renamed), mixed directory/commit combinations, and symlink handling are covered by mocked/offline unit tests, not yet by a live GitHub non-empty commit comparison. The issue_comment listener and follow-up comment have not been exercised end to end because PR #2 remains draft and the workflow is not installed on the default branch.
+
+A separate local-shell test run was not performed; the scripts were run by the Actions test job on GitHub-hosted Ubuntu 24.04.
+## Final live changed-path and slash-ref evidence (2026-12-08)
+
+Run [48148415560](https://github.com/etbrem/diffmagic-gitflow/actions/runs/48148415560) (#31) completed successfully. In addition to the 14 offline materializer tests and staging tests, it exercised:
+
+- Empty commit comparison: same exact SHA on both sides, zero changed paths, zero file downloads.
+- Non-empty commit comparison: exact base 5ab9e75d20fa1fe26bf6e1245e67b093408482fc and head 04a7dc85b080938edd577fe30be27f1ecc0a1858. GitHub compare returned one modified file and one added file. Materialization produced the modified path on both sides and the added path only on RHS; the test asserted no unchanged paths were present.
+- Slash-containing branch ref: the live URL used branch gitflow/issue-comment-bootstrap and subtree .github/scripts. Five files were retrieved per side at exact commit dc3dccaa9ebd05faaecdac615e5e554af4282eb0. This also exercised authenticated raw-content retrieval from the private repository.
+- Cache contract test: exact cache-key formulas/paths matched install-diffmagic.yml, no restore-key fallback was present, both simulated cache-miss states failed early with the expected diagnostics, and the simulated cache-hit validation passed.
+
+The same run restored both real compiled-product caches; Difftastic and Java source checkouts/builds were skipped. The Kafka installation smoke pipeline and artifact staging/upload also succeeded.
+
+The earlier #29 and #30 failures were test-fixture expectation errors, not materializer failures: #29 supplied the two live-test commits in reverse order and correctly received an empty comparison; #30's chosen range contained one addition plus one modification, but its assertion expected only one modification. The corrected fixture and assertions passed in #31.

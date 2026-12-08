@@ -140,7 +140,7 @@ mvn -q package dependency:build-classpath -Dmdep.outputFile=cp.txt
 mvn -q compile exec:java
 ```
 
-Both Maven commands returned to the shell without a reported error. The copied POM is a local modification to the fresh clone. Its content/diff was not included in the transcript. **POM details: pending user-provided POM; retain this as an explicit placeholder.** Do not claim that the public POM builds unchanged or infer the required Maven changes.
+Both Maven commands returned to the shell without a reported error. The copied POM was a local modification to the fresh clone. Its content/diff was not included in the transcript, so it cannot be established whether it was identical to the root `pom.xml` later committed to this Gitflow repository by PR #3. The current Actions workflow now copies that committed root POM into the upstream Maven project and tests it explicitly. Do not retroactively claim the earlier local run used the same file.
 
 The execution log showed the Java entry point parsing `Prog.java`, reporting 107 edges, and writing `lhs.json` and `rhs.json`. It then reported:
 
@@ -175,3 +175,12 @@ The transcript establishes that the Java entry point and its shell/Python subpro
 5. Build and inspect the multi-stage runtime image.
 
 Do not mark clean-install, semantic-correctness or container-image gates as passed until these follow-ups are complete.
+
+
+## Follow-up: committed Maven build input and CI workflow
+
+After this local run, PR #3 merged a root `pom.xml` into the Gitflow repository. The installation-validation workflow now uses that file as the explicit build input by copying it to `Diffmagic/diffmagic/diffmagicmaven/pom.xml` before Maven runs. The committed POM specifies Java release 21 and the compiler/exec plugin versions. The earlier terminal transcript did not capture the copied POM, so identity with the committed file remains unverified.
+
+The workflow also installs NetworkX, follows the public Difftastic `diffmagic` branch, records its resolved HEAD, and checks the expected output files after the Kafka run. It has not yet been executed on GitHub Actions. The host-specific absolute-path symlink remains a temporary compatibility workaround, not a portable fix.
+
+The workflow's artifact contract is the seven root-level outputs `lhs.json`, `rhs.json`, `result.txt`, `log.txt`, `diff_components.json`, `diff_nodes.json` and `precomputed_diffs.json`. The run #12 log confirmed those files were produced by the real pipeline; artifact staging failed only because the helper had an incorrect additional requirement. The corrected helper stages the seven outputs, input diff, provenance and manifest. Upload remains pending a fresh run.
