@@ -30,4 +30,4 @@
 - Audited source facts and limitations: [EVIDENCE.md](EVIDENCE.md)
 - Current status: [PROGRESS.md](PROGRESS.md)
 
-The repository's shared working conventions are in [../../playbooks/conversations.md](../../playbooks/conversations.md) and [../../playbooks/plan.md](../../playbooks/plan.md).
+The repository's shared working conventions are in [../../../playbooks/conversations.md](../../playbooks/conversations.md) and [../../playbooks/plan.md](../../playbooks/plan.md).
