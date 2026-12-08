@@ -194,6 +194,8 @@ jobs:
         if: github.event_name == 'push' || inputs.run_kafka
         working-directory: Diffmagic
         shell: bash
+        env:
+          MAVEN_CACHE_HIT: ${{ steps.maven-build-cache.outputs.cache-hit }}
         run: |
           set -euo pipefail
           # Compatibility bridge for the current upstream hardcoded WSL path.
@@ -219,7 +221,13 @@ jobs:
           find "$FILES/rhs" -type f | sort
 
           cd diffmagic/diffmagicmaven
-          mvn -B -q compile exec:java
+          if [ "$MAVEN_CACHE_HIT" = "true" ]; then
+            # Exact-key cache hit: execute the already compiled matching revision
+            # without invoking Maven's compile lifecycle (checkout mtimes are fresh).
+            mvn -B -q exec:java
+          else
+            mvn -B -q compile exec:java
+          fi
 
       - name: Verify exact pipeline outputs and stage artifact
         id: stage-artifact
