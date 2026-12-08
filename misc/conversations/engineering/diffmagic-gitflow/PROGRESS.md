@@ -7,9 +7,9 @@
 - Repository: `etbrem/diffmagic-gitflow`, private; default branch `main`.
 - `main` HEAD: `97f1f4dae787cccdcb9e1eca2ff4140d3ad6aea4`.
 - PR #2: `gitflow/issue-comment-bootstrap` at `a53f2a8feb5858ba96fe84f4337df37c833757b9`, base `main` at `97f1f4d`; open, draft, unmerged, reported mergeable.
-- PR #4: `docs/manual-install-github-pages` at `dd96834f61d30fdad115df8643162d28dba7723f`, base `gitflow/issue-comment-bootstrap` at `a53f2a8feb5858ba96fe84f4337df37c833757b9`; open, draft, unmerged, reported mergeable.
+- PR #4: `docs/manual-install-github-pages` at `3609f9e04c27f9fad9f0a3ba652c3d0a061e3c24`, base `gitflow/issue-comment-bootstrap` at `a53f2a8feb5858ba96fe84f4337df37c833757b9`; open, draft, unmerged, reported mergeable.
 - Branch refs matched the PR head SHAs at inspection time.
-- PR #2 changes 15 files; PR #4 changes 7 files.
+- PR #2 changes 15 files; PR #4 changes 8 documentation files.
 - No issue comments, PR conversation comments, submitted reviews or inline review threads were returned for either PR.
 - The head commits had zero Check Runs and no workflow runs returned by the commit/event lookup.
 - The only open issue returned was #1, “Bootstrap Diffmagic installation and issue-comment Gitflow”.
