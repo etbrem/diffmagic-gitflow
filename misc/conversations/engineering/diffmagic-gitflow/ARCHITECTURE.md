@@ -18,7 +18,7 @@ Run Diffmagic for a selected pair of commits on a GitHub-hosted Linux VM, with r
 Issue comment in target repository
   -> consumer issue_comment listener (default branch)
   -> exact command + actor + issue validation
-  -> parse source repository + base SHA + head SHA
+  -> derive source repository from caller repository/config; parse base SHA + head SHA
   -> reusable workflow_call
   -> fetch both commits / compute changed paths
   -> materialize lhs and rhs trees for changed paths only
@@ -47,7 +47,7 @@ The POC should explicitly reject or separately handle submodule gitlinks, symlin
 
 ## Reusable workflow boundary
 
-The consumer repository owns the event listener and comment context. The reusable workflow owns execution mechanics. The caller passes explicit scalar inputs; do not make the central repository guess which external issue generated a run.
+The consumer repository owns the event listener and comment context. The reusable workflow owns execution mechanics. For a same-repository comparison, the consumer listener passes `github.repository` as `source_repository`; the comment supplies only the two SHAs. The central repository must not guess which external issue generated a run.
 
 Candidate reusable inputs:
 - `source_repository` (owner/name);
