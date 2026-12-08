@@ -88,7 +88,7 @@ jobs:
           cmp "$GITHUB_WORKSPACE/pom.xml" "$GITHUB_WORKSPACE/Diffmagic/diffmagic/diffmagicmaven/pom.xml"
 
       - name: Build Java/Maven project
-        working-directory: Diffmagic/diffmagicmaven
+        working-directory: Diffmagic/diffmagic/diffmagicmaven
         run: |
           mvn -B -q package dependency:build-classpath -Dmdep.outputFile=cp.txt
 
