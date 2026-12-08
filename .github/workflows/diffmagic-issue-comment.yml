@@ -1,0 +1,90 @@
+name: Diffmagic issue-comment command
+
+on:
+  issue_comment:
+    types: [created]
+
+permissions:
+  contents: read
+  issues: read
+  packages: read
+
+concurrency:
+  group: diffmagic-comment-${{ github.event.issue.number }}
+  cancel-in-progress: false
+
+jobs:
+  validate-command:
+    if: github.event.issue.pull_request == null && github.event.issue.state == 'open'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    outputs:
+      mode: ${{ steps.parse.outputs.mode }}
+      lhs_url: ${{ steps.parse.outputs.lhs_url }}
+      rhs_url: ${{ steps.parse.outputs.rhs_url }}
+      before_sha: ${{ steps.parse.outputs.before_sha }}
+      after_sha: ${{ steps.parse.outputs.after_sha }}
+    steps:
+      - name: Validate author and parse exact command
+        id: parse
+        env:
+          COMMENT: ${{ github.event.comment.body }}
+          ASSOCIATION: ${{ github.event.comment.author_association }}
+          ISSUE_STATE: ${{ github.event.issue.state }}
+          IS_PULL_REQUEST: ${{ toJSON(github.event.issue.pull_request != null) }}
+        run: |
+          python3 - <<'PY'
+          import os, re, urllib.parse
+
+          def reject(message):
+              raise SystemExit(message)
+
+          if os.environ["ASSOCIATION"] not in {"OWNER", "MEMBER", "COLLABORATOR"}:
+              reject("Unauthorized author association.")
+          if os.environ["ISSUE_STATE"] != "open" or os.environ["IS_PULL_REQUEST"] == "true":
+              reject("Only open issues (not pull requests) accept this command.")
+
+          lines = [line.strip() for line in os.environ["COMMENT"].splitlines() if line.strip()]
+          if len(lines) != 1:
+              reject("Comment must contain exactly one command line and no additional non-empty text.")
+          line = lines[0]
+
+          directory = re.fullmatch(r"/run-diffmagic\s+--lhs\s+(https://github\.com/[^\s]+)\s+--rhs\s+(https://github\.com/[^\s]+)", line)
+          commits = re.fullmatch(r"/run-diffmagic\s+--before\s+([0-9a-fA-F]{40})\s+--after\s+([0-9a-fA-F]{40})", line)
+
+          if directory:
+              for value in directory.groups():
+                  u = urllib.parse.urlparse(value)
+                  parts = [p for p in u.path.split("/") if p]
+                  if u.query or u.fragment or len(parts) < 5 or parts[2] != "tree":
+                      reject("Directory URLs must be https://github.com/OWNER/REPO/tree/REF/PATH.")
+                  decoded = [urllib.parse.unquote(p) for p in parts]
+                  if any(p in {".", ".."} or "/" in p or "\\" in p for p in decoded):
+                      reject("Unsafe directory URL path.")
+              with open(os.environ["GITHUB_OUTPUT"], "a") as out:
+                  out.write("mode=directory\n")
+                  out.write("lhs_url=" + directory.group(1) + "\n")
+                  out.write("rhs_url=" + directory.group(2) + "\n")
+          elif commits:
+              with open(os.environ["GITHUB_OUTPUT"], "a") as out:
+                  out.write("mode=commits\n")
+                  out.write("before_sha=" + commits.group(1).lower() + "\n")
+                  out.write("after_sha=" + commits.group(2).lower() + "\n")
+          else:
+              reject("Invalid command. Use /run-diffmagic --lhs URL --rhs URL OR /run-diffmagic --before FULL_SHA --after FULL_SHA.")
+          PY
+
+  dispatch-run:
+    needs: validate-command
+    if: needs.validate-command.result == 'success'
+    uses: ./.github/workflows/run-diffmagic.yml
+    with:
+      input_mode: ${{ needs.validate-command.outputs.mode }}
+      lhs_url: ${{ needs.validate-command.outputs.lhs_url }}
+      rhs_url: ${{ needs.validate-command.outputs.rhs_url }}
+      before_sha: ${{ needs.validate-command.outputs.before_sha }}
+      after_sha: ${{ needs.validate-command.outputs.after_sha }}
+      source_repository: ${{ github.repository }}
+    permissions:
+      contents: read
+      packages: read
