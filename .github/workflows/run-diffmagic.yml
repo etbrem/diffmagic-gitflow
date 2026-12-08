@@ -51,8 +51,51 @@ jobs:
       artifact_path: ${{ steps.stage.outputs.artifact_path }}
       artifact_run_url: ${{ steps.stage.outputs.artifact_run_url }}
     steps:
-      - name: Checkout Gitflow workflow, scripts and authoritative POM
+      - name: Fail closed if the job workflow identity is unavailable
+        env:
+          CENTRAL_REPOSITORY: ${{ job.workflow_repository }}
+          CENTRAL_SHA: ${{ job.workflow_sha }}
+        run: |
+          set -euo pipefail
+          if [[ -z "${CENTRAL_REPOSITORY}" || -z "${CENTRAL_SHA}" ]]; then
+            echo "::error::job.workflow_repository/job.workflow_sha are unavailable on this platform. Refusing to read central support files from caller inputs or a movable ref."
+            exit 1
+          fi
+          if [[ ! "${CENTRAL_REPOSITORY}" =~ ^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$ ]]; then
+            echo "::error::job.workflow_repository is not an OWNER/REPO value."
+            exit 1
+          fi
+          if [[ ! "${CENTRAL_SHA}" =~ ^[0-9a-f]{40}$ ]]; then
+            echo "::error::job.workflow_sha is not a full 40-character lowercase hex SHA."
+            exit 1
+          fi
+
+      - name: Checkout central support files at the pinned workflow commit
         uses: actions/checkout@v4
+        with:
+          repository: ${{ job.workflow_repository }}
+          ref: ${{ job.workflow_sha }}
+          path: .diffmagic-central
+          persist-credentials: false
+          sparse-checkout: |
+            .github/scripts
+            pom.xml
+
+      - name: Verify central support files
+        env:
+          CENTRAL_REPOSITORY: ${{ job.workflow_repository }}
+          CENTRAL_SHA: ${{ job.workflow_sha }}
+        run: |
+          set -euo pipefail
+          test -s .diffmagic-central/.github/scripts/materialize.py
+          test -s .diffmagic-central/.github/scripts/stage-diffmagic-artifact.sh
+          test -s .diffmagic-central/pom.xml
+          actual="$(git -C .diffmagic-central rev-parse HEAD)"
+          if [ "$actual" != "$CENTRAL_SHA" ]; then
+            echo "::error::Central checkout is at $actual, expected $CENTRAL_SHA."
+            exit 1
+          fi
+          echo "Central support: ${CENTRAL_REPOSITORY}@${CENTRAL_SHA}"
 
       - name: Validate independent side selectors
         env:
@@ -133,7 +176,7 @@ jobs:
           path: |
             Diffmagic/diffmagic/diffmagicmaven/target/classes
             Diffmagic/diffmagic/diffmagicmaven/cp.txt
-          key: ${{ runner.os }}-maven-build-v1-java-21-${{ hashFiles('pom.xml') }}-${{ hashFiles('pom.xml') }}-537c593de0d0445b8209e0d117db79f6dbcf4dcaf9ccc11d5aa6fcb7cb4f2dde-${{ hashFiles('pom.xml') }}--${{ steps.source.outputs.java_revision }}-${{ steps.maven.outputs.version }}
+          key: ${{ runner.os }}-maven-build-v1-java-21-${{ hashFiles('.diffmagic-central/pom.xml') }}-${{ hashFiles('.diffmagic-central/pom.xml') }}-537c593de0d0445b8209e0d117db79f6dbcf4dcaf9ccc11d5aa6fcb7cb4f2dde-${{ hashFiles('.diffmagic-central/pom.xml') }}--${{ steps.source.outputs.java_revision }}-${{ steps.maven.outputs.version }}
 
       - name: Fail clearly if compiled-product caches are unavailable
         env:
@@ -167,8 +210,8 @@ jobs:
 
       - name: Install authoritative root POM
         run: |
-          install -D -m 0644 "$GITHUB_WORKSPACE/pom.xml" Diffmagic/diffmagic/diffmagicmaven/pom.xml
-          cmp pom.xml Diffmagic/diffmagic/diffmagicmaven/pom.xml
+          install -D -m 0644 "$GITHUB_WORKSPACE/.diffmagic-central/pom.xml" Diffmagic/diffmagic/diffmagicmaven/pom.xml
+          cmp .diffmagic-central/pom.xml Diffmagic/diffmagic/diffmagicmaven/pom.xml
 
       - name: Assemble minimal pinned runtime scripts
         env:
@@ -201,7 +244,7 @@ jobs:
           [ -z "$RHS" ] || args+=(--rhs "$RHS")
           [ -z "$BEFORE" ] || args+=(--before "$BEFORE")
           [ -z "$AFTER" ] || args+=(--after "$AFTER")
-          python3 .github/scripts/materialize.py "${args[@]}" | tee "$GITHUB_WORKSPACE/materialization.json"
+          python3 .diffmagic-central/.github/scripts/materialize.py "${args[@]}" | tee "$GITHUB_WORKSPACE/materialization.json"
 
       - name: Record runtime and input provenance
         env:
@@ -209,12 +252,15 @@ jobs:
           JAVA_REVISION: ${{ steps.source.outputs.java_revision }}
           DIFFTASTIC_HIT: ${{ steps.difftastic-cache.outputs.cache-hit }}
           MAVEN_HIT: ${{ steps.maven-cache.outputs.cache-hit }}
+          CENTRAL_REPOSITORY: ${{ job.workflow_repository }}
+          CENTRAL_SHA: ${{ job.workflow_sha }}
         run: |
           {
             echo "## Source revisions"
             echo "Difftastic: $DIFFTASTIC_REVISION"
             echo "Java/JDT: $JAVA_REVISION"
             echo "Gitflow: $GITHUB_SHA ($GITHUB_REF)"
+            echo "Central support: $CENTRAL_REPOSITORY@$CENTRAL_SHA"
             echo "## Cache"
             echo "Difftastic cache hit: $DIFFTASTIC_HIT"
             echo "Maven compiled-output cache hit: $MAVEN_HIT"
@@ -245,7 +291,7 @@ jobs:
           JAVA_REVISION: ${{ steps.source.outputs.java_revision }}
           ARTIFACT_PREFIX: ${{ inputs.artifact_prefix }}
           STAGING_PARENT: ${{ github.workspace }}/artifact-staging
-        run: bash .github/scripts/stage-diffmagic-artifact.sh
+        run: bash .diffmagic-central/.github/scripts/stage-diffmagic-artifact.sh
 
       - name: Upload verified artifact
         uses: actions/upload-artifact@v4
