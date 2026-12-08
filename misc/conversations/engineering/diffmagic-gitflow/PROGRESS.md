@@ -56,3 +56,37 @@ Run #28 logs show:
 ## Scope boundary
 
 Use GitHub-hosted ephemeral Linux runners; do not provision a persistent VPS. Preserve the Java/JDT -> customized Difftastic -> Python semantic pipeline. Do not initialize the umbrella `change_viewer` submodule or build its application. Do not redesign the matching algorithm or introduce the structural-export adapter. Do not merge PR #2.
+
+
+## Cache-backed arbitrary-input execution — PR #2
+
+**Implementation status (2026-12-08):** The current branch contains the first implementation of reusable cache-backed execution and input materialization. This is implementation-in-progress, not yet validated by a new Actions run. PR #2 remains open, draft and unmerged.
+
+- [x] Added .github/scripts/materialize.py with independent --lhs, --rhs, --before, --after selectors and required --source-repository.
+- [x] Added directory URL resolution that tries slash-containing ref prefixes, Git-tree traversal, bounded file downloads, path validation and symlink exclusion.
+- [x] Added changed-only commit comparison: modified files on both sides, additions RHS-only, deletions LHS-only, renames old path on LHS/new path on RHS. Empty diffs do not download blobs.
+- [x] Replaced the runtime-image hard gate with cache restoration and early cache-miss failures. The Difftastic and Maven cache-key formulas, cache paths, source pins, runner and toolchain assumptions are retained from the installation workflow.
+- [x] Runtime scripts are fetched individually at the exact pinned source revisions. The authoritative root POM is copied into the Maven project. The /mnt/c/Users/Bitroix/Desktop/Technion/Diff/difftastic compatibility symlink is retained.
+- [x] Updated issue-comment parsing to accept independent key=value selectors and preserve the existing author-association check, issue guard, concurrency and guarded follow-up comment.
+- [x] Refactored artifact staging to accept materialization provenance instead of requiring source checkouts or inventing Kafka fixture metadata.
+- [x] Added offline materializer tests and extended staging tests for arbitrary input provenance.
+- [ ] Run the local test suite and fix any failures.
+- [ ] Trigger Actions validation; inspect test logs, cache-hit/miss behavior, materialized files and artifact contents.
+- [ ] Exercise issue-comment command delivery end to end; until then, comment delivery is not verified.
+
+### Input contract
+
+| Selector | Side | Meaning |
+|---|---|---|
+| lhs | LHS | GitHub /tree/REF/PATH directory URL |
+| before | LHS | Full 40-character commit SHA in source_repository |
+| rhs | RHS | GitHub /tree/REF/PATH directory URL |
+| after | RHS | Full 40-character commit SHA in source_repository |
+
+Valid combinations: lhs+rhs, before+after, lhs+after, and before+rhs. Each side must have exactly one selector. Mixed commit/directory inputs materialize a full recursive snapshot for the commit-selected side. Only the paired before+after case uses changed-path-only retrieval.
+
+### Remaining downstream constraints
+
+The materializer can represent added/deleted files and preserve nested paths, but the existing Java entry point assumes Java files exist on both sides and uses basename-keyed syntax maps. The current shell wrapper compares LHS paths only with matching RHS paths, so RHS-only additions are not processed. Java and shell subprocess failures are not propagated reliably. These are explicit limitations; the workflow must not report semantic correctness for arbitrary added/deleted/empty-side inputs merely because materialization succeeded.
+
+The input-diff hash remains the normalized GNU diff --recursive --unified=3 --new-file --text lhs rhs representation, so it identifies the materialized comparison deterministically. The manifest records the exact selectors, resolved revisions, per-side file/byte statistics, Gitflow commit/ref, Difftastic SHA, Java SHA and checksums.
