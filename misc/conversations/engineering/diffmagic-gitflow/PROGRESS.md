@@ -1,6 +1,6 @@
 # Progress
 
-**Status:** The user-run Kafka pipeline has completed successfully on a Linux workstation, and PR #3 has since merged the root Maven POM into `main`. PR #2 now contains a corrected installation-validation workflow that consumes that committed POM. The workflow is implemented but has not yet been run on GitHub Actions. The issue-comment/reusable workflow bootstrap remains present, with actual execution deliberately gated. Result artifact publication is a follow-up, not part of this change.
+**Status:** The user-run Kafka pipeline has completed successfully on a Linux workstation, and PR #3 has since merged the root Maven POM into `main`. PR #2 now contains a corrected installation-validation workflow that consumes that committed POM. The workflow has been pushed and its first updated GitHub Actions run (#3) is currently in progress; no successful result is established yet. The issue-comment/reusable workflow bootstrap remains present, with actual execution deliberately gated. Result artifact publication is a follow-up, not part of this change.
 
 ## Completed
 
@@ -42,7 +42,7 @@
 - **G2 — clean install:** PARTIALLY VALIDATED locally; automated workflow not yet run against the committed root POM.
 - **G3 — minimal runtime image:** NOT PASSED.
 - **G4 — pipeline correctness:** USER-CONFIRMED for the Kafka example; broader semantic and edge-case assertions remain open.
-- **G5 — Actions installation validation:** IMPLEMENTED, NOT YET RUN.
+- **G5 — Actions installation validation:** IMPLEMENTED, FIRST RUN IN PROGRESS.
 - **G6 — issue-comment execution:** BOOTSTRAPPED BUT DELIBERATELY GATED.
 - **G7 — result artifact publication:** PLANNED, NOT IMPLEMENTED.
 - **G8 — reusable runtime package:** DEFERRED.
