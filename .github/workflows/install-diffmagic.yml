@@ -72,6 +72,31 @@ jobs:
           print("Live commit-pair materialization passed: empty diff, zero blob downloads.")
           PY
 
+      - name: Smoke-test live before/after changed-only materialization
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          temp="$(mktemp -d)"
+          trap 'rm -rf "$temp"' EXIT
+          before=5ab9e75d20fa1fe26bf6e1245e67b093408482fc
+          after=0e4636b798cd0ff06537ca2ea8ad12c274c0d9ca
+          python3 .github/scripts/materialize.py --before "$before" --after "$after" --source-repository etbrem/diffmagic-gitflow --output-root "$temp/Files" > "$temp/materialization.json"
+          python3 - "$temp" <<'PY'
+          import json, pathlib, sys
+          root = pathlib.Path(sys.argv[1])
+          data = json.loads((root / "materialization.json").read_text())
+          stats = data["statistics"]
+          assert stats["changed_paths"] == 1, stats
+          assert stats["changes_by_status"] == {"modified": 1}, stats
+          assert stats["lhs_files"] == stats["rhs_files"] == 1, stats
+          expected = ".github/scripts/materialize.py"
+          lhs = [p.relative_to(root / "Files/lhs").as_posix() for p in (root / "Files/lhs").rglob("*") if p.is_file()]
+          rhs = [p.relative_to(root / "Files/rhs").as_posix() for p in (root / "Files/rhs").rglob("*") if p.is_file()]
+          assert lhs == rhs == [expected], (lhs, rhs)
+          print("Live changed-only comparison passed: one modified file on both sides; no unchanged files fetched.")
+          PY
+
       - name: Test deterministic artifact staging helper
         run: python3 .github/scripts/test-stage-diffmagic-artifact.py
 
