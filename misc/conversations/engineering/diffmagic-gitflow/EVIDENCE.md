@@ -1,7 +1,7 @@
 # Source audit and installation evidence
 
 **Audit date:** 2026-12-08  
-**Status:** Public GitHub metadata, pinned revisions, source trees, fixture inventory and static pipeline call graph verified. Clean checkout, build, headless execution and image inspection are NOT verified. A local clone attempt was blocked by DNS resolution.
+**Status:** Public GitHub metadata and static source audit verified. A user-run Linux session has now verified a public clone, selective submodule initialization, examples-only sparse checkout, Difftastic release build and Maven-driven headless pipeline execution. The exact Difftastic checkout SHA, copied POM diff and intended fixture identity remain unresolved; semantic correctness and image inspection are not verified.
 
 ## Public repositories and immutable revisions
 
@@ -188,20 +188,42 @@ The failure occurred at DNS resolution before Git connected to GitHub. No creden
 
 The GitHub API connector did permit read-only inspection of the public repositories and files. It does not substitute for a local checkout/build/run.
 
+## User-run local validation (2026-12-08)
+
+The complete command sequence and observed output are transcribed in [LOCAL_VALIDATION.md](LOCAL_VALIDATION.md).
+
+Verified by the user-run log:
+- Public umbrella clone succeeded at `cd663e03084108d6290bf93d6c46629e6d3d5b60`.
+- Only `diffmagic` and `difftastic_for_diffmagic` were initialized; their observed SHAs match the umbrella gitlinks.
+- The `change_viewer` gitlink remained uninitialized.
+- A separate filtered sparse checkout fetched only `diff-files/` at `e726e9a64ebe5a889d9015d28ce3e6665394c279`; all three example project directories were listed.
+- The Difftastic release build completed and `difft --version` ran.
+- Maven package/classpath and `compile exec:java` commands completed without a reported command failure.
+- The Java -> shell/Difftastic -> Python execution chain ran and reported generated output files.
+
+Not established by the log:
+- Exact immutable SHA of the checked-out Difftastic `diffmagic` branch. The binary reported revision `5db893726`, conflicting with the previously audited candidate SHA `c83b1885c57b4fa3ff568e78a789f1ec072904dd`.
+- Whether the public POM builds unchanged. The user copied a POM from a separate local workspace before Maven ran; its diff was not supplied.
+- Whether the intended Kafka fixture was processed. The logged RHS `find` output repeats the LHS path prefix, while Java reports parsing `Prog.java` and precompute reports `Modified+Prog.java`.
+- Semantic correctness of generated results. The log reports zero components but includes no expected-output comparison or output inspection.
+- A portable solution to the hardcoded Windows/WSL JSON path. The run used a host-specific symlink under `/mnt/c/Users/Bitroix/...`.
+- Any Docker build, image inspection or execution from the final image.
+
 ## Remaining validation
 
-- [ ] Fresh public clone in a network-enabled environment with no GitHub credentials configured.
-- [ ] Initialize only the two code submodules; verify origins, exact SHAs, clean working trees and uninitialized change_viewer gitlink.
-- [ ] Fetch only the pinned change_viewer `diff-files/` subtree; combine fixture roots with provenance and collision checks.
-- [ ] Create the Difftastic symlink; checkout and record exact `diffmagic` branch SHA.
-- [ ] Resolve the absolute JSON path and working-directory assumptions with minimal documented compatibility changes.
-- [ ] Select and verify JDK/Maven/Rust/Python versions; build the Java and Rust components.
-- [ ] Run the full semantic pipeline headlessly on representative fixtures, including added/deleted/empty-side cases.
-- [ ] Verify outputs, error propagation and runtime command contract.
+- [x] User-run public umbrella clone succeeded.
+- [x] Initialize only the two code submodules; recorded SHAs match and the change_viewer gitlink remained uninitialized.
+- [x] Fetch only the pinned change_viewer `diff-files/` subtree.
+- [ ] Record the post-checkout Difftastic `diffmagic` branch SHA and reconcile it with the binary's reported revision.
+- [ ] Inspect the copied POM diff against the public POM; reproduce the Maven build from a fresh checkout without importing files from another workspace.
+- [ ] Resolve the mismatch between the staged Kafka paths and the `Prog.java` execution log; prove the exact input files read by Java.
+- [ ] Record JDK, Maven, Python and OS versions.
+- [ ] Replace the host-specific absolute-path symlink with a portable runtime fix.
+- [ ] Validate output contents and expected semantics, including added/deleted/empty-side cases and failure propagation.
 - [ ] Build and inspect the multi-stage image; prove it contains no source/build leftovers or change_viewer application code.
 - [ ] Prove the final image runs without source cloning or compilation.
 
-No installation gate has passed yet.
+The assistant execution environment's earlier clone attempt still failed at DNS resolution; the user's separate Linux machine subsequently cloned successfully. The earlier failure does not negate the user-run result.
 
 ## Existing issue-comment Gitflow precedent (future phase)
 
