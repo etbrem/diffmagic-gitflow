@@ -35,20 +35,19 @@
 ## Gates
 
 - **G1 — public source checkout:** PARTIALLY PASSED. User clone succeeded; selective submodule state is verified. Full clean-room/no-credentials provenance and exact Difftastic branch pin still need recording.
-- **G2 — clean install:** PARTIALLY PASSED. Rust and Maven commands completed, but Difftastic SHA mismatch and copied external POM prevent a reproducible clean-build claim.
+- **G2 — clean install:** PARTIALLY PASSED. Rust and Maven commands completed; the copied POM is pending user input, so the build recipe is not yet reproducible.
 - **G3 — minimal runtime image:** NOT PASSED. No image built or inspected.
-- **G4 — pipeline correctness:** PARTIALLY PASSED. Headless orchestration completed, but the input/fixture identity and semantic output are not verified.
+- **G4 — pipeline correctness:** USER-CONFIRMED for the Kafka example run. The user says its output was OK; ignore the incidental `Prog.java` line.
 - **G5 — Actions POC:** DEFERRED.
 - **G6 — reusable package:** DEFERRED.
 
 ## Immediate next actions
 
-1. Inspect and provide the copied POM diff.
-2. Record the exact Difftastic checked-out SHA and reconcile it with the binary's version output.
-3. Verify the actual staged LHS/RHS files and rerun the Kafka example so Java's parsed filenames match the intended fixture.
-4. Capture environment versions and inspect output files.
-5. Apply minimal portable compatibility fixes, then repeat from a fresh public clone.
-6. Build and inspect the final runtime image before starting issue-comment workflows.
+1. Await the POM from the user; then document its exact changes as a reproducible build input.
+2. Record the Difftastic `diffmagic` branch HEAD as image-build provenance; no immutable SHA pin is required.
+3. Implement the portable fix for the hardcoded absolute JSON path.
+4. Repeat the Maven build from a fresh public clone using the supplied POM changes.
+5. Build and inspect the final runtime image.
 
 ## Scope boundary
 
