@@ -117,7 +117,7 @@ def resolve_commit(repository: str, sha: str, token: str | None) -> str:
 
 
 def git_blob_sha(data: bytes) -> str:
-    header = f"blob {len(data)}".encode("ascii") + b"\\0"
+    header = f"blob {len(data)}".encode("ascii") + b"\0"
     return hashlib.sha1(header + data).hexdigest()
 
 
