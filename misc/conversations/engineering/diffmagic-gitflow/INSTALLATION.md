@@ -282,3 +282,34 @@ The earlier clone attempt from the assistant execution environment still failed 
 The earlier reference to `validation/run-paper-example.sh` and `setup-difft-json-paths.sh` is not present in the inspected pinned `Bitroix1/diffmagic` or umbrella trees. Do not treat those scripts as part of the verified upstream contract.
 
 Do not mark the clean-install, semantic-correctness or image gates as passed until a fresh run uses a fully recorded immutable source state, does not copy untracked files from another workspace, processes the intended fixture, validates outputs and builds/inspects the final image.
+
+
+## Cache-backed reusable execution (PR #2)
+
+The issue-triggered execution path does not require a runtime image. It restores the two existing compiled-product caches populated by install-diffmagic.yml:
+
+- Diffmagic/difftastic_for_diffmagic/target/release/difft;
+- Diffmagic/diffmagic/diffmagicmaven/target/classes and Diffmagic/diffmagic/diffmagicmaven/cp.txt.
+
+The Difftastic key retains the existing runner OS/architecture, Rust 1.75.0, exact public diffmagic branch SHA and audited fingerprint. The Maven key retains the installation workflow's exact Java 21, root-POM hash, source SHA and Maven-version composition. Maven dependencies remain separately cached by actions/setup-java@v4. No broad restore-key fallback is used. A cache miss fails before any upstream source checkout or compilation and instructs the operator to run install-diffmagic.yml.
+
+On a cache hit, the reusable workflow checks out only this Gitflow repository, installs the root POM into the Maven project, downloads the three runtime scripts at the immutable source revisions, and restores the established directory/symlink layout. It does not fetch Difftastic or Java source trees. The legacy WSL absolute-path symlink is recreated on the runner and remains a known compatibility workaround.
+
+### Input materialization
+
+.github/scripts/materialize.py accepts independent optional selectors:
+
+- --lhs URL populates Files/lhs/;
+- --rhs URL populates Files/rhs/;
+- --before SHA populates Files/lhs/;
+- --after SHA populates Files/rhs/.
+
+Exactly one selector must be supplied per side. Directory URLs resolve owner, repository, branch/tag/ref (including refs containing slashes) and subtree. The subtree is traversed via Git Trees API calls; only regular-file blobs are downloaded. Relative paths are retained, symlinks are skipped, and destinations are cleared before use.
+
+When both before and after are supplied, the GitHub compare API determines changed paths before downloads. Modified files are materialized on both sides, additions only on RHS, deletions only on LHS, and renames at their old/new paths. Unchanged blobs are not downloaded. A mixed directory/commit request materializes a complete snapshot for the commit-selected side.
+
+The materializer emits JSON provenance with selectors, resolved revisions, mode, per-side file counts and byte totals. The artifact manifest records that JSON, the Gitflow commit/ref, Difftastic and Java source SHAs, the normalized input-diff identity and SHA-256 checksums. Arbitrary inputs are not described as Kafka fixtures.
+
+### Known execution limitations
+
+Materialization correctness is separate from Diffmagic semantic correctness. The current Java entry point assumes both sides contain Java files, syntax maps are keyed by basename and can collide, and the ID-assignment logic is not robust to additions/deletions. diffmagic.sh iterates LHS files and only compares matching RHS paths, omitting RHS-only additions. Java and shell subprocess failures are not propagated reliably. Empty-side and add/delete comparisons must therefore be treated as unsupported by the existing semantic pipeline until upstream behavior is fixed and tested.
