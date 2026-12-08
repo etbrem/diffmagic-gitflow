@@ -180,6 +180,8 @@ def compare_paths(repository: str, before: str, after: str, token: str | None) -
 
 def regular_blob_paths(repository: str, revision: str, paths: list[str], token: str | None) -> tuple[list[tuple[str, str]], int]:
     """Resolve changed paths through Git trees and admit regular blobs only."""
+    if not paths:
+        return [], 0
     owner, repo = repository.split("/", 1)
     commit = api_json(f"/repos/{owner}/{repo}/commits/{revision}", token)
     tree_sha = commit["commit"]["tree"]["sha"]
