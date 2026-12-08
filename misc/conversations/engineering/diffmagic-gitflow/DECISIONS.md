@@ -10,17 +10,17 @@ The Gitflow runs the existing Diffmagic pipeline. It is an execution/distributio
 
 **Status:** Accepted.
 
-Do not clone and compile the three source repositories on every run. An installation workflow builds a reusable runtime image, which is persisted in a registry (initial target: GHCR). Run workflows pull that image and execute it.
+Do not clone and compile the source repositories on every run. An installation workflow builds a reusable runtime image, which is persisted in a registry (initial target: GHCR). Run workflows pull that image and execute it.
 
-The final image must contain runtime artifacts only: compiled Java classes/JAR dependencies, the compiled Difftastic executable, required Python runtime modules/scripts, and orchestration scripts. It must not contain the source repositories, Git metadata, Maven/Rust build directories or test/source leftovers.
+The final image must contain runtime artifacts only: compiled Java classes/JAR dependencies, the compiled Difftastic executable, required Python runtime modules/scripts, and orchestration scripts. It must not contain source repositories, Git metadata, Maven/Rust build directories or test/source leftovers.
 
 ## D-003 — GitHub issue comments are the initial trigger
 
-**Status:** Accepted.
+**Status:** Accepted, but deferred until installation is validated.
 
-The POC uses an `issue_comment` event and a narrowly defined command. The command chooses two commits; it does not provide shell commands or arbitrary workflow expressions. Validation happens before checkout or execution.
+The POC uses an \`issue_comment\` event and a narrowly defined command. The command chooses two commits; it does not provide shell commands or arbitrary workflow expressions. Validation happens before checkout or execution.
 
-The existing xMix convention is the precedent: exact command matching, open issue/PR validation, trusted author-association allowlist (`OWNER`, `MEMBER`, `COLLABORATOR`), least-privilege permissions, pinned commit SHA and no secret exposure to the execution job. Adapt rather than copy its PR-specific checks blindly: this POC is issue-based and needs an explicit source repository plus two revisions.
+The existing xMix convention is the precedent: exact command matching, trusted author-association allowlist (\`OWNER\`, \`MEMBER\`, \`COLLABORATOR\`), least-privilege permissions and pinned commit SHAs. Adapt rather than copy its PR-specific checks blindly.
 
 ## D-004 — Missing counterpart files are synthesized as empty files
 
@@ -32,14 +32,9 @@ A future Diffmagic fix should make this workaround unnecessary. Track it as tech
 
 ## D-005 — Reusable workflow plus thin consumer trigger
 
-**Status:** Proposed architecture, not yet implemented.
+**Status:** Proposed architecture, deferred.
 
-A workflow listening for `issue_comment` runs only in the repository receiving the comment. A central reusable workflow cannot independently receive issue-comment events from arbitrary consumer repositories. Therefore the intended reusable model is:
-- a small trigger workflow installed/copied into the consumer repository, listening to `issue_comment`;
-- a central reusable workflow in this repository, invoked with `workflow_call`;
-- optionally a starter template/repository that supplies the consumer-side trigger and configuration.
-
-This keeps the privileged event listener in the target repository while centralizing implementation.
+A workflow listening for \`issue_comment\` runs only in the repository receiving the comment. The intended reusable model is a small consumer-side listener calling a centralized \`workflow_call\` workflow. Do not implement until the runtime contract is stable.
 
 ## D-006 — Runtime image is an artifact, not a source checkout cache
 
@@ -51,11 +46,18 @@ The persistent runtime is a versioned container image. Build caches may accelera
 
 **Status:** Accepted.
 
-Each run uploads a downloadable artifact containing the produced Diffmagic outputs, sanitized logs, input manifest and provenance (source repository, base/head SHAs, changed paths, tool/image versions). Do not upload the full source repository by default.
+Each run uploads a downloadable artifact containing produced Diffmagic outputs, sanitized logs, input manifest and provenance (source repository, base/head SHAs, changed paths, tool/image versions). Do not upload the full source repository by default.
 
+## D-008 — Installation uses public upstream repositories only
 
-## D-008 — Distribution access is unresolved
+**Status:** Accepted.
 
-**Status:** Open.
+The installation must use only public upstream repositories:
+- \`https://github.com/Diffmagic/Diffmagic.git\`
+- \`https://github.com/Bitroix1/diffmagic.git\`
+- \`https://github.com/peleghila/difftastic_for_diffmagic.git\`
+- \`https://github.com/Bitroix1/change_viewer.git\` (the umbrella's public submodule; include in runtime only if needed).
 
-The umbrella, Java/Python and Difftastic source repositories are currently private, and `etbrem/diffmagic-gitflow` is also private. Before implementing cross-repository installation/adoption, decide how the installation workflow receives read access to all source repos, how consumer repositories are authorized to call the reusable workflow, and whether the published GHCR runtime image is private or public. Prefer a narrowly scoped GitHub App installation token or fine-grained read-only token for the build-only stage; do not expose it to analysis jobs. If the image is private, consumers need package-read access; if public, confirm that publishing the compiled runtime is intended.
+Do not depend on \`personal34/*\` development forks or private repository credentials. A clean public clone and build must work without a PAT.
+
+The \`etbrem/diffmagic-gitflow\` repository itself is currently private, despite the goal of public adoption. Its visibility and the runtime package's visibility are release blockers for external consumers. Changing repository visibility is a separate explicit action.
