@@ -13,7 +13,6 @@ required_outputs=(
   rhs.json
   result.txt
   log.txt
-  output.json
   diff_components.json
   diff_nodes.json
   precomputed_diffs.json
