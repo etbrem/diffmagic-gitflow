@@ -22,6 +22,8 @@ The longer-term deliverable is a centrally maintained reusable workflow that con
 
 **GitHub Pages is the preferred static viewer host.** The page should retrieve report artifacts and source directly from GitHub under the current user's authorization. Pages is only static hosting; it does not grant access to private repository data. Direct browser artifact retrieval and the minimal auth flow remain proof gates. See [GITHUB_PAGES.md](GITHUB_PAGES.md).
 
+**The viewer report is a separate, versioned, source-free projection.** See [REPORT_SCHEMA.md](REPORT_SCHEMA.md); do not publish raw pipeline outputs or input diffs to Pages.
+
 ## Non-goals for the first release
 
 - Redesigning Diffmagic algorithms or identity propagation.
@@ -36,7 +38,7 @@ The longer-term deliverable is a centrally maintained reusable workflow that con
 
 PR #2 remains open, draft and unmerged. The cache-backed reusable execution and input materialization implementation is validated by Actions run [#31](https://github.com/etbrem/diffmagic-gitflow/actions/runs/48148415560); the Kafka reusable smoke run [#8](https://github.com/etbrem/diffmagic-gitflow/actions/runs/48146617863) passed with both compiled-product caches restored and the artifact independently inspected. These runs validate the documented smoke paths, not arbitrary semantic inputs or the complete consumer installation/viewer lifecycle.
 
-The exact transcript-derived installation flow and caveats are in [LOCAL_VALIDATION.md](LOCAL_VALIDATION.md). See [INDEX.md](INDEX.md), [PROGRESS.md](PROGRESS.md), [INSTALLATION.md](INSTALLATION.md), [EVIDENCE.md](EVIDENCE.md), [DISTRIBUTION.md](DISTRIBUTION.md), [GITHUB_PAGES.md](GITHUB_PAGES.md) and [NEXT_PROMPT](NEXT_PROMPT).
+The exact transcript-derived installation flow and caveats are in [LOCAL_VALIDATION.md](LOCAL_VALIDATION.md). See [INDEX.md](INDEX.md), [PROGRESS.md](PROGRESS.md), [INSTALLATION.md](INSTALLATION.md), [EVIDENCE.md](EVIDENCE.md), [DISTRIBUTION.md](DISTRIBUTION.md), [GITHUB_PAGES.md](GITHUB_PAGES.md), [REPORT_SCHEMA.md](REPORT_SCHEMA.md) and [NEXT_PROMPT](NEXT_PROMPT).
 
 ## Current execution design (PR #2)
 
