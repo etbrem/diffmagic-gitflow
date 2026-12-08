@@ -1,6 +1,6 @@
 # Progress
 
-**Status:** The installation workflow completed successfully in GitHub Actions run `48115315642` (job `build-and-smoke-test`). The run confirms all eight generated output files exist at the root of `Diffmagic/difftastic_for_diffmagic/Files/`, including `output.json`. PR #2 remains open and unmerged. Deterministic artifact staging/upload and a conditional issue-comment publication hook are now implemented on the PR branch; these new changes still require a fresh Actions run and end-to-end comment validation.
+**Status:** The pre-artifact installation workflow completed successfully in run `48115315642`. Artifact implementation was then tested in run `48123925390` (#12): the staging tests, builds and Kafka pipeline passed, but staging correctly failed closed because the helper incorrectly required an unrelated file. That requirement has now been removed. PR #2 remains open, draft and unmerged; the corrected artifact and build-cache implementation still requires fresh Actions validation.
 
 ## Completed
 
@@ -22,7 +22,7 @@
 - Installation validation passed in run `48115315642`. The artifact changes added after that run have not yet been exercised.
 - Artifact staging requires eight non-empty root-level outputs: `lhs.json`, `rhs.json`, `result.txt`, `log.txt`, `output.json`, `diff_components.json`, `diff_nodes.json`, and `precomputed_diffs.json`. The run `48115315642` log confirmed these exact root-level paths; recursive searching is no longer used.
 - `output.json` was present at the exact `Files/output.json` path in run `48115315642` and is now a required artifact output.
-- The artifact helper stages exactly the eight verified root-level outputs, the deterministic input diff, provenance, and a manifest. It is implemented on the PR branch; Actions upload validation is pending.
+- The artifact helper stages exactly the seven required root-level outputs, the deterministic input diff, provenance, and a manifest. The run #12 artifact upload was skipped after the obsolete validation check; the corrected contract and upload still need a fresh run.
 - The smoke workflow still creates the legacy `/mnt/c/Users/Bitroix/Desktop/Technion/Diff/difftastic` symlink on the ephemeral runner because upstream Rust code hardcodes that path. This reproduces the known local workaround; it is not the portable runtime fix.
 - The root POM is now committed, but the exact POM copied during the user's earlier local run was not captured. CI will test the committed root POM; do not claim that it is byte-identical to the previously copied local file.
 
@@ -30,7 +30,7 @@
 
 - [x] Run `Validate public Diffmagic installation` successfully in Actions run `48115315642` (pre-artifact implementation).
 - [x] Confirm all eight output files and their exact root-level locations from run `48115315642` logs.
-- [x] Implement a curated artifact directory, manifest/checksums, deterministic diff hash, and `actions/upload-artifact@v4` with 30-day retention. A new Actions run is still required to validate it.
+- [x] [x] Implement curated artifact staging, manifest/checksums, deterministic diff hash, and `actions/upload-artifact@v4` with 30-day retention. Run #12 exercised staging but exposed the obsolete output requirement; corrected validation and upload are pending.
 - [ ] Replace the hardcoded Windows/WSL absolute JSON path with a portable upstream/runtime implementation.
 - [ ] Record OS, JDK, Maven and Python versions from the successful CI run.
 - [ ] Verify output contents and failure propagation; test added/deleted/empty-side cases.
@@ -49,7 +49,7 @@
 
 ## Immediate next actions
 
-1. Run the updated installation workflow and validate default/prefixed naming, deterministic identity, checksums, exact output staging, and upload.
+1. Run the corrected installation workflow and validate default/prefixed naming, deterministic identity, checksums, exact seven-output staging, upload, and cache-hit behavior on a subsequent run.
 2. Exercise the reusable workflow's issue-comment path end to end once its runtime execution gate is legitimately removed; do not claim comment delivery before that test.
 3. Fix the hardcoded absolute path and validate failure propagation/edge cases.
 4. Build and inspect the minimal runtime image; only then remove the reusable workflow's execution gate.
