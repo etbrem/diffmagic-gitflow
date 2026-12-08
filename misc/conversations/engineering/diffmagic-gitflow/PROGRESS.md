@@ -104,3 +104,18 @@ The input-diff hash remains the normalized GNU diff --recursive --unified=3 --ne
 - [ ] A live non-empty before/after comparison has not yet been run. Its modified/add/delete/rename semantics and unchanged-blob exclusion are covered by offline mocked tests.
 
 The latest successful reusable smoke run used branch commit 6fb619c1e5bd9dec7345fcb728b335207f5cbf69; subsequent issue-parser-only changes do not alter the materializer or execution workflow. The current PR head also contains the latest documentation and parser updates.
+### Validation update (2026-12-08)
+
+- [x] The 14-test materializer suite passed in Actions run [#31](https://github.com/etbrem/diffmagic-gitflow/actions/runs/48148415560). Coverage includes all four selector pairings, recursive nested trees, duplicate basenames, modified/added/deleted/renamed paths, empty diffs, unchanged-file exclusion, symlink/gitlink exclusion, Git blob SHA verification, malformed/unsafe paths, API/network failure handling and destination cleanup.
+- [x] The cache-contract test passed in run #31: it compares the exact cache-key formulas and paths against the installation workflow, checks there are no restore-key fallbacks, executes both cache-miss guards with simulated miss states, and verifies the cache-hit validation path.
+- [x] The artifact-staging tests passed with explicit arbitrary input provenance.
+- [x] Live before=after same-SHA materialization passed in run #31: zero changed paths and zero blob downloads.
+- [x] Live non-empty commit comparison passed in run #31: one modified file on both sides and one added file only on RHS; the test verified that no unchanged files were materialized.
+- [x] Live directory materialization from a slash-containing branch ref passed in run #31, retrieving five files per side from the private Gitflow repository and verifying the exact branch commit SHA.
+- [x] The reusable Kafka directory smoke test passed in run [#8](https://github.com/etbrem/diffmagic-gitflow/actions/runs/48146617863). Both compiled-product caches hit; the cached Maven classpath's 21 dependency paths validated; the pipeline, seven-output validation, staging and upload all succeeded.
+- [x] Downloaded artifact [cache-smoke-f7874c544ec8fefc](https://github.com/etbrem/diffmagic-gitflow/actions/runs/48146617863) (ID 16207523765): exactly 10 files, exactly seven outputs, nine manifest checksum entries all valid, no output.json, source trees or .git data. The manifest identifies the supplied change_viewer tree URLs and their resolved SHA, not a fabricated fixture label.
+- [ ] A separate local-shell test run was not performed; the test scripts were executed on fresh GitHub-hosted Ubuntu 24.04 runners.
+- [ ] Issue-comment event delivery is not tested end to end. The PR remains draft and the listener workflow is not yet on the default branch.
+- [ ] Live delete and rename commit comparisons have not been run. Their behavior is covered by mocked unit tests.
+
+Earlier live-test harness corrections: run #29 used the two commit SHAs in reverse order, so GitHub correctly returned an empty diff; run #30's two-commit range contained both an addition and a modification, while the assertion expected only a modification. The SHA order and expected statuses were corrected; run #31 passed all live materialization checks.
