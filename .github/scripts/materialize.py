@@ -85,7 +85,7 @@ def parse_directory_url(value: str, token: str | None) -> tuple[str, str, str, s
     parts = [urllib.parse.unquote(p) for p in raw_parts]
     if len(parts) < 5 or parts[2] != "tree":
         raise MaterializeError("Directory selector must be https://github.com/OWNER/REPO/tree/REF/PATH")
-    if any(p in {".", ".."} or "\\\\" in p or "\\x00" in p for p in parts):
+    if any(p in {".", ".."} for p in parts):
         raise MaterializeError("Unsafe encoded component in GitHub tree URL")
     owner, repo = parts[0], parts[1]
     if owner in {".", ".."} or repo in {".", ".."} or not re.fullmatch(r"[A-Za-z0-9_.-]+", owner) or not re.fullmatch(r"[A-Za-z0-9_.-]+", repo):
