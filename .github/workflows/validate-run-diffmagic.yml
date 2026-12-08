@@ -7,6 +7,10 @@ on:
       - gitflow/issue-comment-bootstrap
     paths:
       - .github/workflows/validate-run-diffmagic.yml
+      - .github/workflows/run-diffmagic.yml
+      - .github/scripts/materialize.py
+      - .github/scripts/test-materialize.py
+      - .github/scripts/stage-diffmagic-artifact.sh
 
 permissions:
   contents: read
