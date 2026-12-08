@@ -1,6 +1,6 @@
 # Progress
 
-**Status:** Partial local validation now completed on the user's Linux machine. Public source checkout, selective submodule initialization, examples-only sparse checkout, Difftastic release build and a Maven-driven headless pipeline execution were observed. The exact Difftastic commit, copied POM change and fixture actually consumed remain unresolved. Clean reproducibility, semantic correctness and container validation are not passed.
+**Status:** Partial local validation now completed on the user's Linux machine. Public source checkout, selective submodule initialization, examples-only sparse checkout, Difftastic release build and a Maven-driven headless pipeline execution were observed. The user confirms the Kafka output was acceptable and specifies that Difftastic only needs to follow the public `diffmagic` branch. The POM used was copied from another checkout; its details are intentionally pending until the user supplies it. Clean reproducibility and container validation remain open.
 
 ## Completed
 
@@ -24,9 +24,9 @@
 
 ## Open validation issues
 
-- [ ] Record the exact Difftastic branch SHA after checkout. The binary reported revision `5db893726`, while the earlier audit candidate was `c83b1885c57b4fa3ff568e78a789f1ec072904dd`. Do not pin either until reconciled.
-- [ ] Inspect the POM copied from the other local workspace against the POM in the fresh public clone. Maven success after copying it does not prove the public POM builds unchanged.
-- [ ] Resolve the fixture discrepancy: the logged RHS `find` output repeats `lhs/`, while the Java run reports `Prog.java` and precompute reports `Modified+Prog.java`, not the intended Kafka filenames.
+- [x] Difftastic source selector confirmed: use the public `diffmagic` branch. Record resolved branch HEAD as build provenance; no immutable SHA pin is required.
+- [ ] POM placeholder: await the POM from the user, then compare it with the public POM and document the exact required changes. Do not guess its contents.
+- [x] User confirms Kafka output was OK; ignore the incidental `Prog.java` log line as instructed.
 - [ ] Record OS, JDK, Maven and Python versions.
 - [ ] Replace the hardcoded Windows/WSL absolute path with a portable runtime implementation.
 - [ ] Verify output contents, expected semantic results, empty/add/delete behavior and nonzero failure propagation.
