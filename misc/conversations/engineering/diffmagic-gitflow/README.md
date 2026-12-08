@@ -8,7 +8,7 @@ The project begins with a proof of concept driven by a command in a GitHub issue
 
 ## Scope
 
-- Install/build the three required repositories: [Diffmagic umbrella](https://github.com/personal34/Diffmagic), [diffmagic2](https://github.com/personal34/diffmagic2), and [difftastic_for_diffmagic](https://github.com/personal34/difftastic_for_diffmagic).
+- Install/build the three required repositories: [Diffmagic umbrella](https://github.com/Diffmagic/Diffmagic), [diffmagic](https://github.com/Bitroix1/diffmagic), and [difftastic_for_diffmagic](https://github.com/peleghila/difftastic_for_diffmagic).
 - Fix integration/build/runtime defects that prevent a clean headless installation and execution. Preserve the legacy semantic pipeline; do not substitute the experimental structural-export adapter.
 - Produce a persistent runtime image containing compiled binaries, required runtime dependencies and scripts, but not source repositories, Git metadata, build trees or other source leftovers.
 - Trigger a run from a GitHub issue comment, prepare both sides from two commit SHAs, execute Diffmagic, and upload outputs as an artifact.
@@ -24,8 +24,8 @@ The project begins with a proof of concept driven by a command in a GitHub issue
 
 ## Current status
 
-**Status:** Documentation and initial design
+**Status:** Public upstream submodule repair documented; clean installation and runtime validation pending.
 
-The repository was empty at project start. Shared playbooks have been copied from `personal34/ws-diffmagic`; this workspace records the initial architecture, decisions, POC contract, installation design, security model and staged plan. No workflow, Dockerfile, installer or runner has been implemented or executed yet.
+Shared playbooks have been copied from the existing Diffmagic development workspace. The public upstream submodule repair, exact pinned revisions, Difftastic branch requirement and directory symlink are documented. No clean-room build or runtime image has been validated yet.
 
 Start with [INDEX.md](INDEX.md), [PROGRESS.md](PROGRESS.md) and [NEXT_PROMPT](NEXT_PROMPT).
