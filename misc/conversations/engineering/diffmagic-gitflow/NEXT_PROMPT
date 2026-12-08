@@ -1,27 +1,47 @@
-Continue the Diffmagic GitHub Actions Gitflow project.
+Continue the Diffmagic GitHub Actions Gitflow project, focusing ONLY on installation/runtime preparation for now.
 
 Bootstrap:
 - Read README.md, PROGRESS.md, INDEX.md, ARCHITECTURE.md, POC.md, INSTALLATION.md, SECURITY.md and EVIDENCE.md.
-- Read the copied playbooks at misc/playbooks/conversations.md and misc/playbooks/plan.md.
-- Inspect the live source repositories and current commits; do not rely only on this workspace's notes.
+- Read misc/playbooks/conversations.md and misc/playbooks/plan.md.
+- Inspect the live public source repositories and verify the documented commits/branches before building.
 
 Objective:
-Implement a minimal but correct headless Diffmagic runtime that can later be called by GitHub Actions. First audit the exact pipeline and pin source revisions. Then build a multi-stage Docker image whose final stage contains only required runtime binaries, dependencies and scripts—no source repositories, Git metadata or build leftovers. Provide a stable run wrapper accepting prepared lhs/rhs directories and producing the documented output set.
+Reconstruct and validate the public upstream Diffmagic installation, then build a minimal headless runtime image. Do not implement the issue-comment POC or reusable Actions workflows yet.
 
-Constraints:
-- Preserve the legacy semantic pipeline (JDT explicit node tagging/identity, Difftastic matching, Python result processing). Do not switch to structural-export analysis.
-- Do not redesign Diffmagic algorithms. Fix integration/build/runtime defects only when necessary and document each.
-- Do not swallow failures; replace the current example runner's permissive error handling with explicit exit-status checks.
-- No secrets in image layers, build args, logs or artifacts.
-- Treat all code from the source repositories as build input; do not execute untrusted pull-request code in a job holding repository-read credentials.
-- Keep source code out of the final runtime image.
-- Do not claim an image or workflow is verified until actually built and exercised.
+Public source repositories ONLY:
+- https://github.com/Diffmagic/Diffmagic.git
+- https://github.com/Bitroix1/diffmagic.git
+- https://github.com/peleghila/difftastic_for_diffmagic.git
+- https://github.com/Bitroix1/change_viewer.git (umbrella submodule; determine whether runtime needs it)
+
+Do not use personal34/* repositories, private forks, PATs or any other private credentials.
+
+Known upstream repair:
+- Umbrella main currently points to cd663e03084108d6290bf93d6c46629e6d3d5b60 ("added submodules").
+- .gitmodules maps the three public submodule URLs.
+- gitlinks: diffmagic aa35f2546c879a247102c7b7365a818cab32f572; difftastic_for_diffmagic 5db893726257c79ead436867f4d2e9ec4fbef06d; change_viewer e726e9a64ebe5a889d9015d28ce3e6665394c279.
+- After recursive submodule initialization, create the compatibility symlink: ln -sfn difftastic_for_diffmagic difftastic.
+- The parent-pinned Difftastic commit does not contain diffmagic.sh. The public Difftastic diffmagic branch does; current observed branch head was c83b1885c57b4fa3ff568e78a789f1ec072904dd. Fetch and checkout that branch, then record the exact resulting SHA. Do not rely on a moving branch name as the only build provenance.
+
+Tasks:
+1. Reproduce a fresh clone with --recurse-submodules in a clean environment with no GitHub credentials configured.
+2. Verify each submodule's remote, checked-out SHA and working tree.
+3. Create the difftastic symlink and switch Difftastic to diffmagic branch; verify diffmagic.sh exists and record final SHAs.
+4. Trace the complete legacy Java/JDT -> Difftastic -> Python pipeline, runtime dependencies, filesystem assumptions and outputs.
+5. Build and run a known fixture headlessly. Preserve the existing semantic pipeline; do not use structural-export adapter.
+6. Create a multi-stage Docker image. Final stage must contain only compiled binaries/classes, runtime dependencies, required Python/runtime scripts and wrappers—not upstream source checkouts, .git, Maven target trees, Cargo registry/target, compiler toolchains or build caches.
+7. Document compatibility fixes individually. Do not silently patch upstream source or change algorithms.
+8. Inspect final image contents and prove it can run without cloning sources or compiling during execution.
+
+Do not implement issue_comment, workflow_call, artifact upload, consumer templates or a generalized installer UX yet.
 
 Required handoff:
-- Exact source repository URLs, branches/commit SHAs and build commands.
-- Files changed and reasons for every compatibility fix.
-- Final image contents inspection proving source/build leftovers are absent.
-- Run command contract, output inventory and exact test results.
+- Exact public source URLs, branch names and resulting immutable commit SHAs.
+- Clean-clone and build commands, exact exit statuses and test results.
+- Explanation of why each compatibility step is necessary.
+- Files changed and rationale for every patch.
+- Final image inventory and evidence that source/build leftovers are absent.
+- Runtime command contract and required output inventory.
 - Updated PROGRESS.md, EVIDENCE.md and NEXT_PROMPT.
 
-Do not begin a broader reusable-template implementation until the runtime contract is stable.
+Do not claim installation is validated until a clean public checkout and actual headless run succeed.
