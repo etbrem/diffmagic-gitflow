@@ -139,6 +139,12 @@ jobs:
 
           FILES=difftastic/Files
           rm -rf "$FILES/lhs" "$FILES/rhs"
+          # Remove all generated root-level products so verification proves
+          # that every staged file was produced by this invocation.
+          generated_outputs=(lhs.json rhs.json result.txt log.txt output.json diff_components.json diff_nodes.json precomputed_diffs.json)
+          for name in "${generated_outputs[@]}"; do
+            rm -f "$FILES/$name"
+          done
           cp -a "$GITHUB_WORKSPACE/change_viewer-examples/diff-files/0-kafka/lhs" "$FILES/"
           cp -a "$GITHUB_WORKSPACE/change_viewer-examples/diff-files/0-kafka/rhs" "$FILES/"
 
