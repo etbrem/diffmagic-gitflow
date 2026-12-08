@@ -27,6 +27,6 @@ The longer-term deliverable is an installation workflow/command plus a run workf
 
 ## Current status
 
-**Status:** A user-run Linux session successfully cloned the public sources, initialized only the two code submodules, fetched the examples subtree, built Difftastic and ran the Maven-driven pipeline. This is partial validation only: the Difftastic checkout SHA was not captured, the Maven POM was copied from another checkout, and the execution log's parsed `Prog.java` does not match the intended Kafka fixture paths. Clean reproducibility, semantic correctness and container-image validation remain open.
+**Status:** A user-run Linux session successfully cloned the public sources, initialized only the two code submodules, fetched the examples subtree, built Difftastic and ran the Maven-driven pipeline. This is partial validation only: the Maven POM was copied from another checkout and its contents are pending user input; clean reproducibility and container-image validation remain open. The user confirms the Kafka output was acceptable and says to ignore the incidental `Prog.java` log line. Difftastic should follow the public `diffmagic` branch.
 
 The exact transcript-derived flow and caveats are in [LOCAL_VALIDATION.md](LOCAL_VALIDATION.md). See [INDEX.md](INDEX.md), [PROGRESS.md](PROGRESS.md), [INSTALLATION.md](INSTALLATION.md), [EVIDENCE.md](EVIDENCE.md) and [NEXT_PROMPT](NEXT_PROMPT).
