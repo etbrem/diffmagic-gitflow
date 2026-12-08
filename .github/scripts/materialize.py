@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import argparse
-import base64
 import concurrent.futures
 import json
 import os
@@ -75,6 +74,8 @@ def parse_directory_url(value: str, token: str | None) -> tuple[str, str, str, s
     parts = [urllib.parse.unquote(p) for p in u.path.split("/") if p]
     if len(parts) < 5 or parts[2] != "tree":
         raise MaterializeError("Directory selector must be https://github.com/OWNER/REPO/tree/REF/PATH")
+    if any(p in {".", ".."} or "/" in p or "\\\\" in p or "\\x00" in p for p in parts):
+        raise MaterializeError("Unsafe encoded component in GitHub tree URL")
     owner, repo = parts[0], parts[1]
     if not re.fullmatch(r"[A-Za-z0-9_.-]+", owner) or not re.fullmatch(r"[A-Za-z0-9_.-]+", repo):
         raise MaterializeError("Invalid repository owner/name")
@@ -234,7 +235,6 @@ def main() -> int:
                                    "directory": subtree, "files": count, "bytes": size}
                 else:
                     revision = resolve_commit(args.source_repository, args.before if side == "lhs" else args.after, token)
-                    entries = walk_tree(args.source_repository, revision, "", token) if False else None
                     owner, repo = args.source_repository.split("/", 1)
                     commit = api_json(f"/repos/{owner}/{repo}/commits/{revision}", token)
                     tree_sha = commit["commit"]["tree"]["sha"]
