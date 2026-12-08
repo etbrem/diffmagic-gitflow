@@ -8,7 +8,7 @@ Run Diffmagic for a selected pair of commits on a GitHub-hosted Linux VM, with r
 
 1. **Consumer trigger workflow** — listens for an issue comment in the repository being analyzed. Validates the comment and forwards structured inputs to the reusable workflow.
 2. **Reusable run workflow** — lives in this repository and is invoked through `workflow_call`. Validates input shape, checks out/fetches the requested revisions, stages changed files, runs the pinned runtime image and uploads results.
-3. **Installation workflow** — manually dispatched from a trusted branch. Checks out/clones the three pinned source repositories, applies documented compatibility patches, compiles the runtime and publishes a minimal image to GHCR.
+3. **Installation workflow** — manually dispatched from a trusted branch. Checks out/clones the public upstream repositories listed in INSTALLATION.md, applies documented compatibility patches, compiles the runtime from public sources and publishes a minimal image to GHCR. No private source credentials are needed.
 4. **Runtime image** — immutable, versioned execution environment containing binaries, required runtime dependencies and scripts only.
 5. **Run wrapper** — stable interface between Actions and Diffmagic. Accepts two directory roots (or a prepared workspace), executes the pipeline, validates outputs and exits nonzero on failure.
 
