@@ -18,6 +18,7 @@ on:
       - "pom.xml"
       - ".github/workflows/validate-installation.yml"
       - ".github/scripts/stage-diffmagic-artifact.sh"
+      - ".github/scripts/test-stage-diffmagic-artifact.py"
 
 permissions:
   contents: read
@@ -37,6 +38,9 @@ jobs:
     steps:
       - name: Checkout Gitflow repository (including the authoritative Maven POM)
         uses: actions/checkout@v4
+
+      - name: Test deterministic artifact staging helper
+        run: python3 .github/scripts/test-stage-diffmagic-artifact.py
 
       - name: Install system prerequisites
         run: |
@@ -111,6 +115,7 @@ jobs:
             python3 --version
             rustc --version
             cargo --version
+            diff --version | head -n 1
             echo "## Difftastic diffmagic branch"
             cat difftastic-branch-head.txt
             echo "## Source revisions"
