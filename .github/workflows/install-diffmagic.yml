@@ -46,6 +46,28 @@ jobs:
       - name: Test GitHub input materialization
         run: python3 .github/scripts/test-materialize.py
 
+      - name: Smoke-test live before/after commit comparison (empty diff)
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          temp="$(mktemp -d)"
+          trap 'rm -rf "$temp"' EXIT
+          sha=e726e9a64ebe5a889d9015d28ce3e6665394c279
+          python3 .github/scripts/materialize.py --before "$sha" --after "$sha" --source-repository Bitroix1/change_viewer --output-root "$temp/Files" > "$temp/materialization.json"
+          python3 - "$temp" <<'PY'
+          import json, pathlib, sys
+          root = pathlib.Path(sys.argv[1])
+          data = json.loads((root / "materialization.json").read_text())
+          assert data["mode"] == "changed-files"
+          assert data["statistics"]["changed_paths"] == 0
+          assert data["statistics"]["lhs_files"] == 0
+          assert data["statistics"]["rhs_files"] == 0
+          assert not list((root / "Files/lhs").iterdir())
+          assert not list((root / "Files/rhs").iterdir())
+          print("Live commit-pair materialization passed: empty diff, zero blob downloads.")
+          PY
+
       - name: Test deterministic artifact staging helper
         run: python3 .github/scripts/test-stage-diffmagic-artifact.py
 
