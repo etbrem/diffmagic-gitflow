@@ -106,6 +106,21 @@ class MaterializeTests(unittest.TestCase):
         self.assertEqual({path for path, _ in regular}, {"safe.java", "nested/new.java"})
         self.assertEqual(skipped, 2)
 
+    def test_directory_materialization_fetches_full_repository_path(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            calls = []
+            def raw(repository, revision, path, token):
+                calls.append(path)
+                return b"file"
+            with patch.object(m, "fetch_raw", side_effect=raw):
+                count, size = m.materialize_entries("org/repo", "c" * 40,
+                    [("src/Main.java", "blob")], root, None,
+                    source_prefix="diff-files/0-kafka/lhs")
+            self.assertEqual((count, size), (1, 4))
+            self.assertEqual(calls, ["diff-files/0-kafka/lhs/src/Main.java"])
+            self.assertEqual((root / "src/Main.java").read_bytes(), b"file")
+
     def test_commit_comparison_only_fetches_changed_paths_and_maps_rename(self):
         changes = [
             {"status":"modified","filename":"src/changed.java"},
@@ -185,7 +200,7 @@ class MaterializeTests(unittest.TestCase):
                     return [("nested/Main.java", "blob")]
                 def resolve(_repository, sha, _token):
                     return sha.lower()
-                def materialize(_repository, _revision, entries, destination, _token):
+                def materialize(_repository, _revision, entries, destination, _token, source_prefix=""):
                     for path, _blob in entries:
                         m.write_bytes(destination, path, b"materialized")
                     return len(entries), len(entries) * len(b"materialized")
