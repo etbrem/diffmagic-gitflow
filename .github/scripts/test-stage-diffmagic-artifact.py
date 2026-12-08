@@ -81,7 +81,7 @@ def main() -> None:
         (examples / "rhs.json").write_text("STALE EXAMPLE RHS\n", encoding="utf-8")
         (examples / "log.txt").write_text("STALE EXAMPLE LOG\n", encoding="utf-8")
         # A stale unrelated root file must never enter the curated artifact.
-        (files / "output.json").write_text("unrelated stale file\n", encoding="utf-8")
+        (files / "unrelated-stale.json").write_text("unrelated stale file\n", encoding="utf-8")
         for name in OUTPUTS:
             (files / name).write_text(f"ROOT OUTPUT: {name}\n", encoding="utf-8")
 
@@ -100,7 +100,7 @@ def main() -> None:
         assert (first_artifact / "outputs/rhs.json").read_text(encoding="utf-8") == "ROOT OUTPUT: rhs.json\n"
         assert (first_artifact / "outputs/log.txt").read_text(encoding="utf-8") == "ROOT OUTPUT: log.txt\n"
         assert not (first_artifact / "Examples").exists()
-        assert not (first_artifact / "outputs/output.json").exists()
+        assert not (first_artifact / "outputs/unrelated-stale.json").exists()
         assert set(manifest["file_checksums_sha256"]) == {
             *(f"outputs/{name}" for name in OUTPUTS), "input-diff.patch", "provenance.txt"
         }
