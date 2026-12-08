@@ -191,11 +191,11 @@ Its current sequence is:
 7. Fetch only `change_viewer/diff-files/` at the pinned fixture commit and stage the Kafka pair.
 8. Create the known temporary WSL-path symlink on the ephemeral runner, execute Maven's `compile exec:java`, and fail the job if expected output files are missing or empty.
 
-The workflow is a validation harness, not the production runtime or issue-command executor. It deliberately uses the same absolute-path workaround as the local run; this does not close the portable-path issue. GitHub Actions run `48115315642` completed successfully before artifact staging was added; the artifact implementation requires a subsequent run.
+The workflow is a validation harness, not the production runtime or issue-command executor. It deliberately uses the same absolute-path workaround as the local run; this does not close the portable-path issue. Run `48115315642` completed the build and pipeline before artifact staging existed. Run `48123925390` later completed the build and pipeline but failed at staging due to the obsolete extra-file requirement; no artifact was uploaded. The PR now uses the seven-output contract and adds build-product caching, both awaiting fresh validation.
 
 ### Output contract and future artifact
 
-Run `48115315642` established the exact root output directory as `Diffmagic/difftastic_for_diffmagic/Files/`. Its log showed that recursive `find` could select stale fixtures under `Files/Examples/` for `rhs.json` and `log.txt`. The updated workflow therefore checks only these eight exact files directly under `Files/`, and fails if any is missing or empty:
+Run `48115315642` established the exact root output directory as `Diffmagic/difftastic_for_diffmagic/Files/`. Its log showed that recursive `find` could select stale fixtures under `Files/Examples/` for `rhs.json` and `log.txt`. The corrected workflow checks only these seven exact files directly under `Files/`, and fails if any is missing or empty:
 
 - `lhs.json`, `rhs.json`;
 - `result.txt`, `log.txt`;
@@ -203,7 +203,7 @@ Run `48115315642` established the exact root output directory as `Diffmagic/diff
 - `diff_components.json`, `diff_nodes.json`;
 - `precomputed_diffs.json`.
 
-The artifact helper stages only those files under `outputs/`; it does not search the checkout recursively. It also includes `input-diff.patch` and `provenance.txt`, plus `manifest.json`.
+The artifact helper stages only those seven files under `outputs/`; it does not search the checkout recursively or include unrelated root files. It also includes `input-diff.patch` and `provenance.txt`, plus `manifest.json`.
 
 ### Artifact identity and publication
 
