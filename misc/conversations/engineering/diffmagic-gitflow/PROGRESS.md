@@ -1,54 +1,59 @@
 # Progress
 
-**Status:** Partial local validation now completed on the user's Linux machine. Public source checkout, selective submodule initialization, examples-only sparse checkout, Difftastic release build and a Maven-driven headless pipeline execution were observed. The user confirms the Kafka output was acceptable and specifies that Difftastic only needs to follow the public `diffmagic` branch. The POM used was copied from another checkout; its details are intentionally pending until the user supplies it. Clean reproducibility and container validation remain open.
+**Status:** The user-run Kafka pipeline has completed successfully on a Linux workstation, and PR #3 has since merged the root Maven POM into `main`. PR #2 now contains a corrected installation-validation workflow that consumes that committed POM. The workflow is implemented but has not yet been run on GitHub Actions. The issue-comment/reusable workflow bootstrap remains present, with actual execution deliberately gated. Result artifact publication is a follow-up, not part of this change.
 
 ## Completed
 
-- [x] Read the project documents and shared conversation/plan playbooks.
-- [x] Verified public umbrella commit `cd663e03084108d6290bf93d6c46629e6d3d5b60`, its `.gitmodules` mappings and all three gitlinks through GitHub's API.
-- [x] Verified Java/Python gitlink `aa35f2546c879a247102c7b7365a818cab32f572`.
-- [x] Verified the previously audited Difftastic public `diffmagic` branch candidate `c83b1885c57b4fa3ff568e78a789f1ec072904dd` contains `diffmagic.sh`.
-- [x] Verified the change_viewer examples-only commit and enumerated only the `diff-files/` tree.
-- [x] Counted both fixture corpora and documented their layouts/provenance requirements.
-- [x] Traced Java/JDT -> Difftastic -> Python call graph and documented static limitations.
-- [x] Documented both future input modes: GitHub directory URLs or before/after commits.
-- [x] Created branch `runtime/installation-validation` and recorded the project design and source audit.
-- [x] User successfully cloned the public umbrella repository at `cd663e03084108d6290bf93d6c46629e6d3d5b60`.
-- [x] User initialized only `diffmagic` and `difftastic_for_diffmagic`; recorded SHAs match the umbrella gitlinks. `change_viewer` remained uninitialized.
-- [x] User fetched only `change_viewer/diff-files/` at `e726e9a64ebe5a889d9015d28ce3e6665394c279` with filtered sparse checkout and listed the three fixture projects.
-- [x] User created the expected `difftastic` symlink and the host-specific absolute-path symlink required by the current Rust code.
-- [x] User's Cargo release build completed; `difft --version` reported Difftastic 0.65.0, revision `5db893726`, Rust toolchain 1.75.0, Linux x86_64.
-- [x] User's Maven package/classpath command completed after copying a POM from another local checkout.
-- [x] User ran `mvn -q compile exec:java`; Java, shell/Difftastic and both Python stages reported completion and output paths.
-- [x] Added [LOCAL_VALIDATION.md](LOCAL_VALIDATION.md) with the transcript-derived commands, results, qualifications and follow-up evidence.
+- [x] Public umbrella checkout at `cd663e03084108d6290bf93d6c46629e6d3d5b60`.
+- [x] Selectively initialized only `diffmagic` and `difftastic_for_diffmagic`; the umbrella `change_viewer` gitlink remained uninitialized.
+- [x] Fetched only `Bitroix1/change_viewer/diff-files/` at `e726e9a64ebe5a889d9015d28ce3e6665394c279`; the three fixtures are `0-kafka`, `1-maven-scm`, and `2-flink`.
+- [x] Checked out the public Difftastic `diffmagic` branch. The user explicitly accepts the branch as the selector; the workflow records its resolved HEAD for provenance and does not pin a separate SHA.
+- [x] User's Cargo release build completed; the binary reported Difftastic 0.65.0 and Rust 1.75.0.
+- [x] User's Maven package/classpath build and `mvn compile exec:java` completed after copying a POM from another local checkout.
+- [x] User confirms the Kafka output was acceptable. Ignore the incidental `Prog.java` log line; the repeated `lhs/` prefix in the RHS listing is a transcript anomaly.
+- [x] Added [LOCAL_VALIDATION.md](LOCAL_VALIDATION.md) with the observed commands and qualifications.
+- [x] PR #3 merged the root `pom.xml` into `main` (Maven compiler release 21, compiler plugin 3.13.0, exec plugin 3.5.0, JDT/Gson/org.json dependencies).
+- [x] Corrected `validate-installation.yml`: checks out this Gitflow repo, copies its root POM into the upstream Maven project, aligns Java with release 21, installs NetworkX, follows the public Difftastic `diffmagic` branch, uses Rust 1.75.0, and checks expected pipeline outputs.
+- [x] The validation workflow records source/toolchain provenance and includes a Kafka smoke run using the same temporary absolute-path compatibility symlink as the successful local run.
+- [x] Kept issue-comment parsing and the reusable workflow input contract. Actual input staging, execution and result publication remain deliberately gated.
+
+## Current implementation boundaries
+
+- The installation workflow is an automated reproduction attempt, not yet a passed CI validation. It must run successfully before its gate can be upgraded.
+- The workflow currently requires these known outputs to exist and be non-empty: `lhs.json`, `rhs.json`, `result.txt`, `log.txt`, `diff_components.json`, `diff_nodes.json`, and `precomputed_diffs.json`.
+- `output.json` has not been established as a current pipeline output. Do not assert it until the producing stage and actual path are confirmed.
+- The user requested a later artifact step containing outputs such as `lhs.json`, `rhs.json`, `result.txt` (not `results.txt` in the inspected code), `log.txt`, `output.json` if produced, `diff_components.json`, `diff_nodes.json`, and other generated files. This artifact upload is intentionally not added yet.
+- The smoke workflow still creates the legacy `/mnt/c/Users/Bitroix/Desktop/Technion/Diff/difftastic` symlink on the ephemeral runner because upstream Rust code hardcodes that path. This reproduces the known local workaround; it is not the portable runtime fix.
+- The root POM is now committed, but the exact POM copied during the user's earlier local run was not captured. CI will test the committed root POM; do not claim that it is byte-identical to the previously copied local file.
 
 ## Open validation issues
 
-- [x] Difftastic source selector confirmed: use the public `diffmagic` branch. Record resolved branch HEAD as build provenance; no immutable SHA pin is required.
-- [ ] POM placeholder: await the POM from the user, then compare it with the public POM and document the exact required changes. Do not guess its contents.
-- [x] User confirms Kafka output was OK; ignore the incidental `Prog.java` log line as instructed.
-- [ ] Record OS, JDK, Maven and Python versions.
-- [ ] Replace the hardcoded Windows/WSL absolute path with a portable runtime implementation.
-- [ ] Verify output contents, expected semantic results, empty/add/delete behavior and nonzero failure propagation.
-- [ ] Build, inspect and execute the minimal multi-stage container image.
+- [ ] Run `Validate public Diffmagic installation` from GitHub Actions and fix any actual failures.
+- [ ] Confirm the output locations and whether `output.json` is genuinely generated; adjust the required-output contract based on observed runs.
+- [ ] Add a post-run artifact upload in a later change, retaining the full output set and provenance/logs. Prefer uploading a curated output directory rather than relying on scattered workspace paths.
+- [ ] Replace the hardcoded Windows/WSL absolute JSON path with a portable upstream/runtime implementation.
+- [ ] Record OS, JDK, Maven and Python versions from the successful CI run.
+- [ ] Verify output contents and failure propagation; test added/deleted/empty-side cases.
+- [ ] Build, inspect and execute the minimal multi-stage runtime image.
 
 ## Gates
 
-- **G1 — public source checkout:** PARTIALLY PASSED. User clone succeeded; selective submodule state is verified. Full clean-room/no-credentials provenance and exact Difftastic branch pin still need recording.
-- **G2 — clean install:** PARTIALLY PASSED. Rust and Maven commands completed; the copied POM is pending user input, so the build recipe is not yet reproducible.
-- **G3 — minimal runtime image:** NOT PASSED. No image built or inspected.
-- **G4 — pipeline correctness:** USER-CONFIRMED for the Kafka example run. The user says its output was OK; ignore the incidental `Prog.java` line.
-- **G5 — Actions POC:** DEFERRED.
-- **G6 — reusable package:** DEFERRED.
+- **G1 — public source checkout:** USER-VALIDATED locally; CI reproduction pending.
+- **G2 — clean install:** PARTIALLY VALIDATED locally; automated workflow not yet run against the committed root POM.
+- **G3 — minimal runtime image:** NOT PASSED.
+- **G4 — pipeline correctness:** USER-CONFIRMED for the Kafka example; broader semantic and edge-case assertions remain open.
+- **G5 — Actions installation validation:** IMPLEMENTED, NOT YET RUN.
+- **G6 — issue-comment execution:** BOOTSTRAPPED BUT DELIBERATELY GATED.
+- **G7 — result artifact publication:** PLANNED, NOT IMPLEMENTED.
+- **G8 — reusable runtime package:** DEFERRED.
 
 ## Immediate next actions
 
-1. Await the POM from the user; then document its exact changes as a reproducible build input.
-2. Record the Difftastic `diffmagic` branch HEAD as image-build provenance; no immutable SHA pin is required.
-3. Implement the portable fix for the hardcoded absolute JSON path.
-4. Repeat the Maven build from a fresh public clone using the supplied POM changes.
-5. Build and inspect the final runtime image.
+1. Run the installation workflow and debug only observed failures.
+2. Confirm the exact output inventory and then add a post-run artifact upload in a separate step/change.
+3. Fix the hardcoded absolute path and validate failure propagation/edge cases.
+4. Build and inspect the minimal runtime image; only then remove the reusable workflow's execution gate.
 
 ## Scope boundary
 
-The architecture uses GitHub-hosted ephemeral Linux runners; no separate persistent VPS is required. Issue-comment workflows, reusable workflows, artifact upload and consumer templates remain deferred until installation and runtime validation are reproducible and semantically verified.
+Use GitHub-hosted ephemeral Linux runners; do not provision a persistent VPS. Preserve the Java/JDT -> customized Difftastic -> Python semantic pipeline. Do not initialize the `change_viewer` submodule or build its application. Do not redesign the matching algorithm or introduce the structural-export adapter.
