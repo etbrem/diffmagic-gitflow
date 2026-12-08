@@ -34,3 +34,21 @@ D. Same-attempt idempotency cannot be triggered by a GitHub rerun (any rerun inc
 ## Cleanup
 
 issue #6 closed; PR #5 closed and branch test/live-check deleted (the commit remains reachable via refs/pull/5/head); local scripts live under /workspace/diffmagic/live-tests (not in repo).
+
+## Round 2 (2026-12-09, after I B's decisions)
+
+| Test | Result | Evidence |
+| --- | --- | --- |
+| Merge PR #2 into main (normal merge, branch kept) | DONE | Merge commit bded165; PR #2 was clean/mergeable, last code-relevant runs green (install validation 48148415560, cache-backed execution 48146617863). PR #4 retargeted to main (15 changed files). |
+| CI on main after the merge | FAIL (pre-existing test fragility) | Run https://github.com/etbrem/diffmagic-gitflow/actions/runs/48186083310: the slash-ref smoke test in install-diffmagic.yml compares the resolved revision with GITHUB_SHA, which only holds on pushes to that branch. The job stops before caching, so main has no Actions caches. |
+| issue_comment workflow now triggers from main | PASS (trigger, parsing) | Issue #7 comment https://github.com/etbrem/diffmagic-gitflow/issues/7#issuecomment-7534539714 started run https://github.com/etbrem/diffmagic-gitflow/actions/runs/48186348974: validate-command success, dispatch-run started. |
+| issue_comment end-to-end (artifact + comment-back + Check Run) | BLOCKED | dispatch-run failed closed with "Customized Difftastic cache miss" because main has no caches (see row above). Needs the CI fix (PR #10) merged, then install-diffmagic.yml run on main to seed caches, then the comment re-posted. Not done; no merge beyond PR #2 was authorized. No Check Run is published by this workflow today (the publisher is a separate design). |
+| Self-checkout fix (Option A) implemented in run-diffmagic.yml | DONE, not merged | Draft PR #9 (branch fix/self-checkout-central, commit bb77976). Test-run-workflow-cache.py extended with identity-gate tests (passes locally). |
+| Self-checkout positive: pinned call `etbrem/diffmagic-gitflow/.github/workflows/run-diffmagic.yml@bb77976` from a caller branch with DECOY materialize.py, staging script and pom.xml | PASS | Run https://github.com/etbrem/diffmagic-gitflow/actions/runs/48188695034, job positive-pinned-call: log "Central support: etbrem/diffmagic-gitflow@bb77976ac01abd92626ff76400f6daca413a97cc"; both caches hit (the key uses the central pom hash, so the decoy pom was ignored); no "DECOY" string anywhere in the logs; artifact sc-positive-f7874c544ec8fefc produced. |
+| Self-checkout negative: pin to a commit whose tree lacks the support files while the caller branch has copies | PASS (fails closed) | Same run, job negative-pin-without-support-files: failed at "Verify central support files"; remaining steps skipped; the caller's copies were not used. |
+| Identity gate contract test on a runner | PASS | Same run, job gate-contract-test. Empty/malformed job.workflow_* cannot be forced on GitHub.com, so the gate is covered by this contract test only. |
+| Slash-ref smoke fix | PARTIAL PASS | Draft PR #10 (branch fix/install-smoke-main-safe). Run https://github.com/etbrem/diffmagic-gitflow/actions/runs/48189063243: "Test GitHub input materialization", cache-contract test and "Smoke-test directory URL with a slash-containing branch ref" all succeeded on a non-matching commit; the long build was cancelled to save runner time. |
+| Enable GitHub Pages | BLOCKED by plan | POST /repos/etbrem/diffmagic-gitflow/pages (etbrem login, this call only) returned HTTP 422 "Your current plan does not support GitHub Pages for this repository." Visibility unchanged. Browser proof from a real Pages origin therefore not run. |
+| GitHub App | PREPARED, not created | Manifest and notes in /workspace/diffmagic/live-tests (github-app-manifest.json, github-app-notes.md); recommended owner etbrem. |
+
+Cleanup round 2: issue #7 closed; test PR #8 closed and branches test/live-sc, test/live-sc-neg deleted. Kept open as drafts for I B: PR #9 and PR #10. PR #4 and PR #2's branch (gitflow/issue-comment-bootstrap, still needed by the slash-ref smoke test) are kept.
