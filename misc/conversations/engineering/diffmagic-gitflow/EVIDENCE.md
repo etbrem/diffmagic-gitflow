@@ -1,7 +1,7 @@
 # Source audit and installation evidence
 
 **Audit date:** 2026-12-08  
-**Status:** Public GitHub metadata and static source audit verified. A user-run Linux session has now verified a public clone, selective submodule initialization, examples-only sparse checkout, Difftastic release build and Maven-driven headless pipeline execution. The exact Difftastic checkout SHA, copied POM diff and intended fixture identity remain unresolved; semantic correctness and image inspection are not verified.
+**Status:** Public GitHub metadata and static source audit verified. A user-run Linux session has now verified a public clone, selective submodule initialization, examples-only sparse checkout, Difftastic release build and Maven-driven headless pipeline execution. The POM contents remain pending user input; the public Difftastic `diffmagic` branch is the accepted source selector, and the user confirms the Kafka output was acceptable. Image inspection is not verified.
 
 ## Public repositories and immutable revisions
 
@@ -203,8 +203,8 @@ Verified by the user-run log:
 
 Not established by the log:
 - Exact immutable SHA of the checked-out Difftastic `diffmagic` branch. The binary reported revision `5db893726`, conflicting with the previously audited candidate SHA `c83b1885c57b4fa3ff568e78a789f1ec072904dd`.
-- Whether the public POM builds unchanged. The user copied a POM from a separate local workspace before Maven ran; its diff was not supplied.
-- Whether the intended Kafka fixture was processed. The logged RHS `find` output repeats the LHS path prefix, while Java reports parsing `Prog.java` and precompute reports `Modified+Prog.java`.
+- The copied POM's contents and diff are pending user input. Leave a placeholder until the user supplies it; do not infer the changes.
+- The user confirms the Kafka output was acceptable and explicitly instructs us to ignore the incidental `Prog.java` log line. The repeated `lhs/` prefix in the RHS listing is treated as a transcript anomaly, not an unresolved fixture failure.
 - Semantic correctness of generated results. The log reports zero components but includes no expected-output comparison or output inspection.
 - A portable solution to the hardcoded Windows/WSL JSON path. The run used a host-specific symlink under `/mnt/c/Users/Bitroix/...`.
 - Any Docker build, image inspection or execution from the final image.
