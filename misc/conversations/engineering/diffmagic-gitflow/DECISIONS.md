@@ -18,9 +18,9 @@ The final image must contain runtime artifacts only: compiled Java classes/JAR d
 
 **Status:** Accepted, but deferred until installation is validated.
 
-The POC uses an \`issue_comment\` event and a narrowly defined command. The command chooses two commits; it does not provide shell commands or arbitrary workflow expressions. Validation happens before checkout or execution.
+The POC uses an `issue_comment` event and a narrowly defined command. The command chooses two commits; it does not provide shell commands or arbitrary workflow expressions. Validation happens before checkout or execution.
 
-The existing xMix convention is the precedent: exact command matching, trusted author-association allowlist (\`OWNER\`, \`MEMBER\`, \`COLLABORATOR\`), least-privilege permissions and pinned commit SHAs. Adapt rather than copy its PR-specific checks blindly.
+The existing xMix convention is the precedent: exact command matching, trusted author-association allowlist (`OWNER`, `MEMBER`, `COLLABORATOR`), least-privilege permissions and pinned commit SHAs. Adapt rather than copy its PR-specific checks blindly.
 
 ## D-004 — Missing counterpart files are synthesized as empty files
 
@@ -34,7 +34,7 @@ A future Diffmagic fix should make this workaround unnecessary. Track it as tech
 
 **Status:** Proposed architecture, deferred.
 
-A workflow listening for \`issue_comment\` runs only in the repository receiving the comment. The intended reusable model is a small consumer-side listener calling a centralized \`workflow_call\` workflow. Do not implement until the runtime contract is stable.
+A workflow listening for `issue_comment` runs only in the repository receiving the comment. The intended reusable model is a small consumer-side listener calling a centralized `workflow_call` workflow. Do not implement until the runtime contract is stable.
 
 ## D-006 — Runtime image is an artifact, not a source checkout cache
 
@@ -53,11 +53,11 @@ Each run uploads a downloadable artifact containing produced Diffmagic outputs, 
 **Status:** Accepted.
 
 The installation must use only public upstream repositories:
-- \`https://github.com/Diffmagic/Diffmagic.git\`
-- \`https://github.com/Bitroix1/diffmagic.git\`
-- \`https://github.com/peleghila/difftastic_for_diffmagic.git\`
-- \`https://github.com/Bitroix1/change_viewer.git\` (the umbrella's public submodule; include in runtime only if needed).
+- `https://github.com/Diffmagic/Diffmagic.git`
+- `https://github.com/Bitroix1/diffmagic.git`
+- `https://github.com/peleghila/difftastic_for_diffmagic.git`
+- `https://github.com/Bitroix1/change_viewer.git` (the umbrella's public submodule; include in runtime only if needed).
 
-Do not depend on \`personal34/*\` development forks or private repository credentials. A clean public clone and build must work without a PAT.
+Do not depend on `personal34/*` development forks or private repository credentials. A clean public clone and build must work without a PAT.
 
-The \`etbrem/diffmagic-gitflow\` repository itself is currently private, despite the goal of public adoption. Its visibility and the runtime package's visibility are release blockers for external consumers. Changing repository visibility is a separate explicit action.
+The `etbrem/diffmagic-gitflow` repository itself is currently private, despite the goal of public adoption. Its visibility and the runtime package's visibility are release blockers for external consumers. Changing repository visibility is a separate explicit action.
