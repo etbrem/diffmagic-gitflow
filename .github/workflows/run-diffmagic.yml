@@ -27,6 +27,10 @@ on:
         required: false
         type: string
         default: ''
+    outputs:
+      artifact_name:
+        description: Name of the uploaded result artifact, when execution publishes one
+        value: ${{ jobs.runtime-readiness.outputs.artifact_name }}
 
 permissions:
   contents: read
@@ -34,6 +38,8 @@ permissions:
 
 jobs:
   runtime-readiness:
+    outputs:
+      artifact_name: ${{ steps.stage-artifact.outputs.artifact_name }}
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     steps:
