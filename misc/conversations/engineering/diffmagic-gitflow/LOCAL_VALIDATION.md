@@ -2,7 +2,7 @@
 
 **Validation date:** 2026-12-08  
 **Environment:** User-run Linux machine; shell prompt shows an activated Python virtual environment. The transcript does not include the OS release, Java version, Maven version, Python version or Java/Maven environment variables.  
-**Result:** Public checkout, submodule initialization, fixture checkout, Rust release build and Maven build/run commands completed without reported command failures. This is **partial local validation**, not yet a reproducible clean installation or verified Kafka-fixture run.
+**Result:** Public checkout, submodule initialization, fixture checkout, Rust release build and Maven build/run commands completed without reported command failures. The user confirms the Kafka output was acceptable; ignore the incidental `Prog.java` log line. The Maven POM used was copied from another local checkout; its details will be supplied later and remain an explicit placeholder.
 
 This document records what was actually run. It distinguishes transcript evidence from expected/canonical pins and unresolved observations.
 
@@ -47,7 +47,7 @@ ln -sfn difftastic_for_diffmagic difftastic
 
 The checkout switched to a local `diffmagic` branch tracking `origin/diffmagic`. **The transcript did not run `git rev-parse HEAD` after this checkout.** Therefore the exact immutable branch commit used by this run is not established by the checkout output alone.
 
-The previously audited candidate pin was `c83b1885c57b4fa3ff568e78a789f1ec072904dd`; do not assume this run used it without checking the local post-checkout SHA. The later binary version output reported revision `5db893726`, which does not match that candidate pin. Resolve this discrepancy before using the run as evidence for a pinned build.
+The required source selection is the public `diffmagic` branch. The user confirms that following this branch is sufficient; a separate immutable SHA pin is not required. Record the resolved branch HEAD at image-build time for traceability, but do not block on reconciling it with the earlier candidate SHA.
 
 The symlink is required because Java expects a directory named `difftastic` while the submodule directory is named `difftastic_for_diffmagic`.
 
@@ -140,7 +140,7 @@ mvn -q package dependency:build-classpath -Dmdep.outputFile=cp.txt
 mvn -q compile exec:java
 ```
 
-Both Maven commands returned to the shell without a reported error. The copied POM is a local modification to the fresh clone. Its content/diff was not included in the transcript, so this is **not evidence that the pinned public POM builds unchanged**. Preserve and inspect the copied POM diff; identify the exact modifications and rationale before incorporating them into an installation recipe or Docker build.
+Both Maven commands returned to the shell without a reported error. The copied POM is a local modification to the fresh clone. Its content/diff was not included in the transcript. **POM details: pending user-provided POM; retain this as an explicit placeholder.** Do not claim that the public POM builds unchanged or infer the required Maven changes.
 
 The execution log showed the Java entry point parsing `Prog.java`, reporting 107 edges, and writing `lhs.json` and `rhs.json`. It then reported:
 
@@ -149,7 +149,7 @@ The execution log showed the Java entry point parsing `Prog.java`, reporting 107
 - `precompute_diffs.py` completed with exit code 0 and wrote `precomputed_diffs.json` (reported one file, `Modified+Prog.java`, one hunk and 56 lines);
 - `log.txt` was saved.
 
-The transcript establishes that the Java entry point and its shell/Python subprocess sequence ran to completion for the input it actually read. It does **not** establish that the intended Kafka files were processed: the Java output names `Prog.java`, not `MirrorCoordinator.java` or `MirrorMetadataManager.java`, and the RHS listing repeats the LHS path prefix. The exact reason is unknown from this log.
+The transcript establishes that the Java entry point and its shell/Python subprocess sequence ran to completion for the input it actually read. The user confirms that the Kafka output was acceptable and explicitly says to ignore the incidental `Prog.java` log line. Do not treat it as a Kafka failure. The RHS `find` output repeats the `lhs/` prefix in the pasted transcript; retain that as a transcript anomaly, not a blocker.
 
 ## 8. What this run establishes
 
@@ -158,10 +158,10 @@ The transcript establishes that the Java entry point and its shell/Python subpro
 | Public umbrella clone | Passed | Public HTTPS clone completed |
 | Selective code-submodule initialization | Passed | Exact Java/Python and parent Difftastic gitlink SHAs recorded; change_viewer remained uninitialized |
 | Examples-only checkout | Passed | Sparse checkout of `diff-files/`; three fixture project directories listed |
-| Difftastic branch checkout | Partial | Tracking branch checked out, but post-checkout SHA not recorded |
+| Difftastic branch checkout | Passed | Public `diffmagic` branch is the required selector; record resolved HEAD as build provenance |
 | Difftastic release build | Passed | Cargo completed; binary version/revision conflicts with prior source audit and needs reconciliation |
-| Maven package/classpath build | Passed with local modification | POM copied from another checkout; exact diff unknown |
-| Headless Java-to-shell/Python execution | Partial | Subprocess chain completed, but fixture identity is inconsistent with the intended Kafka pair |
+| Maven package/classpath build | Passed with local modification | Copied POM contents are pending; placeholder retained until user supplies it |
+| Headless Java-to-shell/Python execution | Passed for Kafka example | User confirms output was acceptable; ignore incidental `Prog.java` line |
 | Correct semantic result | Not established | Zero components reported; no expected-output oracle or result inspection included |
 | Clean reproducible install | Not established | Local POM substitution and unresolved pin/path/input issues remain |
 | Container image | Not tested | No Docker build or image inspection in this run |
