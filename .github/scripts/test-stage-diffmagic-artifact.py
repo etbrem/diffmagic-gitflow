@@ -123,7 +123,7 @@ def main() -> None:
         (files / "output.json").unlink()
         missing, missing_parent, _ = run_helper(base, files, label="missing")
         assert missing.returncode != 0
-        assert "Required Diffmagic output is missing or empty" in missing.stderr
+        assert "Required Diffmagic output is missing or empty" in missing.stdout
         assert not missing_parent.exists()
 
     print("Artifact staging tests passed: default/prefixed naming, deterministic hash, changed-diff identity, exact-root staging, and fail-closed missing output.")
