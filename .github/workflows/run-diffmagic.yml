@@ -83,7 +83,7 @@ jobs:
       - name: Install runtime prerequisites
         run: |
           sudo apt-get update
-          sudo apt-get install -y git curl build-essential pkg-config libssl-dev python3 python3-networkx maven diffutils
+          sudo apt-get install -y git curl python3 python3-networkx maven diffutils
 
       - name: Set up Java 21 and Maven dependency cache
         uses: actions/setup-java@v4
