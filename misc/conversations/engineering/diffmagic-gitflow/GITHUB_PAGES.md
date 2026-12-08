@@ -1,133 +1,146 @@
 # GitHub Pages viewer architecture
 
-**Status:** Preferred hosting direction for the static viewer; browser authorization and private-artifact retrieval remain proof gates. No Pages site or authentication service has been deployed.
+**Status:** Pages is the preferred static frontend host. GitHub REST CORS and the artifact API contract are documented. Private artifact download through the redirected storage host remains the main browser proof gate. No Pages site, auth Worker or viewer has been deployed.
 
-## Decision direction
+## Hosting boundary
 
-Use GitHub Pages as the first hosting candidate for the Diffmagic viewer. The viewer is a static application (HTML, CSS, JavaScript and static assets); it does not need a server merely to render a report.
+Use GitHub Pages for generic HTML, CSS, JavaScript and static assets only. Pages is not an authorization layer and must not contain reports, source code, diffs, logs, credentials, per-repository metadata or private artifacts. Treat every deployed asset and build-time variable as public.
 
-This can remove the need for an externally hosted frontend and any report-serving backend. It does **not** remove GitHub authentication or turn Pages into an authorization mechanism.
+A separate public viewer repository is acceptable if the Gitflow engineering repository remains private. Pages must not become a report database or data proxy.
 
-## What Pages provides—and what it does not
+References: [GitHub Pages overview](https://docs.github.com/en/pages/getting-started-with-github-pages/what-is-github-pages), [creating a Pages site](https://docs.github.com/en/pages/getting-started-with-github-pages/creating-a-github-pages-site).
 
-Pages provides static hosting for the viewer application. It does not:
-- Authenticate a viewer to a private source repository.
-- Grant the browser access to Actions artifacts.
-- Proxy or authorize GitHub REST API calls.
-- Make a private artifact public or extend its retention.
-- Provide a secret place to store a GitHub App client secret or private key.
+## Browser-to-GitHub data flow
 
-GitHub Pages sites are publicly accessible on the internet, including sites whose source repository is private when the account plan supports private Pages. Treat every deployed site asset as public. Never deploy repository source, report JSON, input diffs, logs, tokens, or per-repository metadata as part of the Pages bundle.
+1. User opens the static viewer with non-secret identifiers: repository, PR number, base/head SHAs, workflow run ID, run attempt and optionally artifact name.
+2. User authorizes the GitHub App as themselves.
+3. Browser calls GitHub REST API directly with the user's user access token.
+4. Browser resolves the exact artifact for the exact caller-repository workflow run.
+5. Browser downloads the ZIP and extracts only the allowlisted projection file in memory.
+6. Browser validates schema, repository/PR/revision/run identity, artifact digest and size limits.
+7. Browser retrieves source files separately at immutable base/head commit SHAs and renders locally.
+8. No report/source payload passes through Pages hosting or an application backend.
 
-For the first release, a public Pages site containing only the generic viewer application is acceptable and likely simplest. A separate public viewer repository may be used if the Gitflow repository remains private. Private Pages availability/visibility is plan-dependent and must not be mistaken for per-user authorization of the application itself.
+### Documented endpoints and permissions
 
-References:
-- [GitHub Pages overview and availability](https://docs.github.com/en/pages/getting-started-with-github-pages/what-is-github-pages)
-- [Creating a Pages site](https://docs.github.com/en/pages/getting-started-with-github-pages/creating-a-github-pages-site)
-- [Publishing source configuration](https://docs.github.com/en/pages/getting-started-with-github-pages/configuring-a-publishing-source-for-your-github-pages-site)
+| Purpose | REST endpoint | GitHub App user-token permission |
+|---|---|---|
+| List artifacts for run | `GET /repos/{owner}/{repo}/actions/runs/{run_id}/artifacts` | Actions: read |
+| Get artifact metadata | `GET /repos/{owner}/{repo}/actions/artifacts/{artifact_id}` | Actions: read |
+| Download ZIP | `GET /repos/{owner}/{repo}/actions/artifacts/{artifact_id}/zip` | Actions: read |
+| Read a source file at a commit | `GET /repos/{owner}/{repo}/contents/{path}?ref={sha}` | Contents: read |
+| Optional recursive file/tree index | `GET /repos/{owner}/{repo}/git/trees/{tree_sha}?recursive=1` | Contents: read |
 
-## Browser-side data flow
+GitHub's Actions artifact documentation says the download endpoint returns HTTP `302` and a temporary `Location` URL that expires after one minute. Fine-grained GitHub App user tokens require `Actions: read` for list/get/download. The repository Contents endpoint supports a `ref` parameter and fine-grained `Contents: read`; use the full immutable commit SHA, not a branch name. For directories larger than 1,000 entries, use the Git Trees API rather than the Contents directory response.
 
-Proposed flow:
+References: [Actions artifacts REST API](https://docs.github.com/en/rest/actions/artifacts), [repository contents REST API](https://docs.github.com/en/rest/repos/contents), [Git Trees REST API](https://docs.github.com/en/rest/git/trees).
 
-1. User opens a generic Pages URL containing only non-secret identifiers (repository owner/name or numeric ID, PR number, base/head SHA, workflow run ID/attempt). Do not put tokens, signed artifact URLs, source text or report data in the URL.
-2. The static application starts GitHub user authorization.
-3. The application obtains a user access token with only the GitHub App permissions needed for repository contents and Actions artifact reads.
-4. Browser calls GitHub REST APIs directly:
-   - Verify repository/PR/run identity.
-   - Find the exact artifact associated with the exact run.
-   - Download the artifact ZIP.
-   - Fetch immutable source files at the exact base/head SHAs.
-5. Browser validates the report schema, report identity, bounds and checksums before rendering.
-6. Browser renders the report locally. Source/report bytes are not sent to Pages hosting or another application server.
+## Browser artifact download: what is and is not proven
 
-The authenticated user token must represent the person opening the viewer. A repository installation token alone is not sufficient as the product's user-level access check.
+### Verified from GitHub documentation
 
-GitHub documents artifact metadata/download endpoints and fine-grained GitHub App user tokens with Actions: read. See [REST API: Actions artifacts](https://docs.github.com/en/rest/actions/artifacts).
+- GitHub REST API supports CORS for AJAX requests from any origin.
+- GitHub's sample preflight response allows the `Authorization` header and GET requests.
+- The artifact download endpoint returns a redirect (302), not the archive body directly.
+- The temporary artifact download URL expires after one minute.
+- Fine-grained GitHub App user access tokens with `Actions: read` can list, get and download artifacts.
+- Artifact metadata includes an ID, name, size, digest, `created_at`, `expires_at`, expired flag and workflow-run metadata.
 
-## Authentication and the remaining backend question
+Sources: [GitHub CORS documentation](https://docs.github.com/en/rest/using-the-rest-api/using-cors-and-jsonp-to-make-cross-origin-requests), [Actions artifacts API](https://docs.github.com/en/rest/actions/artifacts).
 
-The preferred identity mechanism remains one GitHub App, consistent with the existing viewer exploration.
+### Still unproven
 
-### Web authorization flow
+GitHub's documented CORS guarantee applies to the REST API. It does not, by itself, prove that the temporary artifact-storage host returns CORS headers permitting a Pages-origin browser to read the final ZIP response. The docs do not specify the browser CORS policy of every redirect target.
 
-GitHub App web authorization supports state and PKCE S256. However, exchanging the callback authorization code for a user access token requires the App client secret. A static Pages application cannot keep that secret confidential.
+A normal browser `fetch()` should be tested with automatic redirect following. Do not depend on reading the redirect's `Location` header from JavaScript or use a manual redirect mode as a workaround. Do not forward the GitHub bearer token manually to the storage host; treat the short-lived redirected URL as a temporary download capability. Do not log or persist it.
 
-Therefore, if we use the normal web authorization flow, the likely minimum non-static component is an auth-only callback (for example, a small Worker):
-- Receives the short-lived authorization code and state.
-- Validates the flow and exchanges the code using the App client secret and PKCE verifier.
-- Returns the resulting user token through a carefully designed secure handoff, or establishes a short-lived session.
-- Never receives or proxies source/report payloads.
-- Does not store report data or act as a general GitHub API proxy.
+### Isolated proof plan
 
-The callback URL necessarily carries GitHub's one-time authorization code as part of the protocol. Treat that as a narrow exception: do not log it, do not put access/refresh tokens in URLs, and do not allow third-party analytics/scripts to capture callback query strings.
+This proof is separate from production workflows and the Diffmagic execution pipeline.
 
-### Device flow alternative
+1. Publish a tiny static test page on a disposable Pages site/origin.
+2. Use a private test repository with one harmless, non-source-bearing test artifact.
+3. Authenticate as user A, who has repository read access; list metadata and download the artifact via browser `fetch()`.
+4. Repeat as a second independently authorized user.
+5. Repeat as a user without repository access; the API must deny access and the UI must not reveal metadata.
+6. Capture browser Network/Console evidence for preflight, 302 handling, final response CORS, response type, ZIP bytes and extraction.
+7. Verify a fresh redirect works after the previous URL expires; never reuse a signed URL.
+8. Fetch one harmless file at a known immutable SHA via Contents API and compare its bytes/hash with a trusted local copy.
+9. Test artifact expiry/deletion and access revocation.
 
-GitHub App Device Flow can exchange a device code using the client ID and device code without the web callback/client-secret exchange. However, GitHub recommends Device Flow for constrained/headless clients and cautions against enabling it for ordinary websites because of phishing/impersonation risks.
+**Current proof status:** not run. This environment did not provide an authenticated browser session for a Pages-origin test, and no isolated Pages POC was deployed. Therefore direct browser download is plausible and supported up to the redirect boundary, but not yet proven end-to-end.
 
-It is therefore not the default recommendation for a browser-based Pages viewer. It remains an option to evaluate only if eliminating the auth callback is more important than the UX/security trade-offs.
+## Report projection and source retrieval
 
-References:
-- [GitHub App user access tokens](https://docs.github.com/en/apps/creating-github-apps/authenticating-with-a-github-app/generating-a-user-access-token-for-a-github-app)
-- [GitHub App security best practices](https://docs.github.com/en/apps/creating-github-apps/about-creating-github-apps/best-practices-for-creating-a-github-app)
+The existing pipeline artifact is not a viewer payload. It contains seven raw outputs plus an input diff and provenance; the raw JSON may contain source-derived node content and identifiers. Never copy these files into Pages or render them directly.
 
-## Private artifact retrieval: hard browser proof
+Use the source-free, versioned allowlist in [REPORT_SCHEMA.md](REPORT_SCHEMA.md). The projection includes report identity, counts, enumerated component kinds/change classes and relative file/line navigation. It excludes source code, symbol names, literals, raw AST/Difftastic identifiers, raw output JSON and input diff.
 
-GitHub's REST API allows a repository reader to retrieve artifact metadata and download an artifact. Fine-grained GitHub App user tokens need Actions: read. The download endpoint redirects to a short-lived download URL.
+When a reviewer opens a file/component, fetch the file directly from GitHub using `Contents: read` and the exact base/head SHA. Render the fetched source only in browser memory. Do not include source snippets in the report projection. File paths and line/column ranges are retained solely as navigation metadata; paths can still disclose repository structure and therefore remain behind the same private-repository authorization boundary.
 
-This API permission does not prove that a browser app hosted on a Pages origin can complete the operation directly. Before committing to a no-backend design, test:
-- CORS for artifact metadata and download API calls from the Pages origin.
-- Browser behavior across the API's redirect to the temporary artifact URL.
-- Whether Authorization headers are correctly scoped and not forwarded to the storage host.
-- ZIP download and in-browser extraction.
-- Private repository access by two different authorized users.
-- Correct denial for an unauthorized user.
-- Artifact expiration/deletion and repository permission revocation.
-- Direct retrieval of source files from immutable base/head SHAs.
+## Authentication recommendation
 
-Do not introduce a proxy just to avoid running this proof. If the browser can retrieve and parse artifacts directly, Pages plus direct GitHub API access is the cleanest design. If it cannot, document the precise blocker and evaluate the smallest possible alternative.
+### Preferred: GitHub App user authorization + minimal exchange Worker
 
-## Browser token handling
+Use a GitHub App user access token. The app should request only:
+- `Actions: read` for artifact metadata/download.
+- `Contents: read` for immutable source retrieval.
+- `Metadata: read` (GitHub's required repository metadata permission).
 
-- Never embed the App client secret or private key in the Pages bundle.
-- Do not persist long-lived refresh tokens in localStorage.
-- Prefer in-memory access-token handling; if session persistence is required, explicitly threat-model XSS, browser storage, logout and token revocation.
-- Do not send tokens to telemetry, analytics, error reporting, or URL query parameters.
-- Clear in-memory credentials on logout and provide a clear authorization failure state.
-- Do not assume the Pages origin is a trusted secret-bearing environment.
+Do not request write permissions for the viewer. The app must be installed on the target private repository with those read permissions. A GitHub App user access token can access only resources and permissions shared by both the app and the authorizing user. It therefore preserves the user's own GitHub access rather than granting access via an installation token belonging to the viewer service.
 
-## Static site deployment
+GitHub says a browser application should use the web application flow. The authorization request should use `state` and PKCE S256. The code exchange requires the App's `client_secret` as well as the one-time code and PKCE verifier, so the secret cannot live in Pages JavaScript.
 
-GitHub Pages can publish static files from a branch/folder or via a GitHub Actions Pages deployment workflow. The site build must be deterministic and contain only generic frontend assets. A custom domain is optional and not needed for the first proof.
+A minimal Cloudflare Worker is acceptable **only** as an authorization-code exchange endpoint:
+- It accepts only the one-time code, PKCE verifier and fixed callback parameters.
+- It uses a server-side App client secret to exchange the code with GitHub.
+- It returns the resulting user token to the browser over HTTPS.
+- It does not store reports/source data, fetch artifacts/source, proxy GitHub API requests or provide a general session/data API.
+- It does not log codes, verifiers, tokens or request bodies.
+- It validates the allowed origin, callback URI and request shape; rate-limits exchanges.
 
-If the viewer is built in a separate public repository, pin its dependencies and avoid injecting secrets into the frontend build. Build-time environment variables are public once embedded in static assets.
+The static app generates unpredictable `state` and a PKCE verifier before redirecting to GitHub. Keep state/verifier in short-lived tab-scoped memory/session storage only for the login round-trip; validate returned state before submitting the code to the Worker. The Worker should have a fixed App client ID and callback URI, not accept arbitrary exchange targets.
 
-## Report URL contract
+References: [GitHub App user access tokens](https://docs.github.com/en/apps/creating-github-apps/authenticating-with-a-github-app/generating-a-user-access-token-for-a-github-app), [GitHub App auth overview](https://docs.github.com/en/apps/creating-github-apps/authenticating-with-a-github-app/about-authentication-with-a-github-app).
 
-The URL may contain non-secret lookup identifiers, for example:
-- Repository owner/name or numeric repository ID.
-- Pull request number.
-- Base SHA and head SHA.
-- Workflow run ID and run attempt.
+### Token lifecycle and logout
 
-Prefer an opaque but non-secret report locator only if it can be derived without maintaining a report database. The viewer must still verify the retrieved artifact's manifest against every identifier. Never treat the URL itself as authorization.
+- Enable expiring user access tokens for the App.
+- Do not request `offline_access`; the viewer should not need a long-lived refresh token.
+- GitHub documents an 8-hour user access-token lifetime by default. If the session expires, ask the user to authorize again.
+- Keep the access token in JavaScript memory only. Do not put it in a URL, localStorage, IndexedDB, logs, telemetry or error reports.
+- Logout clears the in-memory token and viewer state. This is local logout, not server-side revocation; the user can revoke the GitHub App authorization in GitHub settings.
+- Do not persist refresh tokens. If persistent sessions become a requirement, revisit the design and threat model explicitly.
+
+GitHub's user-token docs describe an 8-hour access token and, when `offline_access` is requested, a refresh token lasting six months. They also state that user-token permissions/resources are the intersection of the app's and user's access. See the [token-generation documentation](https://docs.github.com/en/apps/creating-github-apps/authenticating-with-a-github-app/generating-a-user-access-token-for-a-github-app).
+
+### Alternative: Device Flow
+
+Device Flow avoids the client-secret code exchange and can be useful for constrained/headless clients. It requires the user to enter a device code at GitHub and the app to poll for completion. GitHub's own guidance says to use the web application flow when the app runs in a browser, and Device Flow when the app is headless or lacks browser access. It is therefore not the recommended default for a normal Pages website.
+
+Reference: [Generating a user access token — Device Flow](https://docs.github.com/en/apps/creating-github-apps/authenticating-with-a-github-app/generating-a-user-access-token-for-a-github-app#using-the-device-flow-to-generate-a-user-access-token).
+
+### Threat model
+
+- **XSS / compromised frontend dependency:** can steal the in-memory user token. Keep dependencies pinned, use a restrictive CSP, avoid third-party analytics/scripts, render untrusted strings as text, and minimize token lifetime.
+- **Malicious artifact / ZIP bomb / path traversal:** treat artifact bytes and JSON as untrusted. Enforce ZIP size, decompressed-size, entry-count and path limits; read only the expected projection file; reject absolute paths, traversal, duplicate names and unsupported schema fields.
+- **Cross-repository token misuse:** use the user access token, never an installation token as the viewer's access boundary. App permissions must remain read-only.
+- **Stale or copied viewer URL:** identifiers are not credentials. Every request is authorized by GitHub and every report identity field is revalidated.
+- **Signed redirect leakage:** temporary URL is a bearer capability; do not log, cache, place in URL or send to telemetry.
+- **Source/report leakage:** source is fetched only from GitHub after authorization and rendered locally; never post it to Pages, Worker or analytics.
+
+## PR status integration
+
+The Check Run belongs to the consumer workflow integration, not the static viewer. The Checks API requires a GitHub App token with `Checks: write`; GitHub documents that `GITHUB_TOKEN` is an installation access token for the Actions GitHub App. A separate caller-owned job with `checks: write` and `actions: read` is therefore the preferred candidate. The current reusable workflow's own permission declaration is only `contents: read`, so it cannot grant itself additional rights.
+
+This is supported by the documented token/API model but has not been tested end-to-end in this repository. Fallback: Actions job summary and, for same-repository PRs, a concise PR comment. References: [Create a check run](https://docs.github.com/en/rest/checks/runs#create-a-check-run), [GITHUB_TOKEN](https://docs.github.com/en/actions/concepts/security/github_token).
 
 ## Decision gates
 
-1. **Pages hosting:** accepted as the preferred static frontend host.
-2. **No external frontend hosting:** target; no reason to host the UI elsewhere unless Pages proves unsuitable.
-3. **No report/data backend:** target; browser talks directly to GitHub.
-4. **Authentication callback:** unresolved. Likely required for the standard GitHub App web flow because client secret must remain server-side.
-5. **Direct private artifact download from browser:** unresolved and mandatory proof.
-6. **Pages deployment visibility:** public assets only. Never publish private report/source data through Pages.
-7. **CORS/redirect/ZIP behavior:** unverified; do not claim direct browser retrieval works until tested.
-
-## Non-goals
-
-- A backend that stores, indexes or serves reports.
-- A source-code proxy.
-- A public artifact mirror.
-- Storing report JSON in the Pages repository.
-- Exposing source or report data in URL parameters.
-- Using Device Flow by default solely to avoid the callback.
+1. Pages for generic static assets only: accepted.
+2. No report database, report proxy or source proxy: accepted.
+3. GitHub App user authorization with Actions/Contents read: recommended.
+4. Minimal auth-only exchange Worker: required for the recommended web flow because the client secret is required for code exchange.
+5. Direct private artifact ZIP retrieval after redirect: unproven; mandatory browser proof.
+6. ZIP parsing and immutable source retrieval from Pages origin: unproven.
+7. Check Run via caller GITHUB_TOKEN: documented as supported in principle; integration test pending.
