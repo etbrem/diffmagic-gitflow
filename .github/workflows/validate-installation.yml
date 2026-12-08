@@ -8,10 +8,16 @@ on:
         type: boolean
         default: true
         required: true
+      artifact_prefix:
+        description: Optional artifact-name prefix (1-32 letters, digits or hyphens)
+        type: string
+        required: false
+        default: ""
   push:
     paths:
       - "pom.xml"
       - ".github/workflows/validate-installation.yml"
+      - ".github/scripts/stage-diffmagic-artifact.sh"
 
 permissions:
   contents: read
@@ -24,6 +30,10 @@ jobs:
   build-and-smoke-test:
     runs-on: ubuntu-24.04
     timeout-minutes: 60
+    outputs:
+      artifact_name: ${{ steps.stage-artifact.outputs.artifact_name }}
+      artifact_path: ${{ steps.stage-artifact.outputs.artifact_path }}
+      artifact_run_url: ${{ steps.stage-artifact.outputs.artifact_run_url }}
     steps:
       - name: Checkout Gitflow repository (including the authoritative Maven POM)
         uses: actions/checkout@v4
@@ -78,7 +88,7 @@ jobs:
           cmp "$GITHUB_WORKSPACE/pom.xml" "$GITHUB_WORKSPACE/Diffmagic/diffmagic/diffmagicmaven/pom.xml"
 
       - name: Build Java/Maven project
-        working-directory: Diffmagic/diffmagic/diffmagicmaven
+        working-directory: Diffmagic/diffmagicmaven
         run: |
           mvn -B -q package dependency:build-classpath -Dmdep.outputFile=cp.txt
 
@@ -135,21 +145,46 @@ jobs:
           cd diffmagic/diffmagicmaven
           mvn -B -q compile exec:java
 
-      - name: Verify expected pipeline outputs and print inventory
+      - name: Verify exact pipeline outputs and stage artifact
+        id: stage-artifact
         if: github.event_name == 'push' || inputs.run_kafka
         shell: bash
+        env:
+          FILES_DIR: ${{ github.workspace }}/Diffmagic/difftastic_for_diffmagic/Files
+          DIFFMAGIC_ROOT: ${{ github.workspace }}/Diffmagic
+          FIXTURE_ROOT: ${{ github.workspace }}/change_viewer-examples
+          PROVENANCE_FILE: ${{ github.workspace }}/installation-provenance.txt
+          ARTIFACT_PREFIX: ${{ inputs.artifact_prefix }}
+          STAGING_PARENT: ${{ github.workspace }}/artifact-staging
+        run: bash .github/scripts/stage-diffmagic-artifact.sh
+
+      - name: Upload verified Diffmagic artifact
+        if: steps.stage-artifact.outcome == 'success'
+        uses: actions/upload-artifact@v4
+        with:
+          name: ${{ steps.stage-artifact.outputs.artifact_name }}
+          path: ${{ steps.stage-artifact.outputs.artifact_path }}
+          if-no-files-found: error
+          retention-days: 30
+          compression-level: 6
+
+      - name: Report uploaded artifact
+        if: steps.stage-artifact.outcome == 'success'
+        env:
+          ARTIFACT_NAME: ${{ steps.stage-artifact.outputs.artifact_name }}
+          ARTIFACT_PATH: ${{ steps.stage-artifact.outputs.artifact_path }}
+          RUN_URL: ${{ steps.stage-artifact.outputs.artifact_run_url }}
         run: |
-          set -euo pipefail
-          ROOT="$GITHUB_WORKSPACE/Diffmagic"
-          required=(lhs.json rhs.json result.txt log.txt diff_components.json diff_nodes.json precomputed_diffs.json)
-          for name in "${required[@]}"; do
-            found="$(find "$ROOT" -type f -name "$name" -print -quit)"
-            if [ -z "$found" ]; then
-              echo "::error::Expected pipeline output not found: $name"
-              exit 1
-            fi
-            echo "$name: $found"
-            test -s "$found"
-          done
-          echo "Output inventory:"
-          find "$ROOT" -type f \( -name 'lhs.json' -o -name 'rhs.json' -o -name 'result.txt' -o -name 'log.txt' -o -name 'output.json' -o -name 'diff_components.json' -o -name 'diff_nodes.json' -o -name 'precomputed_diffs.json' \) -print | sort
+          {
+            echo "## Diffmagic artifact uploaded"
+            echo
+            echo "- **Artifact:** `$ARTIFACT_NAME`"
+            echo "- **Local staging directory:** `$ARTIFACT_PATH`"
+            echo "- **GitHub Actions run:** $RUN_URL"
+            echo "- **Retention:** 30 days"
+            echo
+            echo "The local staging directory is runner-local. The uploaded artifact is attached to this workflow run."
+          } | tee -a "$GITHUB_STEP_SUMMARY"
+          echo "Artifact name: $ARTIFACT_NAME"
+          echo "Local staging directory: $ARTIFACT_PATH"
+          echo "Uploaded GitHub Actions artifact: $RUN_URL"
