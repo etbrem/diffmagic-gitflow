@@ -1,38 +1,43 @@
 # Progress
 
-**Status:** Documentation/design baseline created; implementation not started.
+**Status:** Public upstream installation procedure documented; clean installation/build validation pending.
 
 ## Completed
 
-- [x] Inspected the new repository: private, empty at project start, default branch `main`.
-- [x] Read `misc/playbooks/conversations.md` and `misc/playbooks/plan.md` from `personal34/ws-diffmagic`.
-- [x] Copied both playbooks into this repository without intentional content changes.
-- [x] Reviewed the existing xMix issue-comment workflow as a precedent.
-- [x] Inspected the Diffmagic umbrella submodule layout, installer, Maven project metadata, Difftastic Cargo metadata and current example runner.
-- [x] Created this project workspace and recorded the initial architecture and decisions.
+- [x] Read and copied the shared conversation playbooks.
+- [x] Reviewed the existing xMix issue-comment workflow as a future POC precedent.
+- [x] Verified that the public Diffmagic umbrella repository is at commit \`cd663e03084108d6290bf93d6c46629e6d3d5b60\` on \`main\`.
+- [x] Verified the umbrella \`.gitmodules\` entries and all three public submodule URLs.
+- [x] Verified that the umbrella gitlinks match the supplied Java, Difftastic and change-viewer SHAs.
+- [x] Verified that the Difftastic \`diffmagic\` branch exists and contains \`diffmagic.sh\`, while the parent-pinned Difftastic commit does not.
+- [x] Documented the \`difftastic\` directory symlink and Difftastic branch switch as required compatibility steps.
+- [x] Recorded that the installation must use public upstream repositories only, without private repositories or credentials.
 
 ## Not yet done
 
-- [ ] Implement or test any GitHub Actions workflow.
-- [ ] Build, publish or validate a Docker image.
-- [ ] Prove a clean headless Diffmagic run in a fresh GitHub-hosted runner.
-- [ ] Verify complete artifact contents and missing-file behavior.
-- [ ] Create a reusable workflow interface and consumer template.
+- [ ] Perform a fresh recursive clone using only public HTTPS URLs and no GitHub credentials.
+- [ ] Apply the symlink and Difftastic branch switch; record exact resulting SHAs.
+- [ ] Build and run the complete pipeline in a clean environment.
+- [ ] Implement the multi-stage runtime image and prove it contains no source checkouts/build leftovers.
+- [ ] Verify output inventory and failure propagation.
+- [ ] Implement GitHub Actions installation/run workflows and the issue-comment POC.
 
 ## Immediate next actions
 
-1. Pin and audit the exact source commits/branches for all three repositories and inspect the actual Java entry point, Python stages, Difftastic invocation and output locations.
-2. Implement the installer/build pipeline as a multi-stage image build; ensure the final image contains no repository source trees.
-3. Add a small deterministic run command that accepts a workspace with `lhs/` and `rhs/`, invokes the full pipeline, and returns a meaningful nonzero status on failure.
-4. Implement the issue-comment POC with strict command parsing, actor/issue validation, two SHA inputs, changed-file staging and artifact upload.
-5. Verify with a small fixture covering modified, added, deleted and renamed files.
+1. Reconstruct the documented public installation from a clean checkout. Verify submodule initialization, exact pins, symlink and Difftastic \`diffmagic\` branch.
+2. Trace the actual Java entry point, Python stages, Difftastic invocation, runtime dependencies and output locations.
+3. Build the smallest reliable headless runtime and record every compatibility fix.
+4. Implement the multi-stage image: compile in the builder stage, copy only required runtime payload into the final stage.
+5. Run a known fixture and inspect the final image filesystem.
+6. Only after the install/runtime contract is stable, implement Actions workflows and issue-comment triggering.
 
 ## Gates
 
-- **G1 — source audit:** execution contract and exact source pins understood.
-- **G2 — clean install:** fresh builder produces a minimal runtime image; no source checkout survives in the final image.
-- **G3 — local/VM run:** same two-commit input produces expected Diffmagic outputs and propagates failures.
-- **G4 — comment POC:** only authorized exact commands start runs; artifact is attached to the expected workflow run.
-- **G5 — reusable package:** consumer can install and invoke without duplicating implementation.
+- **G1 — public checkout:** clean recursive clone works without credentials; submodules and compatibility steps are reproducible.
+- **G2 — clean install:** pinned public sources compile in a clean builder.
+- **G3 — minimal runtime:** fresh runtime image executes without source repositories, Maven/Cargo builds or network source downloads.
+- **G4 — pipeline correctness:** outputs are verified and failures propagate.
+- **G5 — Actions POC:** validated comment command produces a downloadable artifact.
+- **G6 — reusable package:** an external repository can adopt the workflow and image.
 
-No gate has passed yet. Do not report the project as runnable until supported by evidence.
+No gate has passed yet. Repository metadata and source layout have been inspected, but that is not a substitute for a clean clone/build/run.
