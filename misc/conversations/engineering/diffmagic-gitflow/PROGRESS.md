@@ -20,8 +20,8 @@
 ## Current implementation boundaries
 
 - Installation validation passed in run `48115315642`. The artifact changes added after that run have not yet been exercised.
-- Artifact staging requires eight non-empty root-level outputs: `lhs.json`, `rhs.json`, `result.txt`, `log.txt`, `output.json`, `diff_components.json`, `diff_nodes.json`, and `precomputed_diffs.json`. The run `48115315642` log confirmed these exact root-level paths; recursive searching is no longer used.
-- `output.json` was present at the exact `Files/output.json` path in run `48115315642` and is now a required artifact output.
+- Artifact staging requires exactly seven non-empty root-level outputs: `lhs.json`, `rhs.json`, `result.txt`, `log.txt`, `diff_components.json`, `diff_nodes.json`, and `precomputed_diffs.json`. Run #12 confirmed these are produced by the real Kafka pipeline; validation is exact-root only.
+
 - The artifact helper stages exactly the seven required root-level outputs, the deterministic input diff, provenance, and a manifest. The run #12 artifact upload was skipped after the obsolete validation check; the corrected contract and upload still need a fresh run.
 - The smoke workflow still creates the legacy `/mnt/c/Users/Bitroix/Desktop/Technion/Diff/difftastic` symlink on the ephemeral runner because upstream Rust code hardcodes that path. This reproduces the known local workaround; it is not the portable runtime fix.
 - The root POM is now committed, but the exact POM copied during the user's earlier local run was not captured. CI will test the committed root POM; do not claim that it is byte-identical to the previously copied local file.
