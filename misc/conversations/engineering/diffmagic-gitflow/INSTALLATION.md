@@ -313,3 +313,12 @@ The materializer emits JSON provenance with selectors, resolved revisions, mode,
 ### Known execution limitations
 
 Materialization correctness is separate from Diffmagic semantic correctness. The current Java entry point assumes both sides contain Java files, syntax maps are keyed by basename and can collide, and the ID-assignment logic is not robust to additions/deletions. diffmagic.sh iterates LHS files and only compares matching RHS paths, omitting RHS-only additions. Java and shell subprocess failures are not propagated reliably. Empty-side and add/delete comparisons must therefore be treated as unsupported by the existing semantic pipeline until upstream behavior is fixed and tested.
+
+
+### Integrity and live validation details
+
+Directory URLs resolve slash-containing refs by testing the longest candidate ref prefix; subtree traversal is performed through non-recursive Git tree calls and fails closed if GitHub reports a truncated tree. Raw file downloads use the resolved commit SHA and full repository path (the selected subtree prefix is not lost). Every downloaded file is checked against the Git blob object SHA from the tree before it is written. Changed commit paths are looked up in the corresponding commit trees so symlinks and gitlinks are skipped rather than dereferenced.
+
+The cache-contract test executes the actual cache-guard shell block with simulated Difftastic and Maven cache misses, verifies both fail early, and verifies the cache-hit validation path with temporary fake compiled products. It also compares the reusable workflow's cache-key formulas and cache paths against the installation workflow and rejects restore-key fallbacks.
+
+Latest live validation is recorded in PROGRESS.md and EVIDENCE.md: the Actions test run covered an empty commit diff, a non-empty commit diff with one modification and one addition, and a slash-containing private-repository branch ref. The full reusable Kafka smoke run validated both cache hits, the 21-entry Maven classpath, all seven outputs and artifact upload.
