@@ -69,15 +69,18 @@ def safe_relative(value: str) -> PurePosixPath:
 
 def parse_directory_url(value: str, token: str | None) -> tuple[str, str, str, str]:
     u = urllib.parse.urlsplit(value)
-    if u.scheme != "https" or u.hostname != "github.com" or u.username or u.password or u.query or u.fragment:
+    if u.scheme != "https" or u.netloc != "github.com" or u.username or u.password or u.query or u.fragment:
         raise MaterializeError(f"Invalid GitHub tree URL: {value}")
-    parts = [urllib.parse.unquote(p) for p in u.path.split("/") if p]
+    raw_parts = u.path[1:].split("/") if u.path.startswith("/") else []
+    if not raw_parts or any(not p for p in raw_parts) or any(re.search(r"%(?![0-9A-Fa-f]{2})", p) for p in raw_parts):
+        raise MaterializeError(f"Malformed GitHub tree URL path: {value}")
+    parts = [urllib.parse.unquote(p) for p in raw_parts]
     if len(parts) < 5 or parts[2] != "tree":
         raise MaterializeError("Directory selector must be https://github.com/OWNER/REPO/tree/REF/PATH")
     if any(p in {".", ".."} or "/" in p or "\\\\" in p or "\\x00" in p for p in parts):
         raise MaterializeError("Unsafe encoded component in GitHub tree URL")
     owner, repo = parts[0], parts[1]
-    if not re.fullmatch(r"[A-Za-z0-9_.-]+", owner) or not re.fullmatch(r"[A-Za-z0-9_.-]+", repo):
+    if owner in {".", ".."} or repo in {".", ".."} or not re.fullmatch(r"[A-Za-z0-9_.-]+", owner) or not re.fullmatch(r"[A-Za-z0-9_.-]+", repo):
         raise MaterializeError("Invalid repository owner/name")
     tail = parts[3:]
     # Branch names may contain slashes. Resolve the longest valid ref prefix.
@@ -178,10 +181,12 @@ def compare_paths(repository: str, before: str, after: str, token: str | None) -
 def materialize_commit_pair(repository: str, before: str, after: str, left: Path, right: Path,
                              token: str | None) -> dict:
     changes = compare_paths(repository, before, after, token)
+    status_counts: dict[str, int] = {}
     lhs: list[tuple[str, str]] = []
     rhs: list[tuple[str, str]] = []
     for item in changes:
         status = item.get("status")
+        status_counts[status or "unknown"] = status_counts.get(status or "unknown", 0) + 1
         old = item.get("previous_filename") if status == "renamed" else item["filename"]
         new = item["filename"]
         if status != "added":
@@ -190,7 +195,8 @@ def materialize_commit_pair(repository: str, before: str, after: str, left: Path
             rhs.append((new, ""))
     left_count, left_bytes = materialize_entries(repository, before, lhs, left, token)
     right_count, right_bytes = materialize_entries(repository, after, rhs, right, token)
-    return {"changed_paths": len(changes), "lhs_files": left_count, "rhs_files": right_count,
+    return {"changed_paths": len(changes), "changes_by_status": status_counts,
+            "lhs_files": left_count, "rhs_files": right_count,
             "lhs_bytes": left_bytes, "rhs_bytes": right_bytes}
 
 
