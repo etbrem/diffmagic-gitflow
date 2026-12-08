@@ -60,11 +60,14 @@ jobs:
           test ! -e change_viewer/.git
 
       - name: Select the public Difftastic diffmagic branch
+        id: difftastic-source
         working-directory: Diffmagic
         run: |
           git -C difftastic_for_diffmagic fetch origin diffmagic
           git -C difftastic_for_diffmagic checkout diffmagic
-          git -C difftastic_for_diffmagic rev-parse HEAD | tee "$GITHUB_WORKSPACE/difftastic-branch-head.txt"
+          revision="$(git -C difftastic_for_diffmagic rev-parse HEAD)"
+          echo "$revision" | tee "$GITHUB_WORKSPACE/difftastic-branch-head.txt"
+          echo "revision=$revision" >> "$GITHUB_OUTPUT"
           test -f difftastic_for_diffmagic/diffmagic.sh
           ln -sfn difftastic_for_diffmagic difftastic
 
@@ -80,10 +83,36 @@ jobs:
         with:
           toolchain: "1.75.0"
 
+      # Cache only the built executable, never the checkout or Cargo source tree.
+      # The exact source SHA, Cargo build inputs, OS/architecture and Rust version
+      # are part of the immutable cache key; there are intentionally no restore keys.
+      - name: Restore customized Difftastic release binary
+        id: difftastic-cache
+        uses: actions/cache@v4
+        with:
+          path: Diffmagic/difftastic_for_diffmagic/target/release/difft
+          key: ${{ runner.os }}-${{ runner.arch }}-difftastic-release-v1-rust-1.75.0-${{ steps.difftastic-source.outputs.revision }}-${{ hashFiles('Diffmagic/difftastic_for_diffmagic/Cargo.toml', 'Diffmagic/difftastic_for_diffmagic/Cargo.lock') }}
+
+      - name: Report Difftastic build-cache result
+        env:
+          CACHE_HIT: ${{ steps.difftastic-cache.outputs.cache-hit }}
+          CACHE_KEY: ${{ steps.difftastic-cache.outputs.cache-primary-key }}
+        run: |
+          if [ "$CACHE_HIT" = "true" ]; then
+            echo "Difftastic cache HIT: $CACHE_KEY"
+          else
+            echo "Difftastic cache MISS: $CACHE_KEY; compiling release binary"
+          fi
+
       - name: Build customized Difftastic
+        if: steps.difftastic-cache.outputs.cache-hit != 'true'
+        working-directory: Diffmagic/difftastic_for_diffmagic
+        run: cargo build --release
+
+      - name: Validate cached or freshly built Difftastic binary
         working-directory: Diffmagic/difftastic_for_diffmagic
         run: |
-          cargo build --release
+          test -x target/release/difft
           ./target/release/difft --version
 
       - name: Install the committed Maven POM into the upstream Java project
@@ -91,10 +120,34 @@ jobs:
           install -D -m 0644 "$GITHUB_WORKSPACE/pom.xml" "$GITHUB_WORKSPACE/Diffmagic/diffmagic/diffmagicmaven/pom.xml"
           cmp "$GITHUB_WORKSPACE/pom.xml" "$GITHUB_WORKSPACE/Diffmagic/diffmagic/diffmagicmaven/pom.xml"
 
-      - name: Build Java/Maven project
-        working-directory: Diffmagic/diffmagic/diffmagicmaven
+      # Maven's dependency repository is cached separately by setup-java.
+      # This second cache contains only project build outputs/classpath, and its
+      # exact key includes the Java source revision, POM content, JDK and Maven.
+      - name: Restore Maven compiled outputs
+        id: maven-build-cache
+        uses: actions/cache@v4
+        with:
+          path: |
+            Diffmagic/diffmagic/diffmagicmaven/target
+            Diffmagic/diffmagic/diffmagicmaven/cp.txt
+          key: ${{ runner.os }}-maven-build-v1-java-21-${{ hashFiles('pom.xml') }}-${{ hashFiles('Diffmagic/diffmagic/diffmagicmaven/pom.xml') }}-${{ hashFiles('Diffmagic/diffmagic/diffmagicmaven/src/**') }}-${{ hashFiles('Diffmagic/diffmagic/diffmagicmaven/**/pom.xml') }}-${{ hashFiles('Diffmagic/diffmagic/diffmagicmaven/.mvn/**') }}
+
+      - name: Report Maven build-cache result
+        env:
+          CACHE_HIT: ${{ steps.maven-build-cache.outputs.cache-hit }}
+          CACHE_KEY: ${{ steps.maven-build-cache.outputs.cache-primary-key }}
         run: |
-          mvn -B -q package dependency:build-classpath -Dmdep.outputFile=cp.txt
+          if [ "$CACHE_HIT" = "true" ]; then
+            echo "Maven compiled-output cache HIT: $CACHE_KEY"
+            test -s Diffmagic/diffmagic/diffmagicmaven/cp.txt
+          else
+            echo "Maven compiled-output cache MISS: $CACHE_KEY; running package and classpath build"
+          fi
+
+      - name: Build Java/Maven project
+        if: steps.maven-build-cache.outputs.cache-hit != 'true'
+        working-directory: Diffmagic/diffmagic/diffmagicmaven
+        run: mvn -B -q package dependency:build-classpath -Dmdep.outputFile=cp.txt
 
       - name: Fetch only the pinned change_viewer examples
         run: |
@@ -116,6 +169,9 @@ jobs:
             rustc --version
             cargo --version
             diff --version | head -n 1
+            echo "## Build cache"
+            echo "Difftastic cache hit: ${{ steps.difftastic-cache.outputs.cache-hit }}"
+            echo "Maven compiled-output cache hit: ${{ steps.maven-build-cache.outputs.cache-hit }}"
             echo "## Difftastic diffmagic branch"
             cat difftastic-branch-head.txt
             echo "## Source revisions"
@@ -139,9 +195,9 @@ jobs:
 
           FILES=difftastic/Files
           rm -rf "$FILES/lhs" "$FILES/rhs"
-          # Remove all generated root-level products so verification proves
-          # that every staged file was produced by this invocation.
-          generated_outputs=(lhs.json rhs.json result.txt log.txt output.json diff_components.json diff_nodes.json precomputed_diffs.json)
+          # Remove every required root-level product before execution so stale
+          # files cannot satisfy post-run validation.
+          generated_outputs=(lhs.json rhs.json result.txt log.txt diff_components.json diff_nodes.json precomputed_diffs.json)
           for name in "${generated_outputs[@]}"; do
             rm -f "$FILES/$name"
           done
