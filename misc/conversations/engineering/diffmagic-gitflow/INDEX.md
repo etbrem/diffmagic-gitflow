@@ -15,9 +15,9 @@
 | Reproduce installation and execution | LOCAL_VALIDATION, INSTALLATION, EVIDENCE |
 | Build the runtime image | INSTALLATION, SECURITY, EVIDENCE |
 | Design first-release distribution | DISTRIBUTION, DECISIONS, SECURITY |
-| Design/implement the static viewer | GITHUB_PAGES, DISTRIBUTION, plus the ws-diffmagic PR-viewer workspace |
+| Design/implement the static viewer | GITHUB_PAGES, REPORT_SCHEMA, DISTRIBUTION, plus the ws-diffmagic PR-viewer workspace |
 | Fix upstream Diffmagic execution | EVIDENCE, INSTALLATION, then inspect current source at pinned commits |
-| Review safety | SECURITY, DISTRIBUTION, GITHUB_PAGES |
+| Review safety | SECURITY, DISTRIBUTION, GITHUB_PAGES, REPORT_SCHEMA |
 | Continue project planning | PLAN, PROGRESS, DECISIONS |
 
 ## Canonical ownership
@@ -33,6 +33,7 @@
 - User-run installation/execution transcript and follow-ups: [LOCAL_VALIDATION.md](LOCAL_VALIDATION.md)
 - First-release user onboarding, manual workflow setup, reusable workflow and report lifecycle: [DISTRIBUTION.md](DISTRIBUTION.md)
 - GitHub Pages hosting, browser API access and authentication boundary: [GITHUB_PAGES.md](GITHUB_PAGES.md)
+- Versioned source-free report projection: [REPORT_SCHEMA.md](REPORT_SCHEMA.md)
 - Current status: [PROGRESS.md](PROGRESS.md)
 
 The related viewer exploration in `personal34/ws-diffmagic` is documented in its `misc/conversations/distribution/github-pr-viewer/` workspace, especially PR #11. This Gitflow workspace records the execution/distribution decisions specific to this repository.
