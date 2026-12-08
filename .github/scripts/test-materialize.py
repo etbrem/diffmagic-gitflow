@@ -191,11 +191,7 @@ class MaterializeTests(unittest.TestCase):
                     return len(entries), len(entries) * len(b"materialized")
                 args = ["materialize.py", *selectors, "--source-repository", "acme/source",
                         "--output-root", str(root)]
-                with patch.object(sys, "argv", args), patch.object(m, "parse_directory_url", side_effect=parse_url), \\
-                     patch.object(m, "walk_tree", side_effect=walk), patch.object(m, "resolve_commit", side_effect=resolve), \\
-                     patch.object(m, "materialize_entries", side_effect=materialize), \\
-                     patch.object(m, "compare_paths", return_value=[{"status":"modified","filename":"nested/Main.java"}]), \\
-                     contextlib.redirect_stdout(io.StringIO()):
+                with patch.object(sys, "argv", args), patch.object(m, "parse_directory_url", side_effect=parse_url), patch.object(m, "walk_tree", side_effect=walk), patch.object(m, "resolve_commit", side_effect=resolve), patch.object(m, "materialize_entries", side_effect=materialize), patch.object(m, "compare_paths", return_value=[{"status":"modified","filename":"nested/Main.java"}]), patch.object(m, "regular_blob_paths", side_effect=lambda _repo, _rev, paths, _token: ([(p, "blob") for p in paths], 0)), contextlib.redirect_stdout(io.StringIO()):
                     self.assertEqual(m.main(), 0)
                 self.assertFalse((root / "lhs/stale.txt").exists())
                 self.assertFalse((root / "rhs/stale.txt").exists())
