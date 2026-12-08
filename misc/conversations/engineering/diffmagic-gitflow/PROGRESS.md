@@ -1,6 +1,6 @@
 # Progress
 
-**Status:** The pre-artifact installation workflow completed successfully in run `48115315642`. Artifact implementation was then tested in run `48123925390` (#12): the staging tests, builds and Kafka pipeline passed, but staging correctly failed closed because the helper incorrectly required an unrelated file. That requirement has now been removed. PR #2 remains open, draft and unmerged; the corrected artifact and build-cache implementation still requires fresh Actions validation.
+**Status:** The pre-artifact installation workflow completed successfully in run `48115315642`. Artifact implementation was then tested in run `48123925390` (#12): the staging tests, builds and Kafka pipeline passed, but staging correctly failed closed because the helper incorrectly required an unrelated file. That requirement has now been removed. PR #2 remains open, draft and unmerged; the corrected artifact staging/upload passed in run `48129469327`; the uploaded artifact was downloaded and inspected. That run was a cold build-cache miss (except Maven dependency cache); a subsequent run is required to verify compiled-product cache hits.
 
 ## Completed
 
@@ -20,7 +20,7 @@
 ## Current implementation boundaries
 
 - Installation validation passed in run `48115315642`. The artifact changes added after that run have not yet been exercised.
-- Artifact staging requires exactly seven non-empty root-level outputs: `lhs.json`, `rhs.json`, `result.txt`, `log.txt`, `diff_components.json`, `diff_nodes.json`, and `precomputed_diffs.json`. Run #12 confirmed these are produced by the real Kafka pipeline; validation is exact-root only.
+- Artifact staging requires exactly seven non-empty root-level outputs: `lhs.json`, `rhs.json`, `result.txt`, `log.txt`, `diff_components.json`, `diff_nodes.json`, and `precomputed_diffs.json`. Run #12 confirmed these are produced by the real Kafka pipeline; run `48129469327` successfully staged and uploaded all seven. Validation is exact-root only.
 
 - The artifact helper stages exactly the seven required root-level outputs, the deterministic input diff, provenance, and a manifest. The run #12 artifact upload was skipped after the obsolete validation check; the corrected contract and upload still need a fresh run.
 - The smoke workflow still creates the legacy `/mnt/c/Users/Bitroix/Desktop/Technion/Diff/difftastic` symlink on the ephemeral runner because upstream Rust code hardcodes that path. This reproduces the known local workaround; it is not the portable runtime fix.
