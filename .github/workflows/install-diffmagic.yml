@@ -87,14 +87,14 @@ jobs:
           root = pathlib.Path(sys.argv[1])
           data = json.loads((root / "materialization.json").read_text())
           stats = data["statistics"]
-          assert stats["changed_paths"] == 1, stats
-          assert stats["changes_by_status"] == {"modified": 1}, stats
-          assert stats["lhs_files"] == stats["rhs_files"] == 1, stats
-          expected = ".github/scripts/materialize.py"
+          assert stats["changed_paths"] == 2, stats
+          assert stats["changes_by_status"] == {"added": 1, "modified": 1}, stats
+          assert stats["lhs_files"] == 1 and stats["rhs_files"] == 2, stats
           lhs = [p.relative_to(root / "Files/lhs").as_posix() for p in (root / "Files/lhs").rglob("*") if p.is_file()]
           rhs = [p.relative_to(root / "Files/rhs").as_posix() for p in (root / "Files/rhs").rglob("*") if p.is_file()]
-          assert lhs == rhs == [expected], (lhs, rhs)
-          print("Live changed-only comparison passed: one modified file on both sides; no unchanged files fetched.")
+          assert lhs == [".github/scripts/materialize.py"], lhs
+          assert set(rhs) == {".github/scripts/materialize.py", ".github/workflows/validate-run-diffmagic.yml"}, rhs
+          print("Live changed-only comparison passed: one modified file on both sides, one addition on RHS, no unchanged files fetched.")
           PY
 
       - name: Smoke-test directory URL with a slash-containing branch ref
