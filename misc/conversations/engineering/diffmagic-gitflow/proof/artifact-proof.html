@@ -94,14 +94,12 @@
 <h2>Log</h2>
 <pre id="log" aria-live="polite"></pre>
 
-<script>
+<script type="module">
 "use strict";
 
+import { LIMITS, unzip, readBodyBounded } from "./zip-guard.mjs";
+
 const API = "https://api.github.com";
-const MAX_ENTRIES = 1000;
-const MAX_ENTRY_BYTES = 20 * 1024 * 1024;
-const MAX_TOTAL_BYTES = 50 * 1024 * 1024;
-const MAX_NAME_BYTES = 1024;
 
 let token = "";
 
@@ -286,83 +284,11 @@ function toHex(bytes) {
   return out;
 }
 
-function u16(dv, off) { return dv.getUint16(off, true); }
-function u32(dv, off) { return dv.getUint32(off, true); }
-
-function validateEntryName(name) {
-  if (!name || name.length > MAX_NAME_BYTES) throw new Error("Invalid ZIP entry name length.");
-  if (name.startsWith("/") || name.includes("\\") || name.includes("\0")) throw new Error("Unsafe ZIP entry name: " + name);
-  const parts = name.split("/");
-  if (parts.some((p) => p === ".." || p === ".")) throw new Error("Unsafe ZIP entry path: " + name);
-}
-
-async function inflateRaw(bytes) {
+function inflateRawStream(bytes) {
   if (typeof DecompressionStream === "undefined") {
     throw new Error("DecompressionStream is unavailable. TODO: optional pinned ZIP library, or use a supporting browser.");
   }
-  const stream = new Blob([bytes]).stream().pipeThrough(new DecompressionStream("deflate-raw"));
-  return new Uint8Array(await new Response(stream).arrayBuffer());
-}
-
-async function unzip(buffer) {
-  const bytes = new Uint8Array(buffer);
-  const dv = new DataView(buffer);
-  let eocd = -1;
-  const min = Math.max(0, bytes.byteLength - (22 + 0xffff));
-  for (let i = bytes.byteLength - 22; i >= min; i--) {
-    if (u32(dv, i) === 0x06054b50) { eocd = i; break; }
-  }
-  if (eocd < 0) throw new Error("ZIP end-of-central-directory record not found.");
-  const count = u16(dv, eocd + 10);
-  const cdSize = u32(dv, eocd + 12);
-  const cdOffset = u32(dv, eocd + 16);
-  if (count > MAX_ENTRIES) throw new Error("ZIP entry count exceeds limit.");
-  if (cdOffset + cdSize > bytes.byteLength) throw new Error("ZIP central directory is out of bounds.");
-
-  const entries = [];
-  let total = 0;
-  let p = cdOffset;
-  for (let n = 0; n < count; n++) {
-    if (u32(dv, p) !== 0x02014b50) throw new Error("Bad ZIP central-directory entry at " + p + ".");
-    const method = u16(dv, p + 10);
-    const compressedSize = u32(dv, p + 20);
-    const uncompressedSize = u32(dv, p + 24);
-    const nameLen = u16(dv, p + 28);
-    const extraLen = u16(dv, p + 30);
-    const commentLen = u16(dv, p + 32);
-    const localOffset = u32(dv, p + 42);
-    const nameBytes = bytes.subarray(p + 46, p + 46 + nameLen);
-    const name = new TextDecoder().decode(nameBytes);
-    validateEntryName(name);
-    if (compressedSize === 0xffffffff || uncompressedSize === 0xffffffff || localOffset === 0xffffffff) {
-      throw new Error("ZIP64 entries are not supported by this harness.");
-    }
-    if (uncompressedSize > MAX_ENTRY_BYTES) throw new Error("ZIP entry exceeds per-entry size limit: " + name);
-    total += uncompressedSize;
-    if (total > MAX_TOTAL_BYTES) throw new Error("ZIP total uncompressed size exceeds limit.");
-
-    if (u32(dv, localOffset) !== 0x04034b50) throw new Error("Bad ZIP local header for " + name + ".");
-    const lNameLen = u16(dv, localOffset + 26);
-    const lExtraLen = u16(dv, localOffset + 28);
-    const dataStart = localOffset + 30 + lNameLen + lExtraLen;
-    const dataEnd = dataStart + compressedSize;
-    if (dataEnd > bytes.byteLength) throw new Error("ZIP entry data is out of bounds: " + name);
-    const compressed = bytes.subarray(dataStart, dataEnd);
-    let content;
-    if (method === 0) {
-      content = new Uint8Array(compressed);
-    } else if (method === 8) {
-      content = await inflateRaw(compressed);
-    } else {
-      throw new Error("Unsupported ZIP compression method " + method + " for " + name);
-    }
-    if (content.byteLength !== uncompressedSize) {
-      throw new Error("ZIP uncompressed size mismatch for " + name + ": " + content.byteLength + " != " + uncompressedSize);
-    }
-    entries.push({ name, method, bytes: content });
-    p += 46 + nameLen + extraLen + commentLen;
-  }
-  return entries;
+  return new Blob([bytes]).stream().pipeThrough(new DecompressionStream("deflate-raw"));
 }
 
 async function downloadAndExtract() {
@@ -375,10 +301,10 @@ async function downloadAndExtract() {
     append("zip-download", { ok: false, status: res.status, body: await readJsonOrText(res) });
     return;
   }
-  const buffer = await res.arrayBuffer();
-  const zipSha = await sha256Hex(new Uint8Array(buffer));
-  append("zip-download", { ok: true, byteLength: buffer.byteLength, sha256: zipSha });
-  const entries = await unzip(buffer);
+  const bytes = await readBodyBounded(res.body, res.headers.get("content-length"), LIMITS.maxDownloadBytes);
+  const zipSha = await sha256Hex(bytes);
+  append("zip-download", { ok: true, byteLength: bytes.byteLength, sha256: zipSha });
+  const entries = await unzip(bytes, { inflateRawStream, limits: LIMITS });
   append("zip-entries", {
     ok: true,
     count: entries.length,
@@ -398,8 +324,7 @@ async function downloadAndExtract() {
     byteLength: entry.bytes.byteLength,
     sha256: sha,
     expectedSha256: expected || null,
-    matches: expected ? sha === expected : null,
-    preview: new TextDecoder().decode(entry.bytes.subarray(0, 200))
+    matches: expected ? sha === expected : null
   });
 }
 
@@ -450,8 +375,7 @@ async function contentsTest() {
     gitBlobShaMatchesApi: blobSha === data.sha,
     sha256,
     expectedSha256: expected || null,
-    matches: expected ? sha256 === expected : null,
-    preview: new TextDecoder().decode(bytes.subarray(0, 200))
+    matches: expected ? sha256 === expected : null
   });
 }
 

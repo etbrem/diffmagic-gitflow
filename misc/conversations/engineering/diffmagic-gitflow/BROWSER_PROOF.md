@@ -13,9 +13,29 @@ Related documents: [GITHUB_PAGES.md](GITHUB_PAGES.md), [DISTRIBUTION.md](DISTRIB
 
 ## Harness
 
-`proof/artifact-proof.html` is a dependency-free static harness. It is **not deployed**. Open it from the Pages origin under test (not `file://`, because the origin and CORS behavior matter). It keeps the pasted user token only in a JavaScript variable in memory, calls `https://api.github.com` directly, follows redirects with the browser's default `fetch()` behavior, logs only observable status/headers and a redacted final host, and never sends a request through a proxy.
+`proof/artifact-proof.html` is a dependency-free static harness, backed by the shared module `proof/zip-guard.mjs`. Both files must be served from the same Pages-like origin under test (not `file://`, because the origin, CORS behavior and ES module loading matter). It keeps the pasted user token only in a JavaScript variable in memory, calls `https://api.github.com` directly, follows redirects with the browser's default `fetch()` behavior, logs only observable status/headers and a redacted final host, and never sends a request through a proxy. It is **not deployed**.
 
 The harness has a manual-token path (implemented) and a placeholder for the exchange-only auth flow (TODO; see [GITHUB_PAGES.md](GITHUB_PAGES.md)). The exchange Worker is not part of this proof.
+
+### What the harness enforces (exact values)
+
+The ZIP parsing and download limits live in `proof/zip-guard.mjs` (`LIMITS`). They are enforced on **actual** bytes, not only on ZIP header declarations. Evidence/logs record only safe metadata: names, methods, byte counts, integer paths and SHA-256 hashes. Source contents stay in browser memory for comparison only and are never logged or previewed.
+
+| Limit | Value | Enforcement |
+|---|---|---|
+| Downloaded ZIP size | 50 MiB (52,428,800 bytes) | Reject a `Content-Length` above the limit when present, **and** count actual bytes while reading the response body, aborting when exceeded. |
+| ZIP entries | 1,000 | Reject when the end-of-central-directory entry count exceeds it. |
+| Entry name length | 1,024 bytes | Reject longer names. |
+| Actual compressed size per entry | 20 MiB (20,971,520 bytes) | Check the real compressed slice length, not only the declared field. |
+| Actual total compressed size | 50 MiB (52,428,800 bytes) | Sum real compressed slice lengths, aborting when exceeded. |
+| Actual decompressed size per entry | 20 MiB (20,971,520 bytes) | Count real bytes produced while inflating in chunks and abort when exceeded, even if the declared size is smaller. |
+| Actual total decompressed size | 50 MiB (52,428,800 bytes) | Sum real decompressed bytes, capping each inflation stream at the remaining budget and aborting when exceeded. |
+| Duplicate entry names | 0 duplicates | Reject the ZIP when any decoded entry name repeats. |
+| Unsafe names | n/a | Reject absolute paths, backslash, NUL, `.` and `..` segments, and empty names. |
+| ZIP64 | n/a | Reject ZIP64 sentinel sizes/offsets; ZIP64 is unsupported. |
+| Compression methods | stored (0), deflate (8) | Reject any other method. |
+
+The parser still rejects an actual decompressed length that disagrees with the declared length, but the limit aborts before that mismatch check can be used to trust a forged small header. The harness does not log the decoded text of any entry or Contents response.
 
 ## Exact prerequisites still missing
 
@@ -76,8 +96,8 @@ Record from the trusted local copy:
 3. User A: list artifacts for the exact run ID. Select the exact artifact name; do not select "newest".
 4. User A: get artifact metadata. Record ID, name, size, digest, `created_at`, `expires_at`, `expired` and workflow-run identity.
 5. User A: download the ZIP through the artifact download endpoint with redirect following. In DevTools, record the initial artifact-download response as a `302` and its redirect target host (query redacted), then record the final response status/type/redirected flag and final host. Confirm via DevTools whether the storage-host request carried an `Authorization` header.
-6. User A: extract `hello.txt` in browser memory, compare bytes and SHA-256 with the trusted copy. Enforce entry-count, name and decompressed-size limits.
-7. User A: fetch the harmless source file at the full immutable SHA via Contents API, decode base64, and compare bytes/hash with the trusted copy. Repeat with the branch name only as a negative control (must not be used for the proof).
+6. User A: extract `hello.txt` in browser memory, compare bytes and SHA-256 with the trusted copy. Confirm the harness enforced the downloaded-size, entry-count, name, compressed-size and actual decompressed-size limits in the table above; the log must show only name/method/byte counts/hashes, never source text.
+7. User A: fetch the harmless source file at the full immutable SHA via Contents API, decode base64, and compare bytes/hash with the trusted copy. The log must show only byte length, Git blob SHA and SHA-256, never source text. Repeat with the branch name only as a negative control (must not be used for the proof).
 8. User B: repeat steps 2–7 independently. Confirm no shared/cached token or artifact data is reused across users.
 9. User C: attempt list, get, download and Contents reads. Confirm denial and that the UI does not display private metadata or a signed URL.
 10. Fresh redirect: repeat the ZIP download and confirm a new redirect is obtained. Do not reuse a previous signed URL.
@@ -99,7 +119,7 @@ Every row is `UNPROVEN` until executed. "Falsifies if" describes an observation 
 | P-04 | Download ZIP with default redirect following as User A | DevTools shows the artifact endpoint returns `302`; the browser follows it; final response is readable (`response.ok`, not `opaque`), `response.redirected` is true, body bytes are a ZIP | No `302`, `TypeError`/CORS failure, `opaqueredirect`, unreadable body, or non-ZIP body | UNPROVEN |
 | P-05 | Final artifact-storage response CORS | Browser accepts and exposes the final response to the Pages origin; final host recorded with query redacted | CORS rejection at the storage host, or body not readable | UNPROVEN |
 | P-06 | Authorization on redirected request | DevTools shows the GitHub `Authorization` header is not manually forwarded to the storage host; the temporary URL is treated as a capability | Harness manually adds the token, or token is logged/persisted | UNPROVEN |
-| P-07 | ZIP parse and extraction in browser memory | Valid local/central directory; expected `hello.txt` extracted; entry count/size within limits; path traversal/duplicates rejected | Parser failure, unsupported compression, limit breach, or traversal accepted | UNPROVEN |
+| P-07 | ZIP parse and extraction in browser memory | Valid local/central directory; expected `hello.txt` extracted; actual download/entry/total/name limits enforced; path traversal and duplicate names rejected; logs contain no source text | Parser failure, unsupported compression, declared-only limit bypass, limit breach, traversal accepted, duplicate accepted, or source text logged | UNPROVEN |
 | P-08 | Extracted bytes/hash | Extracted `hello.txt` bytes and SHA-256 equal the trusted local copy | Any byte or hash mismatch | UNPROVEN |
 | P-09 | Contents API at full immutable SHA | `200`; base64 content decodes to the trusted source bytes; Git blob SHA matches | `404/403`, mutable ref used, or byte/hash mismatch | UNPROVEN |
 | P-10 | Contents API branch-name negative control | Branch-name request is not used for the proof; if performed, it is clearly distinguished from the immutable-SHA read | Proof relies on a mutable branch | UNPROVEN |
@@ -133,10 +153,52 @@ For each row record:
 
 Never record: the user token, the `Authorization` header value, a signed `Location` URL or its query, source text, personal identifiers or private metadata beyond what the proof requires.
 
+## Local harness checks
+
+These are local Node checks only. They exercise the shared parser/limit module; they are not a browser test and not a GitHub-side test. Node 24.22.1, Python 3.13.5 and Git 2.47.3 were on PATH. No npm install and no network access were used.
+
+Commands run from `proof/`:
+
+```text
+$ node test-zip-guard.mjs
+temp dir: /tmp/diffmagic-zip-40ZvTm
+PASS  limits-match-docs  {"maxDownloadBytes":52428800,"maxEntries":1000,"maxNameBytes":1024,"maxEntryCompressedBytes":20971520,"maxTotalCompressedBytes":52428800,"maxEntryUncompressedBytes":20971520,"maxTotalUncompressedBytes":52428800}
+PASS  valid-zip-accepted  entries=2 names=hello.txt,dir/notes.txt
+PASS  duplicate-entry-rejected  Duplicate ZIP entry name rejected: dup.txt
+PASS  forged-size-actual-limit-rejected  Actual decompressed size for bomb.txt exceeds limit of 1024 bytes.
+PASS  oversize-download-content-length-rejected  Declared Content-Length 5000 exceeds download limit of 1024 bytes.
+PASS  oversize-download-actual-stream-rejected  Downloaded body exceeded limit of 1024 bytes (actual 5000+).
+PASS  within-limit-download-accepted  byteLength=500
+
+RESULT: PASS (all checks)
+
+$ node --check zip-guard.mjs && node --check test-zip-guard.mjs && echo "syntax ok"
+syntax ok
+
+$ grep -nE "TextDecoder|preview" artifact-proof.html; echo "grep exit: $?"
+grep exit: 1
+```
+
+The `grep` exit code `1` means no `TextDecoder` or `preview` usage remains in `artifact-proof.html`, so the harness does not decode or log source text. The temp directory `/tmp/diffmagic-zip-*` holds the generated fixtures (`valid.zip`, `duplicate.zip`, `forged-size.zip`, `oversize.bin`, `small.bin`) and may be deleted. Case (a) is accepted; cases (b), (c) and (d) are rejected for duplicate names, actual-decompressed limit and oversized download respectively. The `forged-size-actual-limit-rejected` case uses declared `uncompressedSize = 10` while the real inflated payload is 4,096 bytes against a 1,024-byte test limit; rejection is based on actual bytes produced.
+
+Test fixtures are built with Node built-ins (custom local/central-directory writer plus `zlib.deflateRawSync`) in the temp directory; no external ZIP tool is required. The committed test script is `proof/test-zip-guard.mjs`.
+
+## Live test status
+
+Live GitHub testing is blocked: there is no bot-owned GitHub account or disposable test repository available, and the only credential on this machine belongs to the repo owner's personal account, which must not be used. No repository was created, no workflow was triggered, no Pages site was enabled and no repo settings or visibility were changed.
+
+| Required live test | Status | Blocker |
+|---|---|---|
+| Manual install in an arbitrary repo | UNPROVEN | no bot-owned GitHub account/disposable repo available; owner's personal account must not be used |
+| Reusable workflow invocation + cached-component reuse | UNPROVEN | no bot-owned GitHub account/disposable repo available; owner's personal account must not be used |
+| Artifact creation / discoverability / download / browser validation | UNPROVEN | no bot-owned GitHub account/disposable repo available; owner's personal account must not be used |
+| Check Run publication + job-summary fallback (incl. deliberate failure path) | UNPROVEN | no bot-owned GitHub account/disposable repo available; owner's personal account must not be used |
+| GitHub Pages hosting/access | UNPROVEN | no bot-owned GitHub account/disposable repo available; owner's personal account must not be used |
+
 ## Cleanup
 
 After the run: delete the artifact, delete or archive the disposable repository, revoke User A/B grants and tokens, uninstall the test App, remove the Pages deployment, and destroy the local trusted copies and HAR files. Confirm no signed URL or token was saved to disk or telemetry.
 
 ## Current conclusion
 
-No row was executed. Direct browser access to private artifacts is plausible up to the redirect boundary based on GitHub's documented REST/CORS and artifact behavior, but the storage-host CORS policy, final ZIP readability, in-browser extraction, expiry, deletion and revocation behavior remain **UNPROVEN**.
+No live row was executed. The local Node checks prove the parser/limit module rejects duplicate names, forged small declared sizes that inflate past the limit, and oversized downloads, and that `artifact-proof.html` no longer decodes or logs source text. Direct browser access to private artifacts is plausible up to the redirect boundary based on GitHub's documented REST/CORS and artifact behavior, but the storage-host CORS policy, final ZIP readability, in-browser extraction, expiry, deletion and revocation behavior remain **UNPROVEN**. See the Live test status table for the exact blocker.
