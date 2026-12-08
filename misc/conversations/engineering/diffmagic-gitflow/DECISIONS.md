@@ -61,7 +61,7 @@ Do not depend on personal34/* development forks or private repository credential
 
 Do not recursively initialize umbrella submodules. Initialize only diffmagic and difftastic_for_diffmagic. The umbrella's change_viewer gitlink remains uninitialized; fetch only diff-files/ from public Bitroix1/change_viewer at e726e9a64ebe5a889d9015d28ce3e6665394c279.
 
-Combine those fixtures with diftastic_for_diffmagic/Files/ from the Difftastic diffmagic branch for validation. Preserve provenance and prevent accidental fixture overwrites. Do not build or package the change_viewer application.
+Combine those fixtures with difftastic_for_diffmagic/Files/ from the Difftastic diffmagic branch for validation. Preserve provenance and prevent accidental fixture overwrites. Do not build or package the change_viewer application.
 
 ## D-010 — Use GitHub-hosted ephemeral runners, not a persistent VM
 
