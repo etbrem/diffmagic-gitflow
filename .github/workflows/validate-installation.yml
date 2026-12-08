@@ -224,6 +224,9 @@ jobs:
           test -s Diffmagic/difftastic_for_diffmagic/diffmagic.sh
           test -s Diffmagic/diffmagic/novel_components.py
           test -s Diffmagic/diffmagic/precompute_diffs.py
+          # Preserve the known upstream hardcoded WSL JSON path workaround.
+          sudo mkdir -p /mnt/c/Users/Bitroix/Desktop/Technion/Diff
+          sudo ln -sfn "$GITHUB_WORKSPACE/Diffmagic/difftastic" /mnt/c/Users/Bitroix/Desktop/Technion/Diff/difftastic
 
       - name: Fetch only the pinned change_viewer examples
         run: |
