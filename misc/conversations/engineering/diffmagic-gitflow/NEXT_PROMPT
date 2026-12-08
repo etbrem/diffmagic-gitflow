@@ -1,32 +1,39 @@
-Continue the Diffmagic GitHub Actions Gitflow project from PR #2 branch `gitflow/issue-comment-bootstrap`.
+Continue the Diffmagic GitHub Actions Gitflow project. Start by reading:
 
-Read README, INDEX, PROGRESS, ARCHITECTURE, POC, INSTALLATION, SECURITY, EVIDENCE, DECISIONS, PLAN and LOCAL_VALIDATION, plus the shared conversation/plan playbooks.
+- misc/conversations/engineering/diffmagic-gitflow/README.md
+- INDEX.md, PROGRESS.md, DECISIONS.md
+- DISTRIBUTION.md and GITHUB_PAGES.md
+- ARCHITECTURE.md, POC.md, INSTALLATION.md, SECURITY.md, EVIDENCE.md, PLAN.md
+- misc/playbooks/conversations.md and misc/playbooks/plan.md
 
-## Current state
+Related product exploration:
+- personal34/ws-diffmagic PR #11
+- misc/conversations/distribution/github-pr-viewer/ in that repository
 
-- PR #3 merged the root `pom.xml` into `main`. It declares compiler release 21, compiler plugin 3.13.0, exec plugin 3.5.0/main class `Main`, and JDT/Gson/org.json dependencies.
-- PR #2 has a corrected `validate-installation.yml`. It checks out this Gitflow repository, copies the root POM into the upstream Java Maven project, installs NetworkX, uses Temurin Java 21 and Rust 1.75.0, checks out the public Difftastic `diffmagic` branch (recording its resolved HEAD), fetches only the pinned `change_viewer/diff-files/` subtree, runs the Kafka pipeline, and checks for non-empty expected outputs.
-- The workflow has not yet run on GitHub Actions. Do not call it validated until a real run succeeds.
-- The workflow retains the temporary `/mnt/c/Users/Bitroix/Desktop/Technion/Diff/difftastic` symlink workaround. Replace this only as part of a separately tested portable path fix.
-- Expected current outputs: `lhs.json`, `rhs.json`, `result.txt`, `log.txt`, `diff_components.json`, `diff_nodes.json`, `precomputed_diffs.json`. `output.json` is not yet confirmed.
-- User requested a later post-run GitHub Actions artifact containing the verified outputs (and provenance/logs). Do not add artifact upload until output locations and names are confirmed by the first CI run.
-- Issue-comment and reusable workflows remain bootstrapped. The reusable workflow deliberately fails closed; do not remove that guard until runtime validation/image gates pass.
+## Current accepted direction
 
-## Constraints
+- First release uses **manual workflow installation**. Consumer repository owners add the thin caller workflow themselves. Do not implement automatic setup PRs or App-driven repository file writes.
+- Each consumer repo's caller workflow triggers on pull_request and calls a centrally maintained reusable workflow pinned to an immutable SHA.
+- The reusable workflow runs in the caller repository context and uploads the report artifact to that repository/run.
+- GitHub Pages is the preferred host for a generic static viewer frontend.
+- The browser should authenticate the human reviewer and retrieve the exact private Actions artifact and immutable source revisions directly from GitHub.
+- No report database, source proxy, external report storage or persistent execution server is planned.
+- Pages assets are public and must contain only generic viewer code. Never deploy raw pipeline outputs, source, diffs, logs, credentials or report payloads to Pages.
+- A minimal auth-only callback may be required for GitHub App web authorization because token exchange requires a client secret. It must never proxy source/report data.
+- PR #2 remains open, draft and unmerged.
 
-- Public upstream sources only; no private forks, PATs or credentials.
-- Do not recursively initialize submodules. Initialize only `diffmagic` and `difftastic_for_diffmagic`; leave `change_viewer` uninitialized.
-- Fetch only `Bitroix1/change_viewer/diff-files/` at `e726e9a64ebe5a889d9015d28ce3e6665394c279`.
-- Follow the public Difftastic `diffmagic` branch; record its resolved HEAD but do not require a fixed SHA.
-- Preserve Java/JDT -> customized Difftastic -> Python semantics. No structural-export adapter or algorithm redesign.
-- Target GitHub-hosted ephemeral runners; no persistent VPS.
-- Keep both future input modes: directory URL pairs and before/after commit SHAs.
+## Important technical gates
 
-## Next tasks
+1. The current reusable workflow host repository is private. Public consumer repositories cannot call a private reusable workflow. Decide the public release repository before publishing the caller template; do not change visibility without explicit approval.
+2. Verify browser CORS, redirect handling and ZIP parsing for private Actions artifact downloads from a Pages origin.
+3. Prove two independently authorized users can retrieve the same private report and source; prove an unauthorized user is denied.
+4. Define a versioned, allowlisted viewer report projection separately from current raw pipeline outputs. The current artifact contains raw outputs/input diff and must not be mirrored to public Pages.
+5. Decide the GitHub App web auth callback/token handoff and browser token storage policy. Do not ship a client secret or private key in static assets.
+6. Verify Check Run creation from the caller workflow using GITHUB_TOKEN with checks: write; otherwise use a job summary/PR-comment fallback.
+7. Define fork PR policy, retention/expiry states, rerun identity and stale-link behavior.
 
-1. Run the installation workflow on GitHub Actions and fix observed failures only.
-2. Confirm output paths/names, including whether `output.json` exists.
-3. Add a post-run artifact staging/upload step in a follow-up change, with verified pipeline outputs plus logs and source/toolchain provenance.
-4. Implement and test the portable replacement for the hardcoded WSL path.
-5. Validate output contents, failure propagation and added/deleted/empty-side cases.
-6. Build/inspect/run the minimal runtime image. Keep issue-comment execution gated until those checks pass.
+## Scope constraints
+
+The user explicitly paused pipeline work. Do not fix the Java/JDT, Difftastic or Python pipeline and do not run further pipeline tests. Do not modify existing execution workflows or implement the viewer/auth callback unless explicitly requested. Continue with product architecture and bounded browser/auth/API proofs only when authorized.
+
+Preserve the legacy Java/JDT -> customized Difftastic -> Python pipeline and its existing identity/matching semantics. Do not redesign it. Do not merge PR #2.
