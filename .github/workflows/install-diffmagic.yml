@@ -106,7 +106,10 @@ jobs:
           trap 'rm -rf "$temp"' EXIT
           url="https://github.com/etbrem/diffmagic-gitflow/tree/gitflow/issue-comment-bootstrap/.github/scripts"
           python3 .github/scripts/materialize.py --lhs "$url" --rhs "$url" --source-repository etbrem/diffmagic-gitflow --output-root "$temp/Files" > "$temp/materialization.json"
-          python3 - "$temp" "$GITHUB_SHA" <<'PY'
+          # The URL names a fixed branch, so the expected revision is that branch's
+          # current head, not GITHUB_SHA (which differs on main and merge commits).
+          expected_sha="$(gh api repos/etbrem/diffmagic-gitflow/git/ref/heads/gitflow/issue-comment-bootstrap --jq .object.sha)"
+          python3 - "$temp" "$expected_sha" <<'PY'
           import json, pathlib, sys
           root = pathlib.Path(sys.argv[1])
           expected_sha = sys.argv[2]
