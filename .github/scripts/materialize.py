@@ -196,7 +196,7 @@ def regular_blob_paths(repository: str, revision: str, paths: list[str], token: 
 
     def entries(tree_id: str) -> dict[str, dict]:
         if tree_id not in cache:
-            tree = api_json(f"/repos/{owner}/{repo}/git/trees/{tree_id}", token)
+            tree = api_tree(f"/repos/{owner}/{repo}/git/trees/{tree_id}", token)
             cache[tree_id] = {item["path"]: item for item in tree.get("tree", [])}
         return cache[tree_id]
 
