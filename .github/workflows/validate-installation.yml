@@ -42,7 +42,7 @@ jobs:
           git submodule update --init -- diffmagic difftastic_for_diffmagic
           test "$(git -C diffmagic rev-parse HEAD)" = "aa35f2546c879a247102c7b7365a818cab32f572"
           test "$(git -C difftastic_for_diffmagic rev-parse HEAD)" = "5db893726257c79ead436867f4d2e9ec4fbef06d"
-          test -z "$(git -C change_viewer status --short 2>/dev/null)" || true
+          git submodule status change_viewer | grep -q "^-e726e9a64ebe5a889d9015d28ce3e6665394c279"
           test ! -e change_viewer/.git
 
       - name: Select the public Difftastic diffmagic branch
