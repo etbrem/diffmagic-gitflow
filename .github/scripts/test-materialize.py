@@ -84,6 +84,28 @@ class MaterializeTests(unittest.TestCase):
             with self.assertRaisesRegex(m.MaterializeError, "Network failure"):
                 m.request("https://api.github.com/test", retries=2)
 
+    def test_changed_path_resolution_never_dereferences_symlinks_or_gitlinks(self):
+        responses = {
+            "/commits/" + "a" * 40: {"commit":{"tree":{"sha":"root"}}},
+            "/git/trees/root": {"tree":[
+                {"path":"safe.java","type":"blob","mode":"100644","sha":"safe"},
+                {"path":"link.java","type":"blob","mode":"120000","sha":"link"},
+                {"path":"module","type":"commit","mode":"160000","sha":"sub"},
+                {"path":"nested","type":"tree","sha":"nested"},
+            ]},
+            "/git/trees/nested": {"tree":[{"path":"new.java","type":"blob","mode":"100755","sha":"new"}]},
+        }
+        def api(path, _token):
+            for suffix, value in responses.items():
+                if path.endswith(suffix):
+                    return value
+            raise AssertionError(path)
+        with patch.object(m, "api_json", side_effect=api):
+            regular, skipped = m.regular_blob_paths("org/repo", "a" * 40,
+                ["safe.java", "link.java", "module", "nested/new.java"], None)
+        self.assertEqual({path for path, _ in regular}, {"safe.java", "nested/new.java"})
+        self.assertEqual(skipped, 2)
+
     def test_commit_comparison_only_fetches_changed_paths_and_maps_rename(self):
         changes = [
             {"status":"modified","filename":"src/changed.java"},
@@ -98,7 +120,7 @@ class MaterializeTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             left, right = Path(tmp) / "lhs", Path(tmp) / "rhs"
             left.mkdir(); right.mkdir()
-            with patch.object(m, "compare_paths", return_value=changes), patch.object(m, "fetch_raw", side_effect=raw):
+            with patch.object(m, "compare_paths", return_value=changes), patch.object(m, "regular_blob_paths", side_effect=lambda _repo, _rev, paths, _token: ([(p, "blob") for p in paths], 0)), patch.object(m, "fetch_raw", side_effect=raw):
                 stats = m.materialize_commit_pair("org/repo", "a" * 40, "b" * 40, left, right, None)
             self.assertEqual(stats["changed_paths"], 4)
             self.assertEqual({p for rev,p in calls if rev.startswith("aaaa")}, {
