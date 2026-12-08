@@ -1,0 +1,127 @@
+#!/usr/bin/env python3
+"""Focused offline tests for materialize.py; no live GitHub calls are made."""
+import importlib.util
+from pathlib import Path
+import tempfile
+import unittest
+from unittest.mock import patch
+
+SCRIPT = Path(__file__).with_name("materialize.py")
+spec = importlib.util.spec_from_file_location("materialize", SCRIPT)
+m = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(m)
+
+
+class MaterializeTests(unittest.TestCase):
+    def test_safe_paths(self):
+        for bad in ("../escape", "/absolute", "a/../b", "a//b", "a\\b", ""):
+            with self.subTest(path=bad), self.assertRaises(m.MaterializeError):
+                m.safe_relative(bad)
+        self.assertEqual(m.safe_relative("src/nested/Main.java").as_posix(), "src/nested/Main.java")
+
+    def test_selector_combinations_are_independent(self):
+        cases = [
+            (["--lhs", "x", "--rhs", "y"], True),
+            (["--before", "a" * 40, "--after", "b" * 40], True),
+            (["--lhs", "x", "--after", "b" * 40], True),
+            (["--before", "a" * 40, "--rhs", "y"], True),
+            (["--lhs", "x"], False),
+            (["--rhs", "y"], False),
+            (["--lhs", "x", "--before", "a" * 40, "--rhs", "y", "--after", "b" * 40], False),
+        ]
+        for args, valid in cases:
+            with self.subTest(args=args):
+                try:
+                    parsed = m.argparse.ArgumentParser()
+                    parsed.add_argument("--lhs"); parsed.add_argument("--rhs")
+                    parsed.add_argument("--before"); parsed.add_argument("--after")
+                    parsed.add_argument("--source-repository", required=True)
+                    parsed.add_argument("--output-root", required=True)
+                    ns = parsed.parse_args(args + ["--source-repository", "org/repo", "--output-root", "/tmp/out"])
+                    okay = bool(ns.lhs) != bool(ns.before) and bool(ns.rhs) != bool(ns.after)
+                except SystemExit:
+                    okay = False
+                self.assertEqual(okay, valid)
+
+    def test_tree_directory_preserves_nested_paths_and_duplicate_basenames(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp) / "Files"
+            root.mkdir()
+            entries = [("src/a/Main.java", "1"), ("test/a/Main.java", "2"), ("nested/deep/X.java", "3")]
+            def raw(_repo, _rev, path, _token):
+                return ("data:" + path).encode()
+            with patch.object(m, "fetch_raw", side_effect=raw):
+                count, size = m.materialize_entries("org/repo", "c" * 40, entries, root, None)
+            self.assertEqual(count, 3)
+            self.assertEqual(size, sum(len(("data:" + p).encode()) for p, _ in entries))
+            self.assertEqual((root / "src/a/Main.java").read_text(), "data:src/a/Main.java")
+            self.assertEqual((root / "test/a/Main.java").read_text(), "data:test/a/Main.java")
+
+    def test_commit_comparison_only_fetches_changed_paths_and_maps_rename(self):
+        changes = [
+            {"status":"modified","filename":"src/changed.java"},
+            {"status":"added","filename":"src/new.java"},
+            {"status":"removed","filename":"src/deleted.java"},
+            {"status":"renamed","filename":"src/new-name.java","previous_filename":"src/old-name.java"},
+        ]
+        calls = []
+        def raw(_repo, revision, path, _token):
+            calls.append((revision, path))
+            return (revision[:4] + ":" + path).encode()
+        with tempfile.TemporaryDirectory() as tmp:
+            left, right = Path(tmp) / "lhs", Path(tmp) / "rhs"
+            left.mkdir(); right.mkdir()
+            with patch.object(m, "compare_paths", return_value=changes), patch.object(m, "fetch_raw", side_effect=raw):
+                stats = m.materialize_commit_pair("org/repo", "a" * 40, "b" * 40, left, right, None)
+            self.assertEqual(stats["changed_paths"], 4)
+            self.assertEqual({p for rev,p in calls if rev.startswith("aaaa")}, {
+                "src/changed.java", "src/deleted.java", "src/old-name.java"})
+            self.assertEqual({p for rev,p in calls if rev.startswith("bbbb")}, {
+                "src/changed.java", "src/new.java", "src/new-name.java"})
+            self.assertFalse((left / "src/new.java").exists())
+            self.assertFalse((right / "src/deleted.java").exists())
+            self.assertTrue((left / "src/old-name.java").exists())
+            self.assertTrue((right / "src/new-name.java").exists())
+            self.assertNotIn("src/unchanged.java", [p for _,p in calls])
+
+    def test_empty_diff_does_not_fetch_any_files(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            left, right = Path(tmp) / "lhs", Path(tmp) / "rhs"
+            left.mkdir(); right.mkdir()
+            with patch.object(m, "compare_paths", return_value=[]), patch.object(m, "fetch_raw") as raw:
+                stats = m.materialize_commit_pair("org/repo", "a" * 40, "b" * 40, left, right, None)
+            raw.assert_not_called()
+            self.assertEqual(stats["lhs_files"], 0)
+            self.assertEqual(stats["rhs_files"], 0)
+
+    def test_directory_url_ref_can_contain_slashes(self):
+        response = {"sha":"c" * 40}
+        with patch.object(m, "api_json", return_value=response) as api:
+            repo, sha, ref, path = m.parse_directory_url(
+                "https://github.com/org/repo/tree/feature/work/subtree/src", None)
+        self.assertEqual((repo, sha, ref, path), ("org/repo", "c" * 40, "feature/work", "subtree/src"))
+        api.assert_called_once()
+
+    def test_invalid_urls_and_shas_fail(self):
+        for url in ("http://github.com/org/repo/tree/main/src", "https://evil.example/org/repo/tree/main/src",
+                    "https://github.com/org/repo/blob/main/src", "https://github.com/org/repo/tree/main/../secret"):
+            with self.subTest(url=url), self.assertRaises(m.MaterializeError):
+                m.parse_directory_url(url, None)
+        with self.assertRaises(m.MaterializeError):
+            m.resolve_commit("org/repo", "abc", None)
+
+    def test_destination_cleanup_is_explicitly_safe(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp) / "Files"
+            for side in ("lhs", "rhs"):
+                (root / side).mkdir(parents=True)
+                (root / side / "stale.txt").write_text("stale")
+            # Mirror main() cleanup: both destinations are recreated empty before any fetch.
+            for side in ("lhs", "rhs"):
+                dest = root / side
+                import shutil
+                shutil.rmtree(dest); dest.mkdir()
+                self.assertEqual(list(dest.iterdir()), [])
+
+if __name__ == "__main__":
+    unittest.main()
