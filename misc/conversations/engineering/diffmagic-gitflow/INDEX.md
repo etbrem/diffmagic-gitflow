@@ -12,11 +12,12 @@
 |---|---|
 | Understand the complete design | README, ARCHITECTURE, DECISIONS |
 | Implement issue-comment POC | POC, SECURITY, ARCHITECTURE |
-| Reproduce the user-run local validation | LOCAL_VALIDATION, INSTALLATION, EVIDENCE |
+| Reproduce installation and execution | LOCAL_VALIDATION, INSTALLATION, EVIDENCE |
 | Build the runtime image | INSTALLATION, SECURITY, EVIDENCE |
+| Design first-release distribution | DISTRIBUTION, DECISIONS, SECURITY |
+| Design/implement the static viewer | GITHUB_PAGES, DISTRIBUTION, plus the ws-diffmagic PR-viewer workspace |
 | Fix upstream Diffmagic execution | EVIDENCE, INSTALLATION, then inspect current source at pinned commits |
-| Design reusable adoption | ARCHITECTURE, POC, INSTALLATION |
-| Review safety | SECURITY, POC |
+| Review safety | SECURITY, DISTRIBUTION, GITHUB_PAGES |
 | Continue project planning | PLAN, PROGRESS, DECISIONS |
 
 ## Canonical ownership
@@ -30,6 +31,10 @@
 - Stages and acceptance criteria: [PLAN.md](PLAN.md)
 - Audited source facts and limitations: [EVIDENCE.md](EVIDENCE.md)
 - User-run installation/execution transcript and follow-ups: [LOCAL_VALIDATION.md](LOCAL_VALIDATION.md)
+- First-release user onboarding, manual workflow setup, reusable workflow and report lifecycle: [DISTRIBUTION.md](DISTRIBUTION.md)
+- GitHub Pages hosting, browser API access and authentication boundary: [GITHUB_PAGES.md](GITHUB_PAGES.md)
 - Current status: [PROGRESS.md](PROGRESS.md)
+
+The related viewer exploration in `personal34/ws-diffmagic` is documented in its `misc/conversations/distribution/github-pr-viewer/` workspace, especially PR #11. This Gitflow workspace records the execution/distribution decisions specific to this repository.
 
 The repository's shared working conventions are in [../../../playbooks/conversations.md](../../../playbooks/conversations.md) and [../../../playbooks/plan.md](../../../playbooks/plan.md).
