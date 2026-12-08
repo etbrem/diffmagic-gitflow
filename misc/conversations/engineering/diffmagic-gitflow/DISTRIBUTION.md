@@ -1,47 +1,46 @@
-# First-release distribution and automation design
+# First-release distribution and consumer contract
 
-**Status:** Accepted product decisions plus proposed technical design. No consumer-facing installation or viewer implementation is included in this documentation change.
+**Status:** Manual installation and caller/reusable-workflow architecture are accepted. The browser viewer design has a documented API path, but the private-artifact redirect remains an unproven browser gate. This document describes the consumer contract; it does not authorize execution-workflow changes.
 
-## Product decision: manual workflow installation
+## Product decision: manual installation
 
-For the first release, users install Diffmagic by manually adding a small workflow file to each repository they want analyzed.
+Repository owners manually add and maintain a small workflow file under `.github/workflows/`.
 
-Explicitly out of scope for the first release:
-- GitHub App creating or modifying repository files.
-- Automatic setup PRs.
-- Repository Contents: write permission for the Diffmagic App solely to install workflows.
-- Silent repository modification.
+Out of scope:
+- An App that writes workflow files or opens setup PRs.
+- `Contents: write` solely for onboarding.
+- Silent repository mutation.
 
-The installation guide will provide a copyable caller workflow, required repository settings, and a pinned reusable-workflow reference. The repository owner commits and maintains that file. This makes activation visible, reviewable, reversible, and compatible with normal repository governance.
+The GitHub App, if used, is for user authorization and read-only viewer access, not installation automation.
 
-The GitHub App may still be used for repository selection and viewer user authorization. Installing the App does not install the workflow.
+## Distribution constraint: public reusable-workflow host
 
-## Target user experience
+The current `etbrem/diffmagic-gitflow` repository is **private**. Public consumer repositories cannot call its reusable workflow while it remains private. Do not change its visibility without explicit approval.
 
-1. A repository administrator enables GitHub Actions if necessary.
-2. The administrator installs the Diffmagic GitHub App and selects the repository, if App installation is part of the release configuration.
-3. The administrator manually adds the documented caller workflow under `.github/workflows/` and commits it.
-4. A pull request event triggers the workflow.
-5. The caller invokes the centrally maintained Diffmagic reusable workflow.
-6. The workflow analyzes the PR's base/head revisions in the caller repository's Actions context.
-7. The run uploads its report artifact to the caller repository.
-8. The workflow publishes a Check Run (preferred) or a concise PR summary/comment with a link to the viewer.
-9. A reviewer opens the viewer, authenticates with GitHub, and the browser retrieves the matching artifact and immutable source revisions directly from GitHub.
+Before external release, create or designate a public release host containing the reusable workflow and its required support files. Keep the engineering repository private if desired. Consumer workflows must pin the public host to a full 40-character commit SHA. A tag may be documented for humans but is not the execution pin.
 
-The workflow must bind every report to the caller repository ID, PR number, base SHA, head SHA, workflow run ID, run attempt, reusable-workflow version and report schema version. Never select an artifact merely because it is the latest artifact in a repository.
+The caller repository's Actions settings must allow the selected reusable workflow. See [Reuse workflows](https://docs.github.com/en/actions/how-tos/reuse-automations/reuse-workflows) and [Reusing workflow configurations / access](https://docs.github.com/en/actions/reference/workflows-and-actions/reusing-workflow-configurations).
 
-## Workflow distribution
+## Current reusable-workflow contract (read-only inspection)
 
-### Thin caller workflow
+At PR #2 head `a53f2a8feb5858ba96fe84f4337df37c833757b9`, `.github/workflows/run-diffmagic.yml` declares:
 
-Each consumer repository owns only a small event-triggering workflow. It should:
-- Trigger on `pull_request` events needed for initial analysis (opened, synchronize, reopened; refine event list before release).
-- Set the minimum permissions explicitly.
-- Call a public reusable workflow by immutable commit SHA.
-- Pass only configuration inputs that are genuinely needed.
-- Contain no pipeline implementation, build logic, credentials, or source/report upload destination outside GitHub.
+| Input | Required | Meaning |
+|---|---:|---|
+| `lhs` | no | LHS GitHub tree-directory URL |
+| `before` | no | Full commit SHA for LHS |
+| `rhs` | no | RHS GitHub tree-directory URL |
+| `after` | no | Full commit SHA for RHS |
+| `source_repository` | yes | One `OWNER/REPO` used for before/after |
+| `artifact_prefix` | no | 1–32 letters/digits/hyphens, default empty |
 
-Illustrative shape (not yet a release-ready file):
+Exactly one selector is required per side. Supported pairs include directory/directory, commit/commit and mixed directory/commit. The current reusable workflow exposes `artifact_name`, `artifact_path` and `artifact_run_url` outputs. The artifact name is derived from the materialized diff hash and optional prefix.
+
+**Consumer integration blocker found:** the current reusable workflow's checkout step uses `actions/checkout@v4` without a `repository` or `ref`, then reads `.github/scripts/materialize.py`, `.github/scripts/stage-diffmagic-artifact.sh` and root `pom.xml`. In a reusable workflow, the `github` context is associated with the caller workflow. A default checkout therefore checks out the caller repository, not automatically the repository containing the reusable workflow. These central support files will not exist in an arbitrary consumer repository. Before external use, the reusable workflow must explicitly obtain its own pinned support files. This was identified by read-only inspection; no workflow was changed. See [reusable workflow context semantics](https://docs.github.com/en/actions/reference/workflows-and-actions/reusing-workflow-configurations#github-context) and [checkout action inputs](https://github.com/actions/checkout).
+
+## Recommended first-release caller
+
+This example is concrete against the inspected input contract, except for the deliberately unresolved public host and SHA. It supports same-repository PRs only; see the fork policy below.
 
 ```yaml
 name: Diffmagic
@@ -52,99 +51,93 @@ on:
 
 permissions:
   contents: read
-  actions: read
-  # checks: write only if the chosen Check Run publishing path needs it.
 
 jobs:
   diffmagic:
-    uses: Diffmagic/diffmagic-gitflow/.github/workflows/run-diffmagic.yml@<immutable-commit-sha>
+    # The current workflow accepts one source_repository for both SHAs.
+    # Do not attempt fork PRs until the source-repository contract is extended.
+    if: github.event.pull_request.head.repo.full_name == github.repository
+    permissions:
+      contents: read
+    uses: OWNER/PUBLIC-RELEASE-REPO/.github/workflows/run-diffmagic.yml@<40_HEX_RELEASE_COMMIT_SHA>
+    with:
+      source_repository: ${{ github.repository }}
+      before: ${{ github.event.pull_request.base.sha }}
+      after: ${{ github.event.pull_request.head.sha }}
+      artifact_prefix: pr-${{ github.event.pull_request.number }}-a${{ github.run_attempt }}
 ```
 
-The actual reusable workflow path, public host repository, input contract, permissions and SHA must be confirmed before publishing the template. The current `etbrem/diffmagic-gitflow` repository is private; external public callers cannot consume a private reusable workflow. A public release therefore requires a public host repository (or moving the reusable workflow to another public repository). GitHub's access rules also require consumer repository Actions settings to permit the called workflow. See [GitHub reusable workflow documentation](https://docs.github.com/en/actions/how-tos/reuse-automations/reuse-workflows) and [access configuration](https://docs.github.com/en/actions/reference/workflows-and-actions/reusing-workflow-configurations).
+The placeholder is intentional. Obtain the SHA from the commit in the approved public release repository that contains the released reusable workflow and support files. Never copy a made-up SHA or substitute a movable branch/tag.
 
-### Central reusable workflow
+The PR number and run attempt in `artifact_prefix` make rerun artifacts distinguishable even though a workflow rerun retains the same run ID. The run ID, attempt, base SHA and head SHA must also be validated against the report projection.
 
-The central workflow owns:
-- Input validation and immutable revision resolution.
-- Runtime/cache preparation and materialization.
-- Diffmagic execution.
-- Report projection/validation.
-- Artifact upload to the caller repository.
-- Run outputs and GitHub-facing status publication.
+## Fork policy
 
-A reusable workflow runs in the caller's GitHub context. This is the desired ownership model: the run and artifact belong to the repository being analyzed, not the central implementation repository.
+**First release: skip fork-originated PRs.** The current `source_repository` input represents one repository, while a fork PR's base and head commits can live in different repositories. The current workflow does not declare separate base/head repository inputs. In addition, GitHub gives fork-triggered `pull_request` workflows a read-only `GITHUB_TOKEN` and withholds other secrets by default. Do not use `pull_request_target` to run untrusted fork code with privileged credentials.
 
-Pin the reusable workflow to a full commit SHA. A release tag can be provided for humans as a convenience, but should not be the security/reproducibility pin in consumer workflow files.
+The caller example deliberately checks `pull_request.head.repo.full_name == github.repository`. A future fork-capable release needs a separately reviewed two-repository source contract, safe read-only access to public/private fork content, and explicit write-status behavior. Do not silently fall back to the base repository for the head SHA.
 
-## Report artifact and discovery
+References: [pull_request event and fork behavior](https://docs.github.com/en/actions/reference/workflows-and-actions/events-that-trigger-workflows#pull_request), [private-repository fork workflow settings](https://docs.github.com/en/repositories/managing-your-repositorys-settings-and-features/enabling-features-for-your-repository/managing-github-actions-settings-for-a-repository#enabling-workflows-for-forks-of-private-repositories).
 
-### Ownership and access
+## Artifact discovery and viewer link
 
-The report artifact is uploaded by the consumer repository's workflow run and remains associated with that repository and run. The viewer uses the current user's GitHub authorization to list/download it. Repository readers are the intended access boundary; the viewer must not widen it.
+The called workflow uploads its artifact into the caller repository's workflow run. The viewer must not search for "the latest artifact for this PR".
 
-Required report locator fields:
-- Repository numeric ID and owner/name at time of run.
-- Pull request number (when applicable).
-- Base and head commit SHAs.
-- Workflow run ID and attempt.
-- Artifact ID and artifact name.
-- Report schema version.
-- Diffmagic workflow/runtime version.
-- Creation time and retention/expiry metadata.
+Use this exact lookup chain:
 
-The workflow should expose the artifact ID/name and run URL as outputs where possible. The viewer should resolve and verify the exact run/artifact binding before rendering.
+1. Caller repository identity + `github.run_id` + `github.run_attempt`.
+2. `GET /repos/{owner}/{repo}/actions/runs/{run_id}/artifacts`.
+3. Match the exact `artifact_name` output from the reusable workflow; verify the artifact's `workflow_run.id`, name, `expired`, creation time and digest.
+4. Download by the resulting artifact ID.
+5. Validate the report's repository ID, PR number, base/head SHAs, run ID and run attempt before rendering.
 
-### Artifact content policy
+The artifact listing API returns artifact IDs, names, creation/expiry timestamps, digest, and workflow-run metadata. Artifact metadata and ZIP download require fine-grained `Actions: read`. See [Actions artifacts API](https://docs.github.com/en/rest/actions/artifacts).
 
-Do not confuse the current engineering artifact with the eventual viewer report contract. The current artifact includes raw pipeline outputs and an input diff; some outputs contain source-derived node content and identifiers. It is not safe to publish these files to a public static site or any unauthenticated location.
+The viewer URL may carry non-secret lookup values such as repository, PR, run ID, attempt, artifact name, base SHA and head SHA. These are selectors, not credentials. The viewer must re-check all values against GitHub and the report. Never put a token, signed download URL, source text or report JSON in the URL.
 
-The viewer should consume a separately versioned, allowlisted report projection. It must contain only the information required to render the review experience. Until a source-free projection is defined and validated, keep the existing artifact private to the analyzed repository and do not mirror it to Pages, a public repository, a CDN, or external object storage.
+The artifact API metadata is the authoritative source for `artifact_id`, `created_at`, `expires_at`, `digest` and `size_in_bytes`. The projection itself cannot reliably contain its own artifact ID: GitHub assigns that ID only after upload. Join the API metadata with the report's embedded run identity.
 
-The projection must have schema validation, size/path bounds, and canary tests that prove source identifiers/literals do not leak if the intended policy is source-free. The exact fields depend on the validated producer output and are not invented here.
+## PR status and Check Run
 
-### Retention and stale links
+A Check Run is the preferred PR integration: associate it with the PR head SHA, set a concise title/summary and set `details_url` to the exact viewer URL. Use an external ID such as `diffmagic:<run_id>:<run_attempt>` to correlate the check to the workflow attempt.
 
-Artifacts expire according to repository policy and the workflow's configured retention. The current engineering workflow uses a finite retention period; the product workflow must set and document its own value. The viewer needs explicit states for:
-- Artifact found and valid.
-- Run still queued/in progress.
-- Run failed or cancelled.
-- Artifact expired/deleted.
-- User lacks repository or Actions access.
-- Artifact/report schema unsupported.
-- Report does not match the requested PR revision.
+The Checks REST API requires a GitHub App installation or user token with `Checks: write`. GitHub documents that Actions' `GITHUB_TOKEN` is itself a GitHub App installation access token; therefore a separate caller job with `checks: write` is a supported candidate, not a PAT requirement. The current reusable workflow declares only `contents: read`, so it cannot elevate its token. A separate caller-owned publisher job can request `checks: write` and `actions: read`, discover the exact artifact using the workflow output, and create the Check Run. This is documented API compatibility, not yet an end-to-end integration test.
 
-A rerun creates a new run/artifact identity. Old viewer links should not silently resolve to a newer report.
+References: [Create a check run](https://docs.github.com/en/rest/checks/runs#create-a-check-run), [GITHUB_TOKEN](https://docs.github.com/en/actions/concepts/security/github_token), [workflow permissions](https://docs.github.com/en/actions/reference/workflows-and-actions/workflow-syntax#permissions).
 
-## PR status and viewer link
+Fallback if the Check Run call is rejected or the integration is not ready:
+- Always write a concise Actions job summary with the report status and viewer link.
+- Optionally add/update a PR comment using `pull-requests: write` for same-repository PRs; avoid one new comment per synchronize event.
+- Fork PRs remain skipped in this release, so do not depend on write permissions for forks.
 
-Preferred first integration: a GitHub Check Run associated with the analyzed head SHA. It should expose queued/in-progress/completed state, a concise result, and the viewer URL.
+## Report content and privacy
 
-Before relying on this, verify whether the consumer workflow's `GITHUB_TOKEN` with `checks: write` can create/update the required Check Run in the intended setup. If not, use the simplest supported fallback (for example, Actions job summary plus a PR comment) rather than immediately introducing a webhook backend.
+The current engineering artifact contains seven raw pipeline outputs, `input-diff.patch`, `provenance.txt` and `manifest.json`. Raw outputs can contain source-derived content and identifiers. Do not publish this artifact to Pages or another public host.
 
-Do not create a new noisy PR comment on every push if a Check Run or stable summary can provide the entry point. If comments are used, make them revision-specific and update/replace where feasible.
+The viewer consumes a separate, versioned, allowlisted projection. The proposed contract is in [REPORT_SCHEMA.md](REPORT_SCHEMA.md). It contains summary counts, enumerated component change types and source-location metadata, but no source text, symbol names, literals, raw node identifiers, raw outputs or diff. The browser fetches source separately at immutable base/head SHAs under the viewer's user authorization.
 
-## Security boundaries
+## Retention, reruns and stale links
 
-- The consumer repository owns the workflow trigger and the resulting run/artifact.
-- The central reusable workflow is pinned and treated as executable supply-chain code.
-- Workflow permissions are explicit and least-privilege.
-- Do not execute fork-controlled code with privileged credentials through `pull_request_target`.
-- Fork PR behavior must be explicitly defined; GitHub restricts fork `pull_request` tokens and secrets.
-- Never place access tokens, refresh tokens, artifact download URLs, or source/report payloads in viewer URLs.
-- Do not use a shared installation token to bypass the viewer's human permissions. The browser's GitHub user authorization must be the effective access boundary.
-- No source/report proxy, report database, R2 bucket, or long-lived execution server is part of the first-release design.
+The current execution workflow sets artifact retention to 30 days. GitHub's default is 90 days, but repository/organization policy can differ and the artifact's API `expires_at` is authoritative. Do not promise permanent links. See [artifact retention](https://docs.github.com/en/actions/how-tos/manage-workflow-runs/remove-workflow-artifacts).
 
-## First-release implementation sequence
+Required viewer states:
+- Run queued/in progress; no artifact yet.
+- Run completed with exact matching artifact.
+- Run failed/cancelled or artifact missing.
+- Artifact expired/deleted (`410` on download or absent/expired metadata).
+- User lacks repository or Actions permission (show access denied without disclosing private metadata).
+- Unsupported schema or report identity mismatch.
+- Older attempt superseded by a newer attempt; never silently substitute the newer report.
 
-1. Publish the central reusable workflow in a repository that external consumer repositories can access.
-2. Freeze and document the caller workflow template and its required permissions/settings.
-3. Define the exact report artifact locator and source-free viewer projection separately from raw pipeline outputs.
-4. Prove browser access to a private test repository's workflow artifact and immutable source files using two independently authorized users.
-5. Host the static viewer on GitHub Pages if the browser proof works without a data proxy.
-6. Complete the minimal GitHub App user-authentication design; retain an auth-only callback only if required by the selected web authorization flow.
-7. Add Check Run publishing only after verifying token permissions; otherwise ship a job-summary/comment fallback.
-8. Test fork behavior, artifact expiry, authorization denial, reruns, and stale report links.
+## First-release gates
 
-## Current scope boundary
+1. Approve/designate a public release host; do not change current repository visibility.
+2. Resolve the central-workflow checkout issue so arbitrary callers receive the central support files at the immutable release revision.
+3. Freeze the caller workflow and same-repository-only fork policy.
+4. Complete the source-free report projection and validation.
+5. Prove browser retrieval of private artifacts through the redirect and ZIP extraction.
+6. Complete GitHub App user auth and verify user-permission enforcement.
+7. Verify the separate Check Run publisher job; retain summary/comment fallback.
+8. Test expiration, missing artifacts, reruns, stale links and denied access.
 
-This is distribution/viewer design. It does not authorize changes to the Diffmagic matching pipeline, additional semantic tests, automatic repository setup, or implementation of the viewer. The immediate engineering pipeline is left as-is.
+No pipeline implementation or tests were changed as part of this design work.
