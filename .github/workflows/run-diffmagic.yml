@@ -152,7 +152,18 @@ jobs:
           test -x Diffmagic/difftastic_for_diffmagic/target/release/difft
           Diffmagic/difftastic_for_diffmagic/target/release/difft --version
           test -s Diffmagic/diffmagic/diffmagicmaven/target/classes/Main.class
+          find Diffmagic/diffmagic/diffmagicmaven/target/classes -type f -name '*.class' -print -quit | grep -q .
           test -s Diffmagic/diffmagic/diffmagicmaven/cp.txt
+          python3 - <<'PY'
+          from pathlib import Path
+          import os
+          cp = Path("Diffmagic/diffmagic/diffmagicmaven/cp.txt").read_text(encoding="utf-8").strip()
+          entries = [item for item in cp.split(os.pathsep) if item]
+          missing = [item for item in entries if not Path(item).is_file()]
+          if not entries or missing:
+              raise SystemExit(f"Invalid cached Maven classpath: {len(entries)} entries, missing={missing[:10]}")
+          print(f"Validated {len(entries)} cached Maven dependency paths.")
+          PY
 
       - name: Install authoritative root POM
         run: |
