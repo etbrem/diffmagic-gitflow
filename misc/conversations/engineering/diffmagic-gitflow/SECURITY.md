@@ -19,8 +19,9 @@ The issue-comment body, issue metadata, source repository, selected commits, fil
 
 - Start with `contents: read` only.
 - Do not expose package-publish or cross-repository read credentials to the run job.
-- Installation may require read access to private source repositories. Keep that credential in a dedicated trusted build job and use short-lived GitHub App credentials or a narrowly scoped fine-grained token with Contents: read on only the required repositories.
-- Do not place credentials in clone URLs, Docker build args, environment layers, logs or image metadata. Use BuildKit secret mounts or an equivalent ephemeral credential mechanism.
+- Source installation uses public repositories only and must not require a PAT, GitHub App token or other GitHub credential.
+- If publishing to GHCR requires authentication, keep the package-publish credential confined to the trusted image-publishing job. It must never be needed to clone source repositories or be exposed to runtime execution.
+- Do not place any credentials in clone URLs, Docker build args, image layers, logs or image metadata.
 - Do not execute comment-controlled scripts, workflow files or arbitrary code with a repository-read token.
 - Use `persist-credentials: false` for checkout unless a narrowly scoped write is explicitly required.
 - If artifact reporting needs issue write access, isolate it in a separate job.
