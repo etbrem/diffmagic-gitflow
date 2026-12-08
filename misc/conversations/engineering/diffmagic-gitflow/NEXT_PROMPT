@@ -1,0 +1,27 @@
+Continue the Diffmagic GitHub Actions Gitflow project.
+
+Bootstrap:
+- Read README.md, PROGRESS.md, INDEX.md, ARCHITECTURE.md, POC.md, INSTALLATION.md, SECURITY.md and EVIDENCE.md.
+- Read the copied playbooks at misc/playbooks/conversations.md and misc/playbooks/plan.md.
+- Inspect the live source repositories and current commits; do not rely only on this workspace's notes.
+
+Objective:
+Implement a minimal but correct headless Diffmagic runtime that can later be called by GitHub Actions. First audit the exact pipeline and pin source revisions. Then build a multi-stage Docker image whose final stage contains only required runtime binaries, dependencies and scripts—no source repositories, Git metadata or build leftovers. Provide a stable run wrapper accepting prepared lhs/rhs directories and producing the documented output set.
+
+Constraints:
+- Preserve the legacy semantic pipeline (JDT explicit node tagging/identity, Difftastic matching, Python result processing). Do not switch to structural-export analysis.
+- Do not redesign Diffmagic algorithms. Fix integration/build/runtime defects only when necessary and document each.
+- Do not swallow failures; replace the current example runner's permissive error handling with explicit exit-status checks.
+- No secrets in image layers, build args, logs or artifacts.
+- Treat all code from the source repositories as build input; do not execute untrusted pull-request code in a job holding repository-read credentials.
+- Keep source code out of the final runtime image.
+- Do not claim an image or workflow is verified until actually built and exercised.
+
+Required handoff:
+- Exact source repository URLs, branches/commit SHAs and build commands.
+- Files changed and reasons for every compatibility fix.
+- Final image contents inspection proving source/build leftovers are absent.
+- Run command contract, output inventory and exact test results.
+- Updated PROGRESS.md, EVIDENCE.md and NEXT_PROMPT.
+
+Do not begin a broader reusable-template implementation until the runtime contract is stable.
