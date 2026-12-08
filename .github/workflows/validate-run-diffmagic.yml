@@ -1,4 +1,5 @@
 name: Validate cache-backed Diffmagic execution
+# Keep this workflow path-triggered for one-shot PR validation; rerun by editing this file.
 
 on:
   push:
