@@ -1,0 +1,81 @@
+name: Run Diffmagic (reusable)
+
+on:
+  workflow_call:
+    inputs:
+      input_mode:
+        description: directory or commits
+        required: true
+        type: string
+      lhs_url:
+        required: false
+        type: string
+      rhs_url:
+        required: false
+        type: string
+      before_sha:
+        required: false
+        type: string
+      after_sha:
+        required: false
+        type: string
+      source_repository:
+        required: true
+        type: string
+
+permissions:
+  contents: read
+  packages: read
+
+jobs:
+  runtime-readiness:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: Validate workflow inputs
+        env:
+          MODE: ${{ inputs.input_mode }}
+          LHS_URL: ${{ inputs.lhs_url }}
+          RHS_URL: ${{ inputs.rhs_url }}
+          BEFORE_SHA: ${{ inputs.before_sha }}
+          AFTER_SHA: ${{ inputs.after_sha }}
+          SOURCE_REPOSITORY: ${{ inputs.source_repository }}
+        run: |
+          python3 - <<'PY'
+          import os, re, urllib.parse
+          mode = os.environ["MODE"]
+          if mode == "directory":
+              for key in ("LHS_URL", "RHS_URL"):
+                  value = os.environ[key]
+                  u = urllib.parse.urlparse(value)
+                  parts = [p for p in u.path.split("/") if p]
+                  if u.scheme != "https" or u.netloc != "github.com" or len(parts) < 5 or parts[2] != "tree":
+                      raise SystemExit(f"Invalid {key}: expected a GitHub tree directory URL")
+                  if u.query or u.fragment or any(urllib.parse.unquote(p) in {".", ".."} for p in parts):
+                      raise SystemExit(f"Unsafe {key}")
+              if os.environ["BEFORE_SHA"] or os.environ["AFTER_SHA"]:
+                  raise SystemExit("Commit inputs must be empty in directory mode")
+          elif mode == "commits":
+              if not re.fullmatch(r"[0-9a-f]{40}", os.environ["BEFORE_SHA"]):
+                  raise SystemExit("before_sha must be a full 40-character SHA")
+              if not re.fullmatch(r"[0-9a-f]{40}", os.environ["AFTER_SHA"]):
+                  raise SystemExit("after_sha must be a full 40-character SHA")
+              if os.environ["LHS_URL"] or os.environ["RHS_URL"]:
+                  raise SystemExit("Directory inputs must be empty in commits mode")
+          else:
+              raise SystemExit("input_mode must be directory or commits")
+          if not re.fullmatch(r"[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+", os.environ["SOURCE_REPOSITORY"]):
+              raise SystemExit("Invalid source_repository")
+          PY
+
+      - name: Require a validated runtime image before execution
+        env:
+          IMAGE: ${{ vars.DIFFMAGIC_RUNTIME_IMAGE }}
+        run: |
+          if [ -z "$IMAGE" ]; then
+            echo "::error::Diffmagic runtime image is not configured yet. Complete installation validation and publish the GHCR image before running issue commands."
+            exit 1
+          fi
+          echo "Configured runtime image: $IMAGE"
+          echo "::error::Input staging, execution and result artifact publication are intentionally gated until the runtime is validated."
+          exit 1
