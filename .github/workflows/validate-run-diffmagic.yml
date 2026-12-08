@@ -1,0 +1,27 @@
+name: Validate cache-backed Diffmagic execution
+# Keep this workflow path-triggered for one-shot PR validation; rerun by editing this file.
+
+on:
+  push:
+    branches:
+      - gitflow/issue-comment-bootstrap
+    paths:
+      - .github/workflows/validate-run-diffmagic.yml
+      - .github/workflows/run-diffmagic.yml
+      - .github/scripts/materialize.py
+      - .github/scripts/test-materialize.py
+      - .github/scripts/stage-diffmagic-artifact.sh
+
+permissions:
+  contents: read
+
+jobs:
+  kafka-directory-smoke:
+    uses: ./.github/workflows/run-diffmagic.yml
+    with:
+      lhs: https://github.com/Bitroix1/change_viewer/tree/e726e9a64ebe5a889d9015d28ce3e6665394c279/diff-files/0-kafka/lhs
+      rhs: https://github.com/Bitroix1/change_viewer/tree/e726e9a64ebe5a889d9015d28ce3e6665394c279/diff-files/0-kafka/rhs
+      source_repository: Bitroix1/change_viewer
+      artifact_prefix: cache-smoke
+    permissions:
+      contents: read
