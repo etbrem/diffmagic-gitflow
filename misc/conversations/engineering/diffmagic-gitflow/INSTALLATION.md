@@ -199,7 +199,6 @@ Run `48115315642` established the exact root output directory as `Diffmagic/diff
 
 - `lhs.json`, `rhs.json`;
 - `result.txt`, `log.txt`;
-- `output.json`;
 - `diff_components.json`, `diff_nodes.json`;
 - `precomputed_diffs.json`.
 
