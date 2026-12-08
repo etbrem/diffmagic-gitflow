@@ -29,7 +29,7 @@ Before any checkout or execution:
 6. Check out the workflow implementation from its trusted default branch; do not check out source-repository content as workflow code.
 7. Emit validated inputs as step/job outputs; use those pinned outputs downstream.
 
-The precedent in `personal34/ws-xmix/.github/workflows/xmix-cpu.yml` uses exact command matching, trusted author associations, an open issue/PR check, read-only permissions and a validation job that pins the target SHA. The Diffmagic POC should reuse these principles, not its xMix-specific PR/head selection or private-submodule logic.
+The precedent in the existing xMix workflow uses exact command matching, trusted author associations, an open issue/PR check, read-only permissions and a validation job that pins the target SHA. The Diffmagic POC should reuse these principles, not its xMix-specific PR/head selection or private-submodule logic.
 
 ## Job outline
 
