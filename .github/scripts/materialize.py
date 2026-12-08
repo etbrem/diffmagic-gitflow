@@ -130,8 +130,8 @@ def walk_tree(repository: str, revision: str, subtree: str, token: str | None) -
     commit = api_json(f"/repos/{owner}/{repo}/commits/{urllib.parse.quote(revision, safe='')}", token)
     tree_sha = commit["commit"]["tree"]["sha"]
     # Walk one level at a time; this avoids GitHub's recursive-tree truncation.
-    prefix = safe_relative(subtree).as_posix()
-    for component in PurePosixPath(prefix).parts:
+    prefix = safe_relative(subtree).as_posix() if subtree else ""
+    for component in PurePosixPath(prefix).parts if prefix else ():
         tree = api_json(f"/repos/{owner}/{repo}/git/trees/{tree_sha}", token)
         entry = next((e for e in tree.get("tree", []) if e["path"] == component), None)
         if not entry or entry.get("type") != "tree":
@@ -241,21 +241,7 @@ def main() -> int:
                                    "directory": subtree, "files": count, "bytes": size}
                 else:
                     revision = resolve_commit(args.source_repository, args.before if side == "lhs" else args.after, token)
-                    owner, repo = args.source_repository.split("/", 1)
-                    commit = api_json(f"/repos/{owner}/{repo}/commits/{revision}", token)
-                    tree_sha = commit["commit"]["tree"]["sha"]
-                    all_entries = []
-                    stack = [(tree_sha, "")]
-                    while stack:
-                        tree_id, prefix = stack.pop()
-                        tree = api_json(f"/repos/{owner}/{repo}/git/trees/{tree_id}", token)
-                        for entry in tree.get("tree", []):
-                            rel = f"{prefix}/{entry['path']}".lstrip("/")
-                            safe_relative(rel)
-                            if entry.get("type") == "tree":
-                                stack.append((entry["sha"], rel))
-                            elif entry.get("type") == "blob" and entry.get("mode") in ("100644", "100755"):
-                                all_entries.append((rel, entry["sha"]))
+                    all_entries = walk_tree(args.source_repository, revision, "", token)
                     count, size = materialize_entries(args.source_repository, revision, all_entries, dest, token)
                     stats[side] = {"repository": args.source_repository, "revision": revision,
                                    "directory": "/", "files": count, "bytes": size}
