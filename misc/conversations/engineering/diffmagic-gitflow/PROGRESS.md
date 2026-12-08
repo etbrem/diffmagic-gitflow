@@ -90,3 +90,17 @@ Valid combinations: lhs+rhs, before+after, lhs+after, and before+rhs. Each side 
 The materializer can represent added/deleted files and preserve nested paths, but the existing Java entry point assumes Java files exist on both sides and uses basename-keyed syntax maps. The current shell wrapper compares LHS paths only with matching RHS paths, so RHS-only additions are not processed. Java and shell subprocess failures are not propagated reliably. These are explicit limitations; the workflow must not report semantic correctness for arbitrary added/deleted/empty-side inputs merely because materialization succeeded.
 
 The input-diff hash remains the normalized GNU diff --recursive --unified=3 --new-file --text lhs rhs representation, so it identifies the materialized comparison deterministically. The manifest records the exact selectors, resolved revisions, per-side file/byte statistics, Gitflow commit/ref, Difftastic SHA, Java SHA and checksums.
+
+
+### Validation update (2026-12-08)
+
+- [x] The 14-test materializer suite passed in Actions run [#26](https://github.com/etbrem/diffmagic-gitflow/actions/runs/48146673762). Coverage includes all four selector pairings, recursive nested trees, duplicate basenames, modified/added/deleted/renamed paths, empty diffs, unchanged-file exclusion, symlink/gitlink exclusion, Git blob SHA verification, malformed/unsafe paths, API/network failure handling and destination cleanup.
+- [x] The artifact-staging test suite passed in the same run, including arbitrary materialization provenance.
+- [x] A live before=after GitHub commit comparison passed in run #26: zero changed paths, zero LHS/RHS file downloads.
+- [x] The cache-backed Kafka directory smoke test passed in run [#8](https://github.com/etbrem/diffmagic-gitflow/actions/runs/48146617863). Both compiled-product caches hit; the cached Maven classpath's 21 dependency paths validated; the pipeline, seven-output validation, staging and upload all succeeded.
+- [x] Downloaded artifact [cache-smoke-f7874c544ec8fefc](https://github.com/etbrem/diffmagic-gitflow/actions/runs/48146617863) (ID 16207523765): exactly 10 files, exactly seven outputs, nine manifest checksum entries all valid, no output.json, source trees or .git data. The manifest identifies the supplied change_viewer tree URLs and their resolved SHA, not a fabricated fixture label.
+- [ ] A separate local-shell test run was not performed; the test scripts were executed on fresh GitHub-hosted Ubuntu 24.04 runners. The Actions test results are real CI execution, not a claim of local execution.
+- [ ] Issue-comment event delivery is not tested end to end. The PR remains draft and the listener workflow is not yet on the default branch.
+- [ ] A live non-empty before/after comparison has not yet been run. Its modified/add/delete/rename semantics and unchanged-blob exclusion are covered by offline mocked tests.
+
+The latest successful reusable smoke run used branch commit 6fb619c1e5bd9dec7345fcb728b335207f5cbf69; subsequent issue-parser-only changes do not alter the materializer or execution workflow. The current PR head also contains the latest documentation and parser updates.
