@@ -1,0 +1,37 @@
+name: Live test - self-checkout fix (test/live-sc only)
+on:
+  pull_request:
+    types: [opened, synchronize, reopened]
+    paths:
+      - .github/workflows/live-selfcheckout.yml
+permissions:
+  contents: read
+jobs:
+  positive-pinned-call:
+    # Non-local call pinned to the fix commit. The caller branch contains DECOY
+    # support files that must be ignored.
+    permissions:
+      contents: read
+    uses: etbrem/diffmagic-gitflow/.github/workflows/run-diffmagic.yml@bb77976ac01abd92626ff76400f6daca413a97cc
+    with:
+      lhs: https://github.com/Bitroix1/change_viewer/tree/e726e9a64ebe5a889d9015d28ce3e6665394c279/diff-files/0-kafka/lhs
+      rhs: https://github.com/Bitroix1/change_viewer/tree/e726e9a64ebe5a889d9015d28ce3e6665394c279/diff-files/0-kafka/rhs
+      source_repository: Bitroix1/change_viewer
+      artifact_prefix: sc-positive
+  negative-pin-without-support-files:
+    # Pinned to a commit whose tree lacks materialize.py and the staging script,
+    # while THIS branch has (decoy) copies. Must fail closed, not fall back.
+    permissions:
+      contents: read
+    uses: etbrem/diffmagic-gitflow/.github/workflows/run-diffmagic.yml@cdfa8f8c5f7d4573880eb747775d8be1e7be8c4f
+    with:
+      lhs: https://github.com/Bitroix1/change_viewer/tree/e726e9a64ebe5a889d9015d28ce3e6665394c279/diff-files/0-kafka/lhs
+      rhs: https://github.com/Bitroix1/change_viewer/tree/e726e9a64ebe5a889d9015d28ce3e6665394c279/diff-files/0-kafka/rhs
+      source_repository: Bitroix1/change_viewer
+      artifact_prefix: sc-negative
+  gate-contract-test:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - name: Run identity-gate contract test on the runner
+        run: python3 .github/scripts/test-run-workflow-cache.py
