@@ -7,7 +7,6 @@ on:
 permissions:
   contents: read
   issues: write
-  packages: read
 
 concurrency:
   group: diffmagic-comment-${{ github.event.issue.number }}
@@ -15,21 +14,19 @@ concurrency:
 
 jobs:
   validate-command:
-    permissions:
-      contents: read
-      issues: read
-      packages: read
     if: github.event.issue.pull_request == null && github.event.issue.state == 'open'
     runs-on: ubuntu-24.04
     timeout-minutes: 5
+    permissions:
+      contents: read
+      issues: read
     outputs:
-      mode: ${{ steps.parse.outputs.mode }}
-      lhs_url: ${{ steps.parse.outputs.lhs_url }}
-      rhs_url: ${{ steps.parse.outputs.rhs_url }}
-      before_sha: ${{ steps.parse.outputs.before_sha }}
-      after_sha: ${{ steps.parse.outputs.after_sha }}
+      lhs: ${{ steps.parse.outputs.lhs }}
+      rhs: ${{ steps.parse.outputs.rhs }}
+      before: ${{ steps.parse.outputs.before }}
+      after: ${{ steps.parse.outputs.after }}
     steps:
-      - name: Validate author and parse exact command
+      - name: Validate author and parse selectors
         id: parse
         env:
           COMMENT: ${{ github.event.comment.body }}
@@ -38,44 +35,54 @@ jobs:
           IS_PULL_REQUEST: ${{ toJSON(github.event.issue.pull_request != null) }}
         run: |
           python3 - <<'PY'
-          import os, re, urllib.parse
-
+          import os, re, shlex, urllib.parse
           def reject(message):
               raise SystemExit(message)
-
           if os.environ["ASSOCIATION"] not in {"OWNER", "MEMBER", "COLLABORATOR"}:
               reject("Unauthorized author association.")
           if os.environ["ISSUE_STATE"] != "open" or os.environ["IS_PULL_REQUEST"] == "true":
               reject("Only open issues (not pull requests) accept this command.")
-
           lines = [line.strip() for line in os.environ["COMMENT"].splitlines() if line.strip()]
           if len(lines) != 1:
               reject("Comment must contain exactly one command line and no additional non-empty text.")
-          line = lines[0]
-
-          directory = re.fullmatch(r"/run-diffmagic\s+--lhs\s+(https://github\.com/[^\s]+)\s+--rhs\s+(https://github\.com/[^\s]+)", line)
-          commits = re.fullmatch(r"/run-diffmagic\s+--before\s+([0-9a-fA-F]{40})\s+--after\s+([0-9a-fA-F]{40})", line)
-
-          if directory:
-              for value in directory.groups():
-                  u = urllib.parse.urlparse(value)
-                  parts = [p for p in u.path.split("/") if p]
-                  if u.query or u.fragment or len(parts) < 5 or parts[2] != "tree":
-                      reject("Directory URLs must be https://github.com/OWNER/REPO/tree/REF/PATH.")
-                  decoded = [urllib.parse.unquote(p) for p in parts]
-                  if any(p in {".", ".."} or "/" in p or "\\" in p for p in decoded):
-                      reject("Unsafe directory URL path.")
-              with open(os.environ["GITHUB_OUTPUT"], "a") as out:
-                  out.write("mode=directory\n")
-                  out.write("lhs_url=" + directory.group(1) + "\n")
-                  out.write("rhs_url=" + directory.group(2) + "\n")
-          elif commits:
-              with open(os.environ["GITHUB_OUTPUT"], "a") as out:
-                  out.write("mode=commits\n")
-                  out.write("before_sha=" + commits.group(1).lower() + "\n")
-                  out.write("after_sha=" + commits.group(2).lower() + "\n")
-          else:
-              reject("Invalid command. Use /run-diffmagic --lhs URL --rhs URL OR /run-diffmagic --before FULL_SHA --after FULL_SHA.")
+          try:
+              tokens = shlex.split(lines[0])
+          except ValueError as exc:
+              reject(f"Malformed command: {exc}")
+          if not tokens or tokens.pop(0) != "/diffmagic":
+              reject("Command must start with /diffmagic.")
+          selectors = {}
+          for token in tokens:
+              if "=" not in token:
+                  reject(f"Expected key=value selector, got {token!r}.")
+              key, value = token.split("=", 1)
+              if key not in {"lhs", "rhs", "before", "after"} or not value:
+                  reject(f"Unknown or empty selector: {key!r}.")
+              if key in selectors:
+                  reject(f"Duplicate selector: {key}.")
+              selectors[key] = value
+          if bool(selectors.get("lhs")) == bool(selectors.get("before")):
+              reject("Supply exactly one left selector: lhs=URL or before=FULL_SHA.")
+          if bool(selectors.get("rhs")) == bool(selectors.get("after")):
+              reject("Supply exactly one right selector: rhs=URL or after=FULL_SHA.")
+          for key in ("before", "after"):
+              if key in selectors and not re.fullmatch(r"[0-9a-fA-F]{40}", selectors[key]):
+                  reject(f"{key} must be a full 40-character commit SHA.")
+              if key in selectors:
+                  selectors[key] = selectors[key].lower()
+          for key in ("lhs", "rhs"):
+              if key not in selectors:
+                  continue
+              u = urllib.parse.urlsplit(selectors[key])
+              parts = [urllib.parse.unquote(p) for p in u.path.split("/") if p]
+              if u.scheme != "https" or u.hostname != "github.com" or u.username or u.password or u.query or u.fragment or len(parts) < 5 or parts[2] != "tree":
+                  reject(f"{key} must be a GitHub tree-directory URL.")
+              if any(p in {"", ".", ".."} or "/" in p or "\\" in p for p in parts):
+                  reject(f"Unsafe {key} directory URL.")
+          with open(os.environ["GITHUB_OUTPUT"], "a") as out:
+              for key in ("lhs", "rhs", "before", "after"):
+                  if key in selectors:
+                      out.write(f"{key}={selectors[key]}\n")
           PY
 
   dispatch-run:
@@ -83,15 +90,13 @@ jobs:
     if: needs.validate-command.result == 'success'
     uses: ./.github/workflows/run-diffmagic.yml
     with:
-      input_mode: ${{ needs.validate-command.outputs.mode }}
-      lhs_url: ${{ needs.validate-command.outputs.lhs_url }}
-      rhs_url: ${{ needs.validate-command.outputs.rhs_url }}
-      before_sha: ${{ needs.validate-command.outputs.before_sha }}
-      after_sha: ${{ needs.validate-command.outputs.after_sha }}
+      lhs: ${{ needs.validate-command.outputs.lhs }}
+      rhs: ${{ needs.validate-command.outputs.rhs }}
+      before: ${{ needs.validate-command.outputs.before }}
+      after: ${{ needs.validate-command.outputs.after }}
       source_repository: ${{ github.repository }}
     permissions:
       contents: read
-      packages: read
 
   post-result:
     needs: [validate-command, dispatch-run]
@@ -126,8 +131,5 @@ jobs:
               `Run ID: ${process.env.RUN_ID}`
             ].join("\n");
             await github.rest.issues.createComment({
-              owner: context.repo.owner,
-              repo: context.repo.repo,
-              issue_number,
-              body
+              owner: context.repo.owner, repo: context.repo.repo, issue_number, body
             });
