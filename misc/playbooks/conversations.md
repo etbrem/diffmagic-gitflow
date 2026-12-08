@@ -117,7 +117,7 @@ A phase passes only when its predeclared criteria are met and supported by linke
 
 ## 9. Maintenance and safety
 
-- Keep bootstrap documents short; move detail to focused files.
+- Keep bootstrap documents short; move detail to focused topic files.
 - Prefer links over repeated descriptions.
 - Keep PROGRESS a current snapshot; put chronology in EVIDENCE or a changelog.
 - Avoid premature abstractions, catch-all files and speculative folders.
