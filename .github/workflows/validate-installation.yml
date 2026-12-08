@@ -58,6 +58,8 @@ jobs:
           test "$(git -C difftastic_for_diffmagic rev-parse HEAD)" = "5db893726257c79ead436867f4d2e9ec4fbef06d"
           git submodule status change_viewer | grep -q "^-e726e9a64ebe5a889d9015d28ce3e6665394c279"
           test ! -e change_viewer/.git
+          echo "revision=$(git -C diffmagic rev-parse HEAD)" >> "$GITHUB_OUTPUT"
+        id: java-source
 
       - name: Select the public Difftastic diffmagic branch
         id: difftastic-source
@@ -130,7 +132,7 @@ jobs:
           path: |
             Diffmagic/diffmagic/diffmagicmaven/target
             Diffmagic/diffmagic/diffmagicmaven/cp.txt
-          key: ${{ runner.os }}-maven-build-v1-java-21-${{ hashFiles('pom.xml') }}-${{ hashFiles('Diffmagic/diffmagic/diffmagicmaven/pom.xml') }}-${{ hashFiles('Diffmagic/diffmagic/diffmagicmaven/src/**') }}-${{ hashFiles('Diffmagic/diffmagic/diffmagicmaven/**/pom.xml') }}-${{ hashFiles('Diffmagic/diffmagic/diffmagicmaven/.mvn/**') }}
+          key: ${{ runner.os }}-maven-build-v1-java-21-${{ hashFiles('pom.xml') }}-${{ hashFiles('Diffmagic/diffmagic/diffmagicmaven/pom.xml') }}-${{ hashFiles('Diffmagic/diffmagic/diffmagicmaven/src/**') }}-${{ hashFiles('Diffmagic/diffmagic/diffmagicmaven/**/pom.xml') }}-${{ hashFiles('Diffmagic/diffmagic/diffmagicmaven/.mvn/**') }}-${{ steps.java-source.outputs.revision }}
 
       - name: Report Maven build-cache result
         env:
