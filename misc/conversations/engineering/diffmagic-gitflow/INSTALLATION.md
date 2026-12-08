@@ -182,16 +182,17 @@ The workflow `.github/workflows/validate-installation.yml` is intended to reprod
 
 Its current sequence is:
 
-1. Check out this Gitflow repository so the committed root `pom.xml` is available.
-2. Install Maven, native build prerequisites and the distribution-provided `python3-networkx` package.
-3. Clone the public umbrella at `cd663e03084108d6290bf93d6c46629e6d3d5b60`; initialize only `diffmagic` and `difftastic_for_diffmagic`; leave the `change_viewer` gitlink uninitialized.
-4. Fetch/check out the public Difftastic `diffmagic` branch and record its resolved HEAD.
-5. Build Difftastic with Rust 1.75.0.
-6. Copy the repository-root `pom.xml` into `Diffmagic/diffmagic/diffmagicmaven/pom.xml`, then build with Temurin Java 21.
-7. Fetch only `change_viewer/diff-files/` at the pinned fixture commit and stage the Kafka pair.
-8. Create the known temporary WSL-path symlink on the ephemeral runner, execute Maven's `compile exec:java`, and fail the job if expected output files are missing or empty.
+1. Check out this Gitflow repository for the workflow, staging tests and authoritative root `pom.xml`.
+2. Install system prerequisites, set up Temurin Java 21 with Maven dependency caching, and install Rust 1.75.0.
+3. Resolve the public Difftastic `diffmagic` branch SHA using `git ls-remote`; use the pinned Java source revision `aa35f2546c879a247102c7b7365a818cab32f572`. This does not clone either repository.
+4. Restore the customized Difftastic executable cache and Maven compiled-output cache before any upstream source checkout.
+5. On a cache miss only, fetch the exact corresponding source commit and build. On a hit, skip both the source checkout and the build. Cache keys preserve the previously saved v1 entries and include exact source/toolchain/build-input identity.
+6. Assemble the minimal runtime: restore the cached executable/classes, install the root POM, and download only `diffmagic.sh`, `novel_components.py` and `precompute_diffs.py` at their exact recorded source revisions. Recreate the known temporary WSL-path symlink on the ephemeral runner.
+7. Sparse-check out only `change_viewer/diff-files/` at the pinned fixture commit, stage the Kafka pair, run Maven's `exec:java`, validate the seven required outputs and upload the curated artifact.
 
-The workflow is a validation harness, not the production runtime or issue-command executor. It deliberately uses the same absolute-path workaround as the local run; this does not close the portable-path issue. Run `48115315642` completed the build and pipeline before artifact staging existed. Run `48123925390` later completed the build and pipeline but failed at staging due to the obsolete extra-file requirement; no artifact was uploaded. The PR now uses the seven-output contract and adds build-product caching, both awaiting fresh validation.
+Run [48134729264](https://github.com/etbrem/diffmagic-gitflow/actions/runs/48134729264) (#28) validated this sequence with both compiled-product caches restored. The Difftastic and Java source checkout steps and both build steps were skipped; the only upstream repository clone was the sparse fixture checkout. The three small runtime scripts were downloaded individually. The Kafka pipeline and artifact upload succeeded. The run #28 artifact was downloaded and inspected: exactly 10 files, nine of nine manifest checksums correct, and no source tree, `.git`, unrelated files or `output.json`.
+
+The workflow is a validation harness, not the production runtime or issue-command executor. It still uses the known absolute-path workaround; this does not close the portable-path issue. Earlier runs #12 and #21 are historical evidence: #12 exposed the obsolete extra-file requirement, while #21 verified the corrected artifact contract on a cold build. Run #28 validates the final cache-first flow with warm caches.
 
 ### Output contract and future artifact
 
@@ -203,6 +204,19 @@ Run `48115315642` established the exact root output directory as `Diffmagic/diff
 - `precomputed_diffs.json`.
 
 The artifact helper stages only those seven files under `outputs/`; it does not search the checkout recursively or include unrelated root files. It also includes `input-diff.patch` and `provenance.txt`, plus `manifest.json`.
+
+### Build-product cache behavior
+
+The workflow caches only these compiled products:
+
+- `Diffmagic/difftastic_for_diffmagic/target/release/difft`;
+- `Diffmagic/diffmagic/diffmagicmaven/target/classes` and generated `cp.txt`.
+
+Maven dependencies are cached separately by `actions/setup-java`. No upstream source tree, `.git`, Cargo registry, workspace, fixture, generated pipeline output or final artifact is part of a cache.
+
+The Difftastic cache is keyed by runner OS/architecture, Rust 1.75.0 and the exact public `diffmagic` branch commit. The existing cache fingerprint for the audited commit is retained so the workflow can reuse the already-saved v1 cache; any other branch commit produces a different key. The Maven compiled-output cache is keyed by runner, Java 21, the committed root POM hash, the exact Java source commit and Maven version. There are no broad restore-key fallbacks.
+
+The cache restore steps precede source checkout. On an exact hit, the corresponding Java/Difftastic source checkout and build are skipped. The workflow still retrieves the Kafka fixture and the three runtime scripts required by `Main`; this is deliberately narrower than checking out either full source repository. Run #28 proves both compiled caches hit and the pipeline still executes successfully.
 
 ### Artifact identity and publication
 
