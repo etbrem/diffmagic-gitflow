@@ -58,6 +58,13 @@ def api_json(path: str, token: str | None) -> dict:
         raise MaterializeError(f"GitHub API returned invalid JSON for {path}") from exc
 
 
+def api_tree(path: str, token: str | None) -> dict:
+    tree = api_json(path, token)
+    if tree.get("truncated"):
+        raise MaterializeError(f"Git tree response was truncated at {path}; refusing partial materialization")
+    return tree
+
+
 def safe_relative(value: str) -> PurePosixPath:
     if not value or value.startswith("/") or "\\" in value or "\x00" in value:
         raise MaterializeError(f"Unsafe repository path: {value!r}")
@@ -132,7 +139,7 @@ def walk_tree(repository: str, revision: str, subtree: str, token: str | None) -
     # Walk one level at a time; this avoids GitHub's recursive-tree truncation.
     prefix = safe_relative(subtree).as_posix() if subtree else ""
     for component in PurePosixPath(prefix).parts if prefix else ():
-        tree = api_json(f"/repos/{owner}/{repo}/git/trees/{tree_sha}", token)
+        tree = api_tree(f"/repos/{owner}/{repo}/git/trees/{tree_sha}", token)
         entry = next((e for e in tree.get("tree", []) if e["path"] == component), None)
         if not entry or entry.get("type") != "tree":
             raise MaterializeError(f"Directory {prefix!r} does not exist at {revision}")
@@ -141,7 +148,7 @@ def walk_tree(repository: str, revision: str, subtree: str, token: str | None) -
     stack = [(tree_sha, "")]
     while stack:
         current_sha, rel_prefix = stack.pop()
-        tree = api_json(f"/repos/{owner}/{repo}/git/trees/{current_sha}", token)
+        tree = api_tree(f"/repos/{owner}/{repo}/git/trees/{current_sha}", token)
         for entry in tree.get("tree", []):
             name = entry["path"]
             safe_relative(name)
