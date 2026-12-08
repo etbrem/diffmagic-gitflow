@@ -163,10 +163,11 @@ def walk_tree(repository: str, revision: str, subtree: str, token: str | None) -
 
 
 def materialize_entries(repository: str, revision: str, entries: list[tuple[str, str]], root: Path,
-                        token: str | None) -> tuple[int, int]:
+                        token: str | None, source_prefix: str = "") -> tuple[int, int]:
     def one(item: tuple[str, str]) -> tuple[str, bytes]:
         path, _blob = item
-        return path, fetch_raw(repository, revision, path, token)
+        source_path = f"{source_prefix}/{path}".strip("/") if source_prefix else path
+        return path, fetch_raw(repository, revision, source_path, token)
     total = 0
     with concurrent.futures.ThreadPoolExecutor(max_workers=MAX_WORKERS) as pool:
         for path, data in pool.map(one, entries):
@@ -285,7 +286,7 @@ def main() -> int:
                 if selector:
                     repository, revision, ref, subtree = parse_directory_url(selector, token)
                     entries = walk_tree(repository, revision, subtree, token)
-                    count, size = materialize_entries(repository, revision, entries, dest, token)
+                    count, size = materialize_entries(repository, revision, entries, dest, token, source_prefix=subtree)
                     stats[side] = {"repository": repository, "revision": revision, "ref": ref,
                                    "directory": subtree, "files": count, "bytes": size}
                 else:
