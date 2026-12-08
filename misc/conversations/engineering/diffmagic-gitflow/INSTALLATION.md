@@ -178,7 +178,7 @@ The earlier evidence text describing version `0.16.0` and edition `2018` was sta
 
 ## GitHub Actions installation validation
 
-The workflow `.github/workflows/validate-installation.yml` is intended to reproduce the known Kafka smoke run on a fresh `ubuntu-24.04` runner.
+The workflow `.github/workflows/install-diffmagic.yml` is intended to reproduce the known Kafka smoke run on a fresh `ubuntu-24.04` runner.
 
 Its current sequence is:
 
