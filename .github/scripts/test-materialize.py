@@ -57,6 +57,33 @@ class MaterializeTests(unittest.TestCase):
             self.assertEqual((root / "src/a/Main.java").read_text(), "data:src/a/Main.java")
             self.assertEqual((root / "test/a/Main.java").read_text(), "data:test/a/Main.java")
 
+    def test_walk_tree_recurses_and_excludes_symlinks_and_gitlinks(self):
+        responses = {
+            "/commits/" + "c" * 40: {"commit":{"tree":{"sha":"root"}}},
+            "/git/trees/root": {"tree":[{"path":"src","type":"tree","sha":"src"}]},
+            "/git/trees/src": {"tree":[
+                {"path":"Main.java","type":"blob","mode":"100644","sha":"a"},
+                {"path":"nested","type":"tree","sha":"nested"},
+                {"path":"link.java","type":"blob","mode":"120000","sha":"link"},
+                {"path":"submodule","type":"commit","mode":"160000","sha":"sub"},
+            ]},
+            "/git/trees/nested": {"tree":[{"path":"Main.java","type":"blob","mode":"100644","sha":"b"}]},
+        }
+        def api(path, _token):
+            for suffix, value in responses.items():
+                if path.endswith(suffix):
+                    return value
+            raise AssertionError(path)
+        with patch.object(m, "api_json", side_effect=api):
+            entries = m.walk_tree("org/repo", "c" * 40, "src", None)
+        self.assertEqual({path for path, _ in entries}, {"Main.java", "nested/Main.java"})
+
+    def test_network_api_failures_are_reported(self):
+        import urllib.error
+        with patch.object(m.urllib.request, "urlopen", side_effect=urllib.error.URLError("offline")), patch.object(m.time, "sleep"):
+            with self.assertRaisesRegex(m.MaterializeError, "Network failure"):
+                m.request("https://api.github.com/test", retries=2)
+
     def test_commit_comparison_only_fetches_changed_paths_and_maps_rename(self):
         changes = [
             {"status":"modified","filename":"src/changed.java"},
