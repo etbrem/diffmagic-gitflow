@@ -50,6 +50,10 @@ This is useful compatibility evidence, but it is not a minimal runtime installer
 - Binary target is named `difft` at `src/main.rs`.
 - It uses vendored tree-sitter grammars, including C/C++ parser build dependencies. Runtime packaging should need the compiled binary, not the Cargo tree or vendor source.
 
+## Headless execution context from prior audit
+
+A recent review of the umbrella Java entry point found that `Main.java` uses JDT's `ASTParser` directly and does not launch the Eclipse IDE. Therefore an Eclipse GUI is not inherently required by the parser architecture. This is prior inspection evidence only: a clean end-to-end headless command has not yet been verified. The runtime audit must still identify all external process, display, filesystem and working-directory assumptions.
+
 ## Current example-runner observations
 
 `validation/run-paper-example.sh`:
