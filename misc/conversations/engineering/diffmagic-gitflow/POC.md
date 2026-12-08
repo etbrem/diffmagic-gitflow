@@ -12,7 +12,7 @@ Proposed syntax (not yet implemented):
 /run-diffmagic <base-sha> <head-sha>
 ```
 
-The POC configuration identifies the source repository. A later consumer template can use a repository variable or an explicit `owner/repo` argument. Do not accept a free-form shell fragment or arbitrary path from the comment.
+The initial POC compares commits in the repository receiving the issue comment (derive this from `github.repository`). A consumer trigger installed in another repository passes that caller repository to the reusable workflow. Keep the source repository out of the comment command initially; if cross-repository comparisons are needed later, add a trusted allowlisted configuration rather than accepting arbitrary repositories from comments. Do not accept a free-form shell fragment or arbitrary path from the comment.
 
 The command should be a single exact line. Reject extra arguments, malformed SHA values, multiline payloads and unsupported syntax. A run is bound to the immutable SHA values parsed from that comment.
 
