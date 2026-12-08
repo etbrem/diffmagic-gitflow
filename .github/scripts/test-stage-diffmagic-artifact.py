@@ -15,7 +15,6 @@ OUTPUTS = (
     "rhs.json",
     "result.txt",
     "log.txt",
-    "output.json",
     "diff_components.json",
     "diff_nodes.json",
     "precomputed_diffs.json",
@@ -81,6 +80,8 @@ def main() -> None:
         examples.mkdir(parents=True)
         (examples / "rhs.json").write_text("STALE EXAMPLE RHS\n", encoding="utf-8")
         (examples / "log.txt").write_text("STALE EXAMPLE LOG\n", encoding="utf-8")
+        # A stale unrelated root file must never enter the curated artifact.
+        (files / "output.json").write_text("unrelated stale file\n", encoding="utf-8")
         for name in OUTPUTS:
             (files / name).write_text(f"ROOT OUTPUT: {name}\n", encoding="utf-8")
 
@@ -99,6 +100,7 @@ def main() -> None:
         assert (first_artifact / "outputs/rhs.json").read_text(encoding="utf-8") == "ROOT OUTPUT: rhs.json\n"
         assert (first_artifact / "outputs/log.txt").read_text(encoding="utf-8") == "ROOT OUTPUT: log.txt\n"
         assert not (first_artifact / "Examples").exists()
+        assert not (first_artifact / "outputs/output.json").exists()
         assert set(manifest["file_checksums_sha256"]) == {
             *(f"outputs/{name}" for name in OUTPUTS), "input-diff.patch", "provenance.txt"
         }
@@ -130,13 +132,14 @@ def main() -> None:
         assert different.returncode == 0, different.stderr
         assert different_outputs["artifact_name"] != name
 
-        (files / "output.json").unlink()
+        # Missing a genuinely required output still fails closed.
+        (files / "diff_nodes.json").unlink()
         missing, missing_parent, _ = run_helper(base, files, label="missing")
         assert missing.returncode != 0
         assert "Required Diffmagic output is missing or empty" in missing.stdout
         assert not missing_parent.exists()
 
-    print("Artifact staging tests passed: default/prefixed naming, identical/different diff identity, exact-root staging, and fail-closed missing output.")
+    print("Artifact staging tests passed: seven required outputs, stale-file exclusion, default/prefixed naming, stable diff identity, exact-root staging, and fail-closed validation.")
 
 
 if __name__ == "__main__":
