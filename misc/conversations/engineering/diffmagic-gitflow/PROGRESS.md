@@ -22,7 +22,7 @@
 - Installation validation passed in run `48115315642`. The artifact changes added after that run have not yet been exercised.
 - Artifact staging requires eight non-empty root-level outputs: `lhs.json`, `rhs.json`, `result.txt`, `log.txt`, `output.json`, `diff_components.json`, `diff_nodes.json`, and `precomputed_diffs.json`. The run `48115315642` log confirmed these exact root-level paths; recursive searching is no longer used.
 - `output.json` was present at the exact `Files/output.json` path in run `48115315642` and is now a required artifact output.
-- The user requested a later artifact step containing outputs such as `lhs.json`, `rhs.json`, `result.txt` (not `results.txt` in the inspected code), `log.txt`, `output.json` if produced, `diff_components.json`, `diff_nodes.json`, and other generated files. This artifact upload is intentionally not added yet.
+- The artifact helper stages exactly the eight verified root-level outputs, the deterministic input diff, provenance, and a manifest. It is implemented on the PR branch; Actions upload validation is pending.
 - The smoke workflow still creates the legacy `/mnt/c/Users/Bitroix/Desktop/Technion/Diff/difftastic` symlink on the ephemeral runner because upstream Rust code hardcodes that path. This reproduces the known local workaround; it is not the portable runtime fix.
 - The root POM is now committed, but the exact POM copied during the user's earlier local run was not captured. CI will test the committed root POM; do not claim that it is byte-identical to the previously copied local file.
 
