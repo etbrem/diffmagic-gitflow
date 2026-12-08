@@ -47,7 +47,7 @@ trap 'rm -f "$diff_file"' EXIT
 set +e
 (
   cd "$FILES_DIR"
-  LC_ALL=C TZ=UTC diff --recursive --unified=3 --new-file --text lhs rhs
+  LC_ALL=C TZ=UTC diff --recursive --unified=3 --new-file --text --label=lhs --label=rhs lhs rhs
 ) > "$diff_file"
 diff_status=$?
 set -e
@@ -118,7 +118,7 @@ manifest = {
         "algorithm": "sha256",
         "full_hash": os.environ["FULL_HASH"],
         "short_hash": os.environ["FULL_HASH"][:16],
-        "input": "GNU diff --recursive --unified=3 --new-file --text lhs rhs, run from the Files directory with LC_ALL=C and TZ=UTC",
+        "input": "GNU diff --recursive --unified=3 --new-file --text --label=lhs --label=rhs lhs rhs, run from the Files directory with LC_ALL=C and TZ=UTC",
         "scope": "This hash identifies the generated diff representation; it is not a hash of the complete input snapshots or filesystem metadata."
     },
     "input_references": {
