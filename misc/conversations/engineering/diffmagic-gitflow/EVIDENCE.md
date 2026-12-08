@@ -1,157 +1,126 @@
 # Source audit and installation evidence
 
 **Audit date:** 2026-12-08  
-**Status:** Public repository metadata, submodule registration and source-path checks verified. Clean clone, build and pipeline execution are NOT YET verified.
+**Status:** Public repository metadata, umbrella submodule registration and source-path checks verified. Clean clone, build and pipeline execution are NOT YET verified.
 
 ## Public repositories and revisions
 
-All four repositories below were verified as public through GitHub repository metadata on 2026-12-08.
-
-| Role | Public repository | Branch / pin | Evidence |
+| Role | Public repository | Revision / use | Evidence |
 |---|---|---|---|
-| Umbrella | Diffmagic/Diffmagic | main = cd663e03084108d6290bf93d6c46629e6d3d5b60 | Current main head; commit message "added submodules" |
-| Java/JDT + Python | Bitroix1/diffmagic | Umbrella gitlink aa35f2546c879a247102c7b7365a818cab32f572 | Exact gitlink in umbrella commit |
-| Difftastic | peleghila/difftastic_for_diffmagic | Umbrella gitlink 5db893726257c79ead436867f4d2e9ec4fbef06d; diffmagic branch observed at c83b1885c57b4fa3ff568e78a789f1ec072904dd | Parent pin lacks diffmagic.sh; branch contains it |
-| Change viewer | Bitroix1/change_viewer | Umbrella gitlink e726e9a64ebe5a889d9015d28ce3e6665394c279 | Exact gitlink in umbrella commit |
+| Umbrella | Diffmagic/Diffmagic | main = `cd663e03084108d6290bf93d6c46629e6d3d5b60` | Current main head; commit message "added submodules" |
+| Java/JDT + Python | Bitroix1/diffmagic | Gitlink `aa35f2546c879a247102c7b7365a818cab32f572` | Exact umbrella gitlink |
+| Difftastic | peleghila/difftastic_for_diffmagic | Gitlink `5db893726257c79ead436867f4d2e9ec4fbef06d`; `diffmagic` branch observed at `c83b1885c57b4fa3ff568e78a789f1ec072904dd` | Parent pin lacks `diffmagic.sh`; branch contains it |
+| Example fixtures only | Bitroix1/change_viewer | `diff-files/` at `e726e9a64ebe5a889d9015d28ce3e6665394c279` | Exact umbrella gitlink; only this subtree is wanted |
 
-The public umbrella main head is cd663e03084108d6290bf93d6c46629e6d3d5b60. Its .gitmodules content is:
+All four repositories are public. The change_viewer repository is **not** a required code dependency and must not be initialized as an umbrella submodule or included in the runtime image.
 
-    [submodule "diffmagic"]
-        path = diffmagic
-        url = https://github.com/Bitroix1/diffmagic
-    [submodule "difftastic_for_diffmagic"]
-        path = difftastic_for_diffmagic
-        url = https://github.com/peleghila/difftastic_for_diffmagic
-    [submodule "change_viewer"]
-        path = change_viewer
-        url = https://github.com/Bitroix1/change_viewer
+## Umbrella submodule repair
 
-GitHub metadata confirms all listed repositories are public. Public source access therefore does not require a PAT. This metadata check is not equivalent to proving a clean clone with no credentials configured.
+The public umbrella previously contained gitlink entries (mode 160000) for `diffmagic`, `difftastic_for_diffmagic` and `change_viewer`, but no `.gitmodules`. Gitlinks store commit IDs, not clone URLs. The repair commit:
 
-## Upstream submodule repair
+- Commit: `cd663e03084108d6290bf93d6c46629e6d3d5b60`
+- Message: `added submodules`
+- Branch: `main`
 
-The public umbrella previously contained gitlink entries (mode 160000) for diffmagic, difftastic_for_diffmagic and change_viewer, but no .gitmodules. Gitlinks store commit IDs, not clone URLs. Without .gitmodules, git clone --recurse-submodules and git submodule update --init --recursive have no URL mapping and cannot initialize those paths.
+added these public URL mappings:
 
-The repair was committed to public Diffmagic/Diffmagic as:
-
-- Commit: cd663e03084108d6290bf93d6c46629e6d3d5b60
-- Message: added submodules
-- Current branch: main
-
-It added .gitmodules and registered the public remotes while retaining these pinned gitlinks:
-
-| Path | Public remote | Pinned commit |
+| Path | Public remote | Gitlink |
 |---|---|---|
 | diffmagic | https://github.com/Bitroix1/diffmagic | aa35f2546c879a247102c7b7365a818cab32f572 |
 | difftastic_for_diffmagic | https://github.com/peleghila/difftastic_for_diffmagic | 5db893726257c79ead436867f4d2e9ec4fbef06d |
 | change_viewer | https://github.com/Bitroix1/change_viewer | e726e9a64ebe5a889d9015d28ce3e6665394c279 |
 
-The commit details, .gitmodules contents and current gitlink values were independently inspected through GitHub's public API. This confirms the repair is present upstream, not that a fresh recursive clone/build has already been tested.
+The commit details, `.gitmodules` content and gitlink values were inspected through GitHub's public API. This confirms the repair is present upstream, not that a fresh checkout/build has been tested.
 
-## Reconstructing the repair
+## Required checkout procedure (no recursive submodules)
 
-The supplied manual recovery procedure for a disposable checkout with confirmed empty/broken gitlink placeholders was:
+Do not run `git clone --recurse-submodules` or `git submodule update --init --recursive`. The only code submodules needed are `diffmagic` and `difftastic_for_diffmagic`:
 
-    cd /path/to/Diffmagic
+```bash
+git clone https://github.com/Diffmagic/Diffmagic.git
+cd Diffmagic
+git checkout cd663e03084108d6290bf93d6c46629e6d3d5b60
+git submodule sync
+git submodule update --init -- diffmagic difftastic_for_diffmagic
+```
 
-    # Only for confirmed empty/broken placeholders in a disposable checkout:
-    rm -rf change_viewer diffmagic difftastic_for_diffmagic
+The `change_viewer` gitlink should remain uninitialized. If recovering an old checkout with missing `.gitmodules`, check out the repair commit, restore `.gitmodules`, synchronize, and initialize only the two required paths.
 
-    git submodule add https://github.com/Bitroix1/diffmagic diffmagic
-    git -C diffmagic checkout aa35f2546c879a247102c7b7365a818cab32f572
+The earlier manual `git submodule add` recovery procedure is not part of normal installation. It is only relevant to reconstructing a disposable checkout whose gitlink metadata/configuration is damaged; never delete populated user work.
 
-    git submodule add https://github.com/peleghila/difftastic_for_diffmagic difftastic_for_diffmagic
-    git -C difftastic_for_diffmagic checkout 5db893726257c79ead436867f4d2e9ec4fbef06d
+## Fetching the change-viewer examples only
 
-    git submodule add https://github.com/Bitroix1/change_viewer change_viewer
-    git -C change_viewer checkout e726e9a64ebe5a889d9015d28ce3e6665394c279
+The required examples are at:
 
-    git add .gitmodules change_viewer diffmagic difftastic_for_diffmagic
-    git commit -m "added submodules"
+`https://github.com/Bitroix1/change_viewer/tree/e726e9a64ebe5a889d9015d28ce3e6665394c279/diff-files`
 
-For a fresh clone after the upstream repair:
+Fetch only that subtree, for example:
 
-    git clone --recurse-submodules https://github.com/Diffmagic/Diffmagic.git
-    cd Diffmagic
-    git submodule update --init --recursive
+```bash
+git clone --filter=blob:none --no-checkout https://github.com/Bitroix1/change_viewer.git change_viewer-examples
+git -C change_viewer-examples sparse-checkout init --cone
+git -C change_viewer-examples sparse-checkout set diff-files
+git -C change_viewer-examples checkout --detach e726e9a64ebe5a889d9015d28ce3e6665394c279
+```
 
-For an existing checkout where gitlinks remain but .gitmodules is missing, after checking out the repair commit:
+Combine these examples with `difftastic_for_diffmagic/Files/` from the Difftastic `diffmagic` branch as a validation corpus. First inventory both layouts, preserve provenance, and handle filename collisions explicitly. Do not build change_viewer, initialize its umbrella submodule, or copy its other application/source files.
 
-    git checkout HEAD -- .gitmodules
-    git submodule sync --recursive
-    git submodule update --init --recursive
+## Difftastic compatibility
 
-Do not run the destructive rm -rf commands against populated submodules or uncommitted user work. A normal fresh clone should not need manual git submodule add commands after the fix.
+The umbrella expects a `difftastic/` directory although the submodule is named `difftastic_for_diffmagic`:
 
-## Additional runtime compatibility steps
+```bash
+ln -sfn difftastic_for_diffmagic difftastic
+```
 
-After submodules populate, the umbrella's scripts expect a directory named difftastic, while the submodule directory is named difftastic_for_diffmagic:
+The parent-pinned Difftastic commit `5db8937...` does not contain `diffmagic.sh`; the public `diffmagic` branch does. At audit time, that branch head was `c83b1885c57b4fa3ff568e78a789f1ec072904dd`, and the script was present there.
 
-    ln -sfn difftastic_for_diffmagic difftastic
+```bash
+git -C difftastic_for_diffmagic fetch origin
+git -C difftastic_for_diffmagic checkout diffmagic
+git -C difftastic_for_diffmagic rev-parse HEAD
+```
 
-The parent-pinned Difftastic commit 5db8937... does not contain diffmagic.sh; fetching that path at the commit returns 404. The public Difftastic diffmagic branch does contain it. At audit time:
-- branch diffmagic existed;
-- branch head was c83b1885c57b4fa3ff568e78a789f1ec072904dd;
-- diffmagic.sh was present at the branch head.
+The branch is mutable. Record the resulting SHA and use it as the immutable build input; the observed head is not yet a validated final pin.
 
-The supplied compatibility procedure is:
-
-    git -C difftastic_for_diffmagic fetch origin
-    git -C difftastic_for_diffmagic checkout diffmagic
-
-The branch name is mutable. The installer must record the resulting git rev-parse HEAD and use that immutable SHA as build provenance. The observed c83b188... is not yet accepted as the final pin until clean-install validation succeeds.
-
-## Existing pipeline observations to retain
+## Existing pipeline observations
 
 ### Umbrella developer installer
 
-The .cursor/cloud-agent-install-manual.sh script installs a broad Ubuntu/Debian toolchain: C/C++ compilers, Java (Temurin 21 with fallback), Maven, Rust stable, Python/networkx and supporting tools. It also writes system profile configuration, adjusts Maven compiler settings, sets Rust linker flags, creates a python symlink for a Java subprocess assumption, links workspace forks or initializes submodules, handles a nested Dart parser submodule URL issue, and invokes a JSON-path setup helper.
-
-This is compatibility evidence, not a production runtime installer. Do not copy it wholesale into the final image.
+`.cursor/cloud-agent-install-manual.sh` installs a broad Ubuntu/Debian toolchain (C/C++, Java, Maven, Rust, Python/networkx and supporting tools), modifies system profile/Maven/Rust settings, creates a `python` symlink for a Java subprocess assumption, links workspace forks or initializes submodules, handles a nested Dart parser submodule URL issue, and invokes a JSON-path setup helper. This is compatibility evidence, not a production installer. Do not copy it wholesale.
 
 ### Java/Python project
 
-- Maven project: diffmagicmaven/pom.xml.
-- Artifact coordinates: com.diffmagic:diffmagicmaven:0.0.1-SNAPSHOT.
-- Inspected POM declares Java release 17, Eclipse JDT Core 3.44.0, Gson 2.8.9, org.json 20231013 and JUnit 4.13.2 (test scope).
-- Python scripts include novel_components.py, precompute_diffs.py and structural_match_adapter.py.
+- Maven project: `diffmagicmaven/pom.xml`.
+- Artifact: `com.diffmagic:diffmagicmaven:0.0.1-SNAPSHOT`.
+- POM declares Java release 17, Eclipse JDT Core 3.44.0, Gson 2.8.9, org.json 20231013 and JUnit 4.13.2 (test scope).
+- Python scripts include `novel_components.py`, `precompute_diffs.py` and `structural_match_adapter.py`.
 - The structural adapter is not the intended pipeline. Preserve the legacy semantic path.
-- Do not copy Maven target/ wholesale without identifying required runtime classes.
 
 ### Difftastic
 
-- Cargo package difftastic, version 0.16.0, Rust edition 2018.
-- Binary target difft at src/main.rs.
+- Cargo package `difftastic`, version 0.16.0, Rust edition 2018.
+- Binary target `difft` at `src/main.rs`.
 - Uses vendored tree-sitter grammars; final runtime should need the compiled binary, not Cargo source/cache trees.
 
-### Headless execution
+### Headless execution and example runner
 
-A prior review found that the Java entry point uses JDT's ASTParser directly and does not inherently launch the Eclipse IDE. A clean end-to-end headless run is still unverified; inspect all subprocess, display, filesystem and working-directory assumptions.
+The Java entry point uses JDT's ASTParser directly and does not inherently launch Eclipse IDE; a clean end-to-end headless run remains unverified.
 
-### Example runner
-
-validation/run-paper-example.sh:
-- stages lhs/ and rhs/ under difftastic/Files;
-- calls setup-difft-json-paths.sh for a hardcoded Windows JSON path workaround;
-- invokes Maven to build a classpath at runtime;
-- invokes Java Main;
-- uses || true, potentially hiding failure;
-- copies a set of result files.
-
-Replace runtime compilation and permissive failure handling only after tracing the actual call graph and output requirements.
+`validation/run-paper-example.sh` stages `lhs/` and `rhs/` under `difftastic/Files`, calls `setup-difft-json-paths.sh` for a hardcoded Windows JSON path workaround, invokes Maven to construct a classpath at run time, invokes Java `Main`, uses `|| true` (potentially masking failure), and copies result files. Trace the full call graph and replace build-at-run-time/permissive failure handling only after confirming the contract.
 
 ## Remaining validation
 
-- [ ] Fresh recursive clone of public umbrella with no credentials configured.
-- [ ] Verify all submodule origins, gitlinks and checked-out SHAs.
-- [ ] Verify difftastic symlink.
-- [ ] Checkout Difftastic diffmagic branch; record immutable resulting SHA and verify diffmagic.sh.
-- [ ] Determine whether change_viewer is needed in the runtime image.
+- [ ] Fresh public umbrella clone with no credentials configured.
+- [ ] Initialize only `diffmagic` and `difftastic_for_diffmagic`; verify `change_viewer` remains uninitialized.
+- [ ] Verify origins, gitlink SHAs, clean working trees and the compatibility symlink.
+- [ ] Fetch only `change_viewer/diff-files` at the pinned commit and combine its examples with Difftastic's `Files/` corpus.
+- [ ] Checkout Difftastic `diffmagic` branch; record immutable SHA and verify `diffmagic.sh`.
 - [ ] Build Java, Difftastic and Python runtime components in a clean environment.
-- [ ] Run a known fixture headlessly and inspect outputs.
-- [ ] Build final image and inspect it for source/build leftovers.
+- [ ] Run the combined known-example corpus headlessly and inspect outputs.
+- [ ] Build final image; verify no source/build leftovers or change_viewer application code.
 - [ ] Verify execution does not clone sources or compile during runtime.
 
-## Existing issue-comment gitflow precedent (future phase)
+## Existing issue-comment Gitflow precedent (future phase)
 
-The xMix workflow listens to issue_comment: created, uses exact commands, validates author association and issue state, pins a full commit SHA, uses read-only permissions and isolates its private dependency-fetch job from execution. Reuse the general validation/security pattern later; do not bring private xMix dependencies into Diffmagic installation.
+The xMix workflow uses exact commands, author-association validation, full SHA pinning, least privilege and separation of dependency-fetch from execution. Reuse the generic pattern later; do not bring private xMix dependencies into Diffmagic installation.
