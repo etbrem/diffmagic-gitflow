@@ -161,16 +161,17 @@ The structural-export adapter is not part of the required execution path.
 
 `Main.executeScript()` records nonzero subprocess exits as warnings, catches process-start errors and continues. The outer `main()` catches exceptions and prints a stack trace without setting a nonzero process exit code. The shell wrapper likewise does not reliably propagate individual `difft` failures. A run wrapper must validate required outputs and propagate failure explicitly.
 
-## Output inventory (source-derived, not runtime-verified)
+## Output inventory (runtime-verified)
 
-The code paths indicate these files:
+Run #28 completed the Kafka pipeline and exact-root artifact validation. The seven required non-empty outputs are:
+
 - `lhs.json`, `rhs.json` — Java syntax and name-resolution output;
 - `log.txt` — Java entry-point log;
-- `result.txt` — Difftastic semantic diff text;
+- `result.txt` — customized Difftastic semantic diff text;
 - `diff_components.json`, `diff_nodes.json` — Python semantic post-processing;
 - `precomputed_diffs.json` — Python file-level diff output.
 
-The exact required/optional contract, formats, non-empty expectations and failure behavior must be established by a successful run. Do not report these as verified generated outputs yet.
+The workflow deliberately does not require `output.json`; it is not a real output of this pipeline. Run #28 artifact inspection confirmed all seven files are present directly under the staged `outputs/` directory and non-empty.
 
 ## Local clean-clone attempt and blocker
 
@@ -252,4 +253,24 @@ The temporary WSL absolute-path symlink remains a validation workaround. A porta
 
 ## Build-cache design (PR #2 current implementation)
 
-The workflow uses native GitHub Actions cache snapshots rather than assuming a persistent hosted-runner volume. The customized Difftastic executable is keyed by runner OS/architecture, Rust 1.75.0, exact Difftastic branch commit and Cargo manifest/lockfile hashes. Maven's local dependency repository is cached separately by setup-java; compiled Maven `target/` outputs and generated classpath are keyed by exact Java submodule source revision, committed POM hash and Java 21. Cache misses run the corresponding full build; hits skip those build commands, validate the restored Difftastic executable/classpath, and still execute the actual Kafka pipeline. No source trees, `.git` directories, workspaces, fixtures, final outputs or artifacts are cached. Exact keys only (no restore-key fallback) prevent stale compiled products crossing source/configuration revisions. Version prefixes provide manual invalidation.
+The workflow uses native GitHub Actions caches, not persistent runner disks. The cache contents are limited to the customized Difftastic executable and Maven `target/classes` plus `cp.txt`. Maven dependencies are cached separately by setup-java. No source trees, `.git`, workspaces, fixtures, generated outputs or final artifacts are cached.
+
+Cache restores now occur before upstream source checkout. The Difftastic cache is keyed by OS/architecture, Rust 1.75.0 and the exact public `diffmagic` branch SHA. For the audited SHA `c83b1885c57b4fa3ff568e78a789f1ec072904dd`, the existing v1 cache fingerprint is retained to reuse the previously saved binary; other source SHAs get distinct keys. The Maven compiled-output cache key includes OS, Java 21, root POM hash, exact Java source SHA and Maven version. There are no broad restore-key fallbacks.
+
+On a cache hit, Difftastic and Java source checkouts are skipped, as are `cargo build --release` and `mvn package`. The workflow still downloads the three small runtime scripts at the exact recorded source revisions and sparse-checks out only the pinned `change_viewer/diff-files/` fixture subtree. Run #28 verified both compiled-product cache hits, skipped source/build steps, executed the Kafka pipeline, and uploaded the artifact.
+
+
+## Final cache-first workflow validation — run #28
+
+[GitHub Actions run 48134729264](https://github.com/etbrem/diffmagic-gitflow/actions/runs/48134729264), commit `559f0aa7b647af66feee2b1a77b04b88bb73ce76`, completed successfully.
+
+The logs establish:
+
+- Maven dependency cache hit: `setup-java-Linux-x64-maven-242103ba1cbec3b9ba399171296431bdb8ca45d3a9e9f81bb5c0770e39b5897b`.
+- Difftastic executable cache hit: `Linux-X64-difftastic-release-v1-rust-1.75.0-c83b1885c57b4fa3ff568e78a789f1ec072904dd-24bcd2baceadf646e19b0120ea9efe62b6a62676e7c1913addbc1cd5c030c394`.
+- Maven compiled-output cache hit: `Linux-maven-build-v1-java-21-242103ba1cbec3b9ba399171296431bdb8ca45d3a9e9f81bb5c0770e39b5897b-242103ba1cbec3b9ba399171296431bdb8ca45d3a9e9f81bb5c0770e39b5897b-537c593de0d0445b8209e0d117db79f6dbcf4dcaf9ccc11d5aa6fcb7cb4f2dde-242103ba1cbec3b9ba399171296431bdb8ca45d3a9e9f81bb5c0770e39b5897b--aa35f2546c879a247102c7b7365a818cab32f572--1mApache-Maven-3.8.7-m-`.
+- Both source checkout steps and both build steps were `skipped`.
+- The only repository clone was the filtered sparse checkout of `Bitroix1/change_viewer` for the pinned fixture. The Difftastic and Java runtime scripts were fetched individually at their recorded commits.
+- Provenance recorded `Difftastic cache hit: true` and `Maven compiled-output cache hit: true`.
+
+Artifact `diffmagic-f7874c544ec8fefc` (ID `16201971698`) was uploaded. Its downloaded ZIP contains exactly 10 files: seven required outputs, `input-diff.patch`, `provenance.txt` and `manifest.json`. All nine manifest checksums match; `output.json`, source trees, `.git` and unrelated files are absent. The artifact's full input-diff hash is `f7874c544ec8fefc919af841b4f4f4f848cce367ed88273b4e0013f8ef0000dd`.
