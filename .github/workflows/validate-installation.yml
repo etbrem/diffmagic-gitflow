@@ -122,6 +122,13 @@ jobs:
           install -D -m 0644 "$GITHUB_WORKSPACE/pom.xml" "$GITHUB_WORKSPACE/Diffmagic/diffmagic/diffmagicmaven/pom.xml"
           cmp "$GITHUB_WORKSPACE/pom.xml" "$GITHUB_WORKSPACE/Diffmagic/diffmagic/diffmagicmaven/pom.xml"
 
+      - name: Record Maven tool version for cache identity
+        id: maven-version
+        run: |
+          version="$(mvn -version | head -n 1 | tr -cs 'A-Za-z0-9._-' '-')"
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          echo "Maven cache toolchain component: $version"
+
       # Maven's dependency repository is cached separately by setup-java.
       # This second cache contains only project build outputs/classpath, and its
       # exact key includes the Java source revision, POM content, JDK and Maven.
@@ -132,7 +139,7 @@ jobs:
           path: |
             Diffmagic/diffmagic/diffmagicmaven/target
             Diffmagic/diffmagic/diffmagicmaven/cp.txt
-          key: ${{ runner.os }}-maven-build-v1-java-21-${{ hashFiles('pom.xml') }}-${{ hashFiles('Diffmagic/diffmagic/diffmagicmaven/pom.xml') }}-${{ hashFiles('Diffmagic/diffmagic/diffmagicmaven/src/**') }}-${{ hashFiles('Diffmagic/diffmagic/diffmagicmaven/**/pom.xml') }}-${{ hashFiles('Diffmagic/diffmagic/diffmagicmaven/.mvn/**') }}-${{ steps.java-source.outputs.revision }}
+          key: ${{ runner.os }}-maven-build-v1-java-21-${{ hashFiles('pom.xml') }}-${{ hashFiles('Diffmagic/diffmagic/diffmagicmaven/pom.xml') }}-${{ hashFiles('Diffmagic/diffmagic/diffmagicmaven/src/**') }}-${{ hashFiles('Diffmagic/diffmagic/diffmagicmaven/**/pom.xml') }}-${{ hashFiles('Diffmagic/diffmagic/diffmagicmaven/.mvn/**') }}-${{ steps.java-source.outputs.revision }}-${{ steps.maven-version.outputs.version }}
 
       - name: Report Maven build-cache result
         env:
