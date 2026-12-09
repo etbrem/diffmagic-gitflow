@@ -44,7 +44,7 @@ const cacheSession = buildPendingCacheSession({
   requestId,
   workflowId: 77,
   dispatchRef: 'main',
-  dispatchRefSha
+  dispatchRefSha: 'd'.repeat(40)
 });
 check(validateCacheSession(cacheSession)?.mode === 'cache', 'cache-session-valid', 'cache run has an independent resumable session');
 check(validateCacheSession({ ...cacheSession, mode: 'compare' }) === null, 'cache-session-mode-guard', 'cache session rejects a comparison session');
