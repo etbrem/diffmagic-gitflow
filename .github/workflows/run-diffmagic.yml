@@ -123,10 +123,12 @@ jobs:
               raise SystemExit("artifact_prefix must be 1-32 alphanumeric/hyphen characters.")
           PY
 
-      - name: Install runtime prerequisites
+      - name: Verify runner-provided runtime utilities
         run: |
-          sudo apt-get update
-          sudo apt-get install -y git curl python3 python3-networkx maven diffutils
+          set -euo pipefail
+          for command in git curl python3 diff sha256sum; do
+            command -v "$command" >/dev/null || { echo "::error::Required runner utility is unavailable: $command"; exit 1; }
+          done
 
       - name: Set up Java 21 and Maven dependency cache
         uses: actions/setup-java@v4
@@ -134,6 +136,44 @@ jobs:
           distribution: temurin
           java-version: "21"
           cache: maven
+          cache-dependency-path: .diffmagic-central/pom.xml
+
+      - name: Resolve runtime dependency identity
+        id: runtime
+        run: |
+          python_version="$(python3 -c 'import sys; print(f"{sys.version_info.major}.{sys.version_info.minor}")')"
+          echo "python_version=$python_version" >> "$GITHUB_OUTPUT"
+
+      - name: Restore runtime dependency cache
+        id: runtime-deps-cache
+        uses: actions/cache@v4
+        with:
+          path: |
+            Diffmagic/runtime/apache-maven-3.8.7
+            Diffmagic/runtime/python-site-packages
+          key: ${{ runner.os }}-${{ runner.arch }}-diffmagic-runtime-v1-python-${{ steps.runtime.outputs.python_version }}-networkx-2.8.8-maven-3.8.7
+
+      - name: Fail clearly if runtime dependency cache is unavailable
+        env:
+          RUNTIME_HIT: ${{ steps.runtime-deps-cache.outputs.cache-hit }}
+          MAVEN_HOME: ${{ github.workspace }}/Diffmagic/runtime/apache-maven-3.8.7
+          PYTHON_SITE_PACKAGES: ${{ github.workspace }}/Diffmagic/runtime/python-site-packages
+        run: |
+          set -euo pipefail
+          if [ "$RUNTIME_HIT" != true ]; then
+            echo "::error::Diffmagic runtime dependency cache miss. Run the explicit cache-preparation workflow for this repository; comparison will not install packages or build dependencies."
+            exit 1
+          fi
+          test -x "$MAVEN_HOME/bin/mvn"
+          "$MAVEN_HOME/bin/mvn" -version | grep -F "Apache Maven 3.8.7"
+          PYTHONPATH="$PYTHON_SITE_PACKAGES${PYTHONPATH:+:$PYTHONPATH}" python3 - <<'PY'
+          import networkx
+          if networkx.__version__ != "2.8.8":
+              raise SystemExit(f"Expected networkx 2.8.8, found {networkx.__version__}")
+          print(f"Validated networkx {networkx.__version__}.")
+          PY
+          echo "$MAVEN_HOME/bin" >> "$GITHUB_PATH"
+          echo "PYTHONPATH=$PYTHON_SITE_PACKAGES${PYTHONPATH:+:$PYTHONPATH}" >> "$GITHUB_ENV"
 
       - name: Resolve exact Difftastic source revision
         id: source
@@ -150,6 +190,37 @@ jobs:
           echo "difftastic_revision=$revision" >> "$GITHUB_OUTPUT"
           echo "difftastic_cache_fingerprint=$fingerprint" >> "$GITHUB_OUTPUT"
           echo "java_revision=aa35f2546c879a247102c7b7365a818cab32f572" >> "$GITHUB_OUTPUT"
+
+      - name: Prepare runtime script destinations
+        run: |
+          mkdir -p Diffmagic/difftastic_for_diffmagic Diffmagic/diffmagic
+
+      - name: Restore pinned runtime scripts
+        id: runtime-scripts-cache
+        uses: actions/cache@v4
+        with:
+          path: |
+            Diffmagic/difftastic_for_diffmagic/diffmagic.sh
+            Diffmagic/diffmagic/novel_components.py
+            Diffmagic/diffmagic/precompute_diffs.py
+          key: ${{ runner.os }}-${{ runner.arch }}-diffmagic-runtime-scripts-v1-${{ steps.source.outputs.difftastic_revision }}-${{ steps.source.outputs.java_revision }}
+
+      - name: Fail clearly if pinned runtime scripts are unavailable
+        env:
+          SCRIPTS_HIT: ${{ steps.runtime-scripts-cache.outputs.cache-hit }}
+        run: |
+          set -euo pipefail
+          if [ "$SCRIPTS_HIT" != true ]; then
+            echo "::error::Pinned Diffmagic runtime scripts cache miss. Run the explicit cache-preparation workflow for this repository; comparison will not download or build missing runtime inputs."
+            exit 1
+          fi
+          test -s Diffmagic/difftastic_for_diffmagic/diffmagic.sh
+          test -s Diffmagic/diffmagic/novel_components.py
+          test -s Diffmagic/diffmagic/precompute_diffs.py
+          chmod +x Diffmagic/difftastic_for_diffmagic/diffmagic.sh
+          ln -sfn difftastic_for_diffmagic Diffmagic/difftastic
+          sudo mkdir -p /mnt/c/Users/Bitroix/Desktop/Technion/Diff
+          sudo ln -sfn "$GITHUB_WORKSPACE/Diffmagic/difftastic" /mnt/c/Users/Bitroix/Desktop/Technion/Diff/difftastic
 
       - name: Record Maven version for exact cache identity
         id: maven
@@ -212,21 +283,6 @@ jobs:
         run: |
           install -D -m 0644 "$GITHUB_WORKSPACE/.diffmagic-central/pom.xml" Diffmagic/diffmagic/diffmagicmaven/pom.xml
           cmp .diffmagic-central/pom.xml Diffmagic/diffmagic/diffmagicmaven/pom.xml
-
-      - name: Assemble minimal pinned runtime scripts
-        env:
-          DIFFTASTIC_REVISION: ${{ steps.source.outputs.difftastic_revision }}
-          JAVA_REVISION: ${{ steps.source.outputs.java_revision }}
-        run: |
-          set -euo pipefail
-          mkdir -p Diffmagic/difftastic_for_diffmagic/Files Diffmagic/diffmagic
-          curl --fail --silent --show-error --location "https://raw.githubusercontent.com/peleghila/difftastic_for_diffmagic/$DIFFTASTIC_REVISION/diffmagic.sh" -o Diffmagic/difftastic_for_diffmagic/diffmagic.sh
-          curl --fail --silent --show-error --location "https://raw.githubusercontent.com/Bitroix1/diffmagic/$JAVA_REVISION/novel_components.py" -o Diffmagic/diffmagic/novel_components.py
-          curl --fail --silent --show-error --location "https://raw.githubusercontent.com/Bitroix1/diffmagic/$JAVA_REVISION/precompute_diffs.py" -o Diffmagic/diffmagic/precompute_diffs.py
-          chmod +x Diffmagic/difftastic_for_diffmagic/diffmagic.sh
-          ln -sfn difftastic_for_diffmagic Diffmagic/difftastic
-          sudo mkdir -p /mnt/c/Users/Bitroix/Desktop/Technion/Diff
-          sudo ln -sfn "$GITHUB_WORKSPACE/Diffmagic/difftastic" /mnt/c/Users/Bitroix/Desktop/Technion/Diff/difftastic
 
       - name: Materialize requested LHS and RHS inputs
         id: materialize
