@@ -1,6 +1,6 @@
 # Caller-owned Check Run publisher
 
-**Status: design only. The integration test is UNPROVEN.** No workflow was modified, no Check Run was created and no GitHub API call was made. This document describes a separate publisher job in the consumer's thin caller workflow. It does not change the reusable execution workflow, `materialize.py`, the staging script or the pipeline.
+**Status: INCOMPLETE.** The design was copied into a test workflow and exercised live: a Check Run was created and updated, but only with a placeholder viewer URL (`https://viewer.invalid/diffmagic/`), never a real viewer URL. This document describes a separate publisher job in the consumer's thin caller workflow. It does not change the reusable execution workflow, `materialize.py`, the staging script or the pipeline. Evidence: [LIVE_TESTS.md](LIVE_TESTS.md).
 
 Related documents: [DISTRIBUTION.md](DISTRIBUTION.md), [GITHUB_PAGES.md](GITHUB_PAGES.md), [REPORT_SCHEMA.md](REPORT_SCHEMA.md), [SECURITY.md](SECURITY.md), [DECISIONS.md](DECISIONS.md).
 
@@ -269,7 +269,18 @@ The fixed Check Run name is `Diffmagic report`. The `external_id` is `diffmagic:
 
 This makes a manual re-run of the same job update the same Check Run instead of duplicating it. It does not attempt to reconcile genuinely different `external_id` values; each attempt is intentionally distinct. If the listing or update fails, the step emits a warning and leaves the existing summary in place; it does not create a duplicate as a retry. A future integration test should verify the update path with a deliberate re-run of the same attempt (for example a job retry) and confirm the Check Run count stays at one.
 
-## Integration test plan (UNPROVEN)
+## Live results (INCOMPLETE)
+
+Run [48182184477](https://github.com/etbrem/diffmagic-gitflow/actions/runs/48182184477), with the example copied into a test workflow and a placeholder viewer URL:
+
+- Check Run 147888469130 created: `external_id diffmagic:48182184477:1`, conclusion neutral, head SHA `fcdaaef`; job permissions only `actions: read` + `checks: write`; the job-summary step ran before the Checks call.
+- Same-attempt re-publish (publish step executed twice in one attempt) updated the same Check Run 147888469130; exactly one check run existed for that `external_id`.
+- Workflow rerun attempt 2 created Check Run 147889856810 with `external_id diffmagic:48182184477:2`. The check-runs list needs `filter=all` to show both.
+- Finding: a whole-workflow rerun deleted the attempt-1 artifact (metadata/download `404`), so older-attempt Check Runs go stale. The viewer must handle "artifact gone"; a design decision to mark older check runs superseded is not implemented.
+
+Never exercised live: a real viewer URL, fork-PR skip, deliberate publication failure (no `checks:write`), and expired-artifact handling.
+
+## Integration test plan (INCOMPLETE)
 
 1. Use a disposable consumer repository and a same-repository PR. Confirm the reusable run succeeds and `artifact_name` is non-empty.
 2. Confirm the publisher job requests only `actions: read` and `checks: write` and creates exactly one Check Run on the PR head SHA.
@@ -282,7 +293,7 @@ This makes a manual re-run of the same job update the same Check Run instead of 
 9. Open a fork PR and confirm the publisher is skipped and no write token is used.
 10. Inspect the run log and Check Run payload for tokens, signed URLs, source text or report JSON. None may appear.
 
-Every step above is **UNPROVEN** in this environment.
+Steps 1–3 (run/artifact, single Check Run, same-attempt update) and step 7 (distinct attempt/external ID) are live-verified with a placeholder viewer URL. Steps 4–6 and 8–10 (summary-before-checks capture under failure, deliberate publish failure, expired artifact, fork-PR skip, payload hygiene) remain **UNPROVEN/DEFERRED**. A real viewer URL is also still pending. See [LIVE_TESTS.md](LIVE_TESTS.md).
 
 ## Out of scope
 

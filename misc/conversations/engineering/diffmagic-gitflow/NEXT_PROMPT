@@ -1,19 +1,20 @@
 Diffmagic Gitflow — Continue Consumer Integration Proofs
 
-Repository: etbrem/diffmagic-gitflow
-Documentation PR: #4, branch docs/manual-install-github-pages
-Execution PR: #2, branch gitflow/issue-comment-bootstrap
+Repository: etbrem/diffmagic-gitflow (PUBLIC)
+Documentation PR: #4, branch docs/manual-install-github-pages (open draft, base main, not stacked)
+Merged: PR #2 (issue-comment bootstrap), PR #9 (self-checkout), PR #10 (slash-ref smoke fix); main head 421cb0a
 Documentation directory: misc/conversations/engineering/diffmagic-gitflow/
 
-Start by inspecting the live repository, branches, PRs, checks and docs. Do not assume the SHAs below are still current.
+Start by inspecting the live repository, branches, PRs, checks and docs. Do not assume the SHAs below are still current. Labels: VERIFIED, INCOMPLETE, DESIGN-ONLY.
 
 ## Read first
 
 - README.md and INDEX.md
+- LIVE_TESTS.md (evidence, old->new SHA map, deferred tests)
 - DISTRIBUTION.md
 - GITHUB_PAGES.md
 - REPORT_SCHEMA.md
-- BROWSER_PROOF.md and proof/artifact-proof.html plus proof/zip-guard.mjs
+- BROWSER_PROOF.md and proof/artifact-proof.html plus proof/zip-guard.mjs, proof/auth/, proof/test-auth-static.mjs
 - CHECK_RUN_PUBLISHER.md
 - SELF_CHECKOUT_PROPOSAL.md
 - DECISIONS.md and PROGRESS.md
@@ -30,50 +31,51 @@ Start by inspecting the live repository, branches, PRs, checks and docs. Do not 
 - A minimal auth-only Worker may exchange GitHub App authorization codes; it must not handle report/source payloads.
 - Raw pipeline outputs and input diffs must not be deployed to Pages. Use the versioned allowlisted projection in REPORT_SCHEMA.md.
 - Do not change repository visibility without explicit approval.
-- Do not merge PR #2 or PR #4. Preserve PR #4's base on PR #2.
+- Do not merge PR #4. Its base is `main`; do not restack it on PR #2.
 
 ## Verified findings to carry forward
 
-1. Current repository is private; public consumer repositories cannot call its private reusable workflow. A public release host must be approved/designated.
-2. GitHub REST API supports CORS for cross-origin AJAX and its preflight sample allows Authorization.
-3. Artifact download API is GET /repos/{owner}/{repo}/actions/artifacts/{artifact_id}/zip, requires Actions: read for a GitHub App user token, returns 302, and the temporary Location URL expires after one minute.
-4. CORS behavior of the final artifact-storage host and browser ZIP extraction are not yet proven.
-5. Contents API supports ?ref=<full-commit-sha> with Contents: read for immutable source retrieval.
-6. GitHub App user-token permissions/resources are the intersection of the app's and user's access. Browser web auth uses state + PKCE S256 but code exchange requires client_secret. Use an exchange-only Worker, no offline_access, memory-only access token (8-hour default lifetime), and no data proxy.
-7. Device Flow is intended for headless/no-browser apps; web application flow is recommended for browser apps.
-8. Check Runs require a GitHub App installation/user token with Checks: write. GITHUB_TOKEN is an installation token for the Actions GitHub App, so a separate caller job with checks: write and actions: read is supported in principle; integration test pending.
-9. Fork PRs should be skipped in first release: current workflow has one source_repository for both SHAs, while fork base/head may live in different repos; fork pull_request tokens are read-only by default.
-10. Critical arbitrary-consumer blocker: current reusable workflow checks out without explicit repository/ref and then reads central .github/scripts and root pom.xml. In reusable workflow context, github context is caller-associated. It must explicitly fetch central support files at the immutable release revision before consumer use. This was found by inspection; do not fix it without authorization.
+1. Repository is public. A dedicated release repo/tag/SHA-pin policy is still undecided.
+2. Issue-comment workflow end to end is VERIFIED on main (run 48190662130, artifact `diffmagic-f7874c544ec8fefc`, 1,215,089 bytes); caches are seeded and reused.
+3. GitHub REST API supports CORS; artifact download returns 302 and the temporary Location expires after one minute.
+4. Final storage-host CORS, browser ZIP extraction and immutable Contents reads are VERIFIED from the real Pages origin.
+5. GitHub App user-token sign-in via the exchange-only Worker is VERIFIED (8 h token, expiring tokens on; artifact and Contents hashes matched).
+6. Check Run creation and same-attempt update are VERIFIED, but only with a placeholder viewer URL; a real viewer URL is pending.
+7. A whole-workflow rerun deletes the previous attempt's artifact, so older-attempt Check Runs go stale. The viewer must handle "artifact gone".
+8. Self-checkout fix (PR #9) is merged and live-verified; GHES is unsupported and empty/malformed `job.workflow_*` is contract-test-only.
+9. Fork PRs are skipped in first release (one source_repository; fork tokens read-only).
+10. Report projection mapper and report viewer remain DESIGN-ONLY (not implemented).
 
 ## Status of the previous brief's tasks
 
-A. **Browser proof: hardened, still not executed live.** BROWSER_PROOF.md contains the plan, exact enforcement limits and evidence table; every live row is `UNPROVEN`. `proof/artifact-proof.html` plus `proof/zip-guard.mjs` are the static harness, **not deployed** and not run in a browser. The harness no longer logs source text, rejects duplicate ZIP names, enforces actual compressed/decompressed and downloaded-byte limits, and has local Node checks (`proof/test-zip-guard.mjs`, all passing). No browser, disposable repository, test App or test users were available.
-B. **Report schema: refined, mapper not implemented.** REPORT_SCHEMA.md audits source-bearing raw fields, defines the bounded allowlist, and now separates `empty_analysis` (input changed, no components) from `empty_input` (verified zero changed files). Changed-file metadata comes from trusted base/head name-status data; `changed_files` is null, never zero, when unavailable. No producer/mapper or pipeline change was made.
-C. **Check Run publisher: designed, integration UNPROVEN.** CHECK_RUN_PUBLISHER.md writes the job summary in a resolve step before any Checks call, adds a safety-net summary and explicit failure capture, and makes publishing idempotent with list/PATCH-before-POST. No API call was made.
-D. **Self-checkout: proposed, not implemented.** SELF_CHECKOUT_PROPOSAL.md requires `job.workflow_repository`/`job.workflow_sha`, fails closed when unavailable, and no longer treats caller-supplied `release_repository`/`release_sha` as an equivalent pin. It requires I B authorization to modify `run-diffmagic.yml`.
+A. **Browser proof: core path VERIFIED.** Artifact list/metadata/download, redirect, ZIP extraction and immutable Contents reads passed from the real Pages origin (headless Chrome 156), including `401`/`404` negatives. Two-authorized-user, unauthorized-user, revocation and one-minute-expiry rows remain UNPROVEN/DEFERRED. The updated callback/harness still needs a browser re-run after the security fixes.
+B. **Report schema: refined, mapper DESIGN-ONLY.** REPORT_SCHEMA.md audits source-bearing raw fields and defines the bounded allowlist. No producer/mapper or pipeline change was made.
+C. **Check Run publisher: INCOMPLETE.** Created/updated live with a placeholder viewer URL; same-attempt idempotency passed, rerun creates a distinct attempt/check run and deletes the previous artifact. Real viewer URL, fork-skip, deliberate failure and expired-artifact handling remain deferred.
+D. **Self-checkout: IMPLEMENTED and merged (PR #9).** `job.workflow_repository`/`job.workflow_sha` checkout with a fail-closed gate is live-verified; GHES unsupported.
+E. **Security fixes (this round):** `zip-guard.mjs` UTF-8/name-bytes/NUL/local-central match and bounded-body stream handling; auth callback keeps the token in memory only and uses `readBodyBounded`. Local tests: `node test-zip-guard.mjs` (27 checks) and `PAGES_SITE_DIR=<checkout> node test-auth-static.mjs` (18 checks), both PASS.
 
-## Blocked live tests and prerequisites
+## Deferred tests (do not claim them)
 
-Live GitHub testing is currently blocked: there is no bot-owned GitHub account or disposable test repository, and the owner's personal account must not be used. Once a bot-owned account/test repo exists (do not create repos under the owner's personal account), do the following:
+These are explicitly not run. Record results in LIVE_TESTS.md when done.
 
-1. Create/confirm a dedicated bot-owned account or org plus disposable test repositories; confirm the owner's personal credentials are never used and no tokens are printed.
-2. Designate a public release host (without changing this repository's visibility) and a full-SHA pin.
-3. Create a public consumer repo with a same-repository PR, and a private test repo with Actions plus GitHub Pages enabled on a harmless static origin.
-4. Register/install a test GitHub App with only `Actions: read`, `Contents: read`, `Metadata: read`; enable expiring user tokens; provision two authorized users and one unauthorized user.
-5. Trigger the harmless artifact workflow (`hello.txt`) and record its trusted SHA-256 and byte length; run BROWSER_PROOF.md steps 1-15 and fill every evidence row with PASS/FAIL.
-6. Run the CHECK_RUN_PUBLISHER.md integration test, including a deliberate Check Run failure (remove `checks: write` or inject an error) to prove the job summary remains, and a same-attempt re-run to prove the PATCH/idempotency path.
-7. Run the SELF_CHECKOUT_PROPOSAL.md exact-SHA, caller-decoy and fail-closed tests; confirm caller inputs cannot influence the central checkout.
-8. Update PROGRESS.md and BROWSER_PROOF.md Live test status rows from UNPROVEN with the actual evidence, and keep the blocker text only while blocked.
+1. Access-denied for a user without repository access (needs a second GitHub account; deliberately not run).
+2. Fork-PR skip of the publisher.
+3. Deliberate Check Run publication failure (no `checks:write`).
+4. Expired-artifact handling in the publisher.
+5. Check Run with a real viewer URL.
+6. Browser re-run of the updated callback/harness after the security fixes (deployment verification).
+7. Production report viewer.
+8. REPORT_SCHEMA projection mapper.
 
 ## Next tasks
 
-1. Approve/designate a public release host and pinning process without changing this repository's visibility.
-2. Obtain I B authorization, then implement and test the reusable-workflow self-checkout fix in a separately scoped change.
-3. Provision a Pages origin, disposable private repository, harmless artifact, test GitHub App and two authorized plus one unauthorized user; execute BROWSER_PROOF.md and record real evidence. Do not use a proxy.
-4. Implement the source-free projection mapper, JSON Schema and canary/limits tests from REPORT_SCHEMA.md; do not change the semantic pipeline.
-5. Run the CHECK_RUN_PUBLISHER.md integration test in a disposable consumer repository, including rerun, same-attempt update, missing/expired artifact, denied permission and fork-skip cases.
-6. Implement/test the auth-only code-exchange Worker after App registration and callback approval.
-7. Finalize retention, rerun, missing-artifact and stale-link viewer UX.
+1. Re-verify the updated auth callback/harness in a browser after the security fixes, once the `gh-pages` push happens.
+2. Run the deferred negative tests: second-account access denial, revocation, fork-PR skip, deliberate Check Run failure, expired artifact.
+3. Publish a Check Run with a real viewer URL to close the INCOMPLETE publisher status.
+4. Decide a dedicated release repo/tag/SHA-pin policy now that the repository is public.
+5. Implement the source-free projection mapper, JSON Schema and canary/limits tests from REPORT_SCHEMA.md; do not change the semantic pipeline.
+6. Build the production report viewer for the projected `report.json`; Pages remains an auth/artifact-access POC until then.
+7. Finalize retention, rerun, missing-artifact and stale-link viewer UX (including the rerun-deletes-old-artifact finding).
 
 ## Strict scope
 

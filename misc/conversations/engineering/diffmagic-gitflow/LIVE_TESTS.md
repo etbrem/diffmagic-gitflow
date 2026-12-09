@@ -1,6 +1,6 @@
 # Live GitHub tests for PR #4 docs (executed 2026-12-09, Asia/Jerusalem; UTC timestamps below)
 
-Tests were run against private repo etbrem/diffmagic-gitflow with a classic PAT of a collaborator account (Untimely3078, repo+workflow scopes), from test branch test/live-check (commit fcdaaef, based on PR #4 head c066e66) and disposable draft PR #5 (base gitflow/issue-comment-bootstrap so PR #2's Actions caches were readable). No merge, no force-push, nothing pushed to main. Test branch and PR #5 are closed/deleted after the run; evidence stays in Actions runs, check runs and artifacts.
+Tests were run (Round 1; the repo was private then and is public now) against etbrem/diffmagic-gitflow with a classic PAT of a collaborator account (Untimely3078, repo+workflow scopes), from test branch test/live-check (commit fcdaaef, based on PR #4 head c066e66) and disposable draft PR #5 (base gitflow/issue-comment-bootstrap so PR #2's Actions caches were readable). No merge, no force-push, nothing pushed to main. Test branch and PR #5 are closed/deleted after the run; evidence stays in Actions runs, check runs and artifacts.
 
 ## Results
 
@@ -69,6 +69,18 @@ Cleanup round 2: issue #7 closed; test PR #8 closed and branches test/live-sc, t
 
 Cleanup: test issue #11 closed. Hung T3 job diffmagic-live-selfcheckout could not be stopped through acc-bg (stop is a no-op, status stays "running"); it shows $0 and 0 tokens, so it has not burned anything.
 
+## History rewrite note (2026-12-09)
+
+`main` was rewritten once to replace an author email on 3 merge commits (no tree changes). The old SHAs above are kept as written because they are the evidence from the runs at the time. Mapping old to new:
+
+| Old merge SHA | New merge SHA | PR |
+| --- | --- | --- |
+| bded165 | 466329c | PR #2 |
+| e8495d3 | d5076a0 | PR #10 |
+| 3894158 | 421cb0a | PR #9 |
+
+`main` head is now `421cb0a`. `refs/pull/*` still contain the old objects, so old run URLs and references above remain reachable.
+
 ## Round 4: GitHub App user-token sign-in (2026-12-09)
 
 | Item | Result | Evidence |
@@ -81,3 +93,36 @@ Cleanup: test issue #11 closed. Hung T3 job diffmagic-live-selfcheckout could no
 Still unproven:
 - Access-denied case for a user without access to the repository (needs a second GitHub account).
 - Check Run publisher: fork-PR skip and deliberate publish failure.
+
+## Round 5: security fixes and documentation reconciliation (2026-12-09)
+
+The repository is now public (made public in Round 3 after a full-history secret scan and an `author_association` gate check). PR #2, PR #9 and PR #10 are merged into `main`; PR #4 is open as a draft with its base retargeted to `main` (no longer based on PR #2). `main` head is `421cb0a`.
+
+Code changes in this round (implemented and locally tested; not re-verified live in a browser):
+
+- `proof/zip-guard.mjs`: `maxNameBytes` is enforced on actual UTF-8 bytes; raw filename bytes are validated before fatal UTF-8 decoding (malformed UTF-8 rejected); NUL bytes rejected; local-header and central-directory filename bytes must match; `readBodyBounded` handles stream errors and cancels oversized bodies.
+- The auth callback no longer persists the access token (memory only; only OAuth state and the PKCE verifier stay in `sessionStorage`) and downloads the artifact via `readBodyBounded`/`LIMITS` instead of `arrayBuffer()`.
+- Mirrors of the auth files live in `proof/auth/`.
+
+Local test commands and results (built-ins only, no network):
+
+```text
+$ cd proof && node test-zip-guard.mjs
+RESULT: PASS (27 checks)
+
+$ PAGES_SITE_DIR=<pages-site checkout> node test-auth-static.mjs
+RESULT: PASS (18 checks)
+```
+
+Deployment: the callback fix was pushed normally (no force) to `gh-pages` as commit `6168831` (`zip-guard.mjs`, `auth/index.html`, `auth/callback/index.html`; Worker, Access, GitHub App and secrets untouched). After the Pages build, `curl` confirmed the deployed `zip-guard.mjs`, `auth/index.html`, `auth/auth-config.js` and `auth/callback/index.html` are byte-identical to the repo mirrors. A headless Chrome load of `https://etbrem.github.io/diffmagic-gitflow/auth/callback/` (no code/state) ran the updated module without import or page errors, logged "missing code/state or no sign-in in progress" and left `sessionStorage` empty. A full sign-in and artifact download through the updated callback has NOT been re-run (needs I B's interactive GitHub sign-in); that browser re-verification is pending and not claimed.
+
+Deferred tests (not run; do not claim them):
+
+- Access-denied for a user without repository access (needs a second GitHub account; deliberately not run).
+- Fork-PR skip of the publisher.
+- Deliberate Check Run publication failure (no `checks:write`).
+- Expired-artifact handling in the publisher.
+- Check Run with a real viewer URL.
+- Browser re-run of the updated callback/harness after the security fixes.
+- Production report viewer.
+- REPORT_SCHEMA projection mapper.

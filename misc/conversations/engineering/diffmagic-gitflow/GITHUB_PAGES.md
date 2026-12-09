@@ -1,12 +1,12 @@
 # GitHub Pages viewer architecture
 
-**Status:** Pages is the preferred static frontend host. GitHub REST CORS and the artifact API contract are documented. Private artifact download through the redirected storage host remains the main browser proof gate. No Pages site, auth Worker or viewer has been deployed.
+**Status:** Pages is live on the `gh-pages` branch at `https://etbrem.github.io/diffmagic-gitflow/`. It is an auth/artifact-access POC, not a finished report viewer. VERIFIED: browser artifact list/metadata/download through the redirected storage host, ZIP extraction, immutable Contents reads, and GitHub App user-token sign-in via the exchange Worker. The report projection and viewer remain DESIGN-ONLY; the multi-user/revocation rows remain unproven.
 
 ## Hosting boundary
 
 Use GitHub Pages for generic HTML, CSS, JavaScript and static assets only. Pages is not an authorization layer and must not contain reports, source code, diffs, logs, credentials, per-repository metadata or private artifacts. Treat every deployed asset and build-time variable as public.
 
-A separate public viewer repository is acceptable if the Gitflow engineering repository remains private. Pages must not become a report database or data proxy.
+A separate public viewer repository remains acceptable but is no longer required for visibility: this repository is now public. Pages must not become a report database or data proxy.
 
 References: [GitHub Pages overview](https://docs.github.com/en/pages/getting-started-with-github-pages/what-is-github-pages), [creating a Pages site](https://docs.github.com/en/pages/getting-started-with-github-pages/creating-a-github-pages-site).
 
@@ -48,11 +48,13 @@ References: [Actions artifacts REST API](https://docs.github.com/en/rest/actions
 
 Sources: [GitHub CORS documentation](https://docs.github.com/en/rest/using-the-rest-api/using-cors-and-jsonp-to-make-cross-origin-requests), [Actions artifacts API](https://docs.github.com/en/rest/actions/artifacts).
 
-### Still unproven
+### Verified live; still unproven
 
-GitHub's documented CORS guarantee applies to the REST API. It does not, by itself, prove that the temporary artifact-storage host returns CORS headers permitting a Pages-origin browser to read the final ZIP response. The docs do not specify the browser CORS policy of every redirect target.
+VERIFIED live from the real Pages origin (headless Chrome 156): the artifact download `302` redirected to the Azure blob host, the final response was readable under CORS, the ZIP was extracted in memory with a matching `hello.txt` hash, and invalid-token (`401`) and deleted-artifact (`404`) negatives passed. See [LIVE_TESTS.md](LIVE_TESTS.md).
 
-A normal browser `fetch()` should be tested with automatic redirect following. Do not depend on reading the redirect's `Location` header from JavaScript or use a manual redirect mode as a workaround. Do not forward the GitHub bearer token manually to the storage host; treat the short-lived redirected URL as a temporary download capability. Do not log or persist it.
+Still unproven: the two-authorized-user, unauthorized-user, access-revocation and one-minute-expiry rows (deferred; need a second GitHub account), and the production report viewer.
+
+Use a normal browser `fetch()` with automatic redirect following. Do not depend on reading the redirect's `Location` header from JavaScript or use a manual redirect mode as a workaround. Do not forward the GitHub bearer token manually to the storage host; treat the short-lived redirected URL as a temporary download capability. Do not log or persist it.
 
 ### Isolated proof plan
 
@@ -68,7 +70,7 @@ This proof is separate from production workflows and the Diffmagic execution pip
 8. Fetch one harmless file at a known immutable SHA via Contents API and compare its bytes/hash with a trusted local copy.
 9. Test artifact expiry/deletion and access revocation.
 
-**Current proof status:** not run. This environment did not provide an authenticated browser session for a Pages-origin test, and no isolated Pages POC was deployed. Therefore direct browser download is plausible and supported up to the redirect boundary, but not yet proven end-to-end.
+**Current proof status:** the core path is VERIFIED from the deployed Pages origin, including the GitHub App user-token sign-in. The multi-user denial/revocation and expiry rows are still unproven and deferred. This is an auth/artifact-access POC, not a report viewer.
 
 ## Report projection and source retrieval
 
@@ -103,6 +105,13 @@ The static app generates unpredictable `state` and a PKCE verifier before redire
 
 References: [GitHub App user access tokens](https://docs.github.com/en/apps/creating-github-apps/authenticating-with-a-github-app/generating-a-user-access-token-for-a-github-app), [GitHub App auth overview](https://docs.github.com/en/apps/creating-github-apps/authenticating-with-a-github-app/about-authentication-with-a-github-app).
 
+### Deployed POC (VERIFIED)
+
+- App `diffmagic-viewer-poc` (id 6125402, owned by Untimely3078, public) with read-only `actions`/`contents`/`metadata`; installation 190671240 on `etbrem` for selected repositories; expiring user tokens on.
+- Exchange-only Worker `https://diffmagic-exchange-poc.etbrem3.workers.dev`: accepts only `POST {code, code_verifier}` from `https://etbrem.github.io`, fixed `redirect_uri`, returns only token/expiry/refresh fields. A Cloudflare Access bypass app is scoped to that one hostname.
+- Pages `auth/` and `auth/callback/` use `state` + PKCE S256; the callback keeps the access token in memory only (only state/verifier stay in `sessionStorage`).
+- A real browser sign-in as Untimely3078 passed: state and exchange ok (8 h token; expiring tokens confirmed), `/user`, `/user/installations` (1), artifact metadata and zip `200`, ZIP and Contents hashes matched, session cleared.
+
 ### Token lifecycle and logout
 
 - Enable expiring user access tokens for the App.
@@ -133,14 +142,15 @@ Reference: [Generating a user access token — Device Flow](https://docs.github.
 
 The Check Run belongs to the consumer workflow integration, not the static viewer. The Checks API requires a GitHub App token with `Checks: write`; GitHub documents that `GITHUB_TOKEN` is an installation access token for the Actions GitHub App. A separate caller-owned job with `checks: write` and `actions: read` is therefore the preferred candidate. The current reusable workflow's own permission declaration is only `contents: read`, so it cannot grant itself additional rights.
 
-This is supported by the documented token/API model but has not been tested end-to-end in this repository. Fallback: Actions job summary and, for same-repository PRs, a concise PR comment. References: [Create a check run](https://docs.github.com/en/rest/checks/runs#create-a-check-run), [GITHUB_TOKEN](https://docs.github.com/en/actions/concepts/security/github_token).
+This is INCOMPLETE: Check Run creation and same-attempt update were exercised live, but only with a placeholder viewer URL, so it is not yet tested end-to-end with a real viewer. Fallback: Actions job summary and, for same-repository PRs, a concise PR comment. References: [Create a check run](https://docs.github.com/en/rest/checks/runs#create-a-check-run), [GITHUB_TOKEN](https://docs.github.com/en/actions/concepts/security/github_token).
 
 ## Decision gates
 
-1. Pages for generic static assets only: accepted.
+1. Pages for generic static assets only: accepted; live as an auth/artifact-access POC.
 2. No report database, report proxy or source proxy: accepted.
-3. GitHub App user authorization with Actions/Contents read: recommended.
-4. Minimal auth-only exchange Worker: required for the recommended web flow because the client secret is required for code exchange.
-5. Direct private artifact ZIP retrieval after redirect: unproven; mandatory browser proof.
-6. ZIP parsing and immutable source retrieval from Pages origin: unproven.
-7. Check Run via caller GITHUB_TOKEN: documented as supported in principle; integration test pending.
+3. GitHub App user authorization with Actions/Contents read: implemented and live-verified.
+4. Minimal auth-only exchange Worker: implemented and deployed; scoped to one hostname.
+5. Direct artifact ZIP retrieval after redirect: VERIFIED from the Pages origin.
+6. ZIP parsing and immutable source retrieval from Pages origin: VERIFIED.
+7. Check Run via caller GITHUB_TOKEN: INCOMPLETE; created/updated live with a placeholder viewer URL, never with a real viewer URL.
+8. Report projection mapper and production report viewer: DESIGN-ONLY.

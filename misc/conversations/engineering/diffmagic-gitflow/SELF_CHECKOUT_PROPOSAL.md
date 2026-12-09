@@ -1,6 +1,6 @@
 # Proposal: reusable workflow self-checkout of central support files
 
-**Status: proposal only. NOT implemented.** This document does not modify `run-diffmagic.yml`, any workflow, `materialize.py`, the staging script or the pipeline. **Requires I B authorization to modify `run-diffmagic.yml`.** No test was run.
+**Status: IMPLEMENTED in PR #9 and merged into `main`.** Option A (`job.workflow_repository` + `job.workflow_sha` into `.diffmagic-central`, fail-closed identity gate, verify step) is live in `run-diffmagic.yml`; the fix commit was `bb77976` before the history rewrite and is now `a64ffe6`. Live evidence: [LIVE_TESTS.md](LIVE_TESTS.md) and run [48188695034](https://github.com/etbrem/diffmagic-gitflow/actions/runs/48188695034) (positive pinned call with decoy caller files ignored; negative pin without support files failed closed at "Verify central support files"; gate contract test). Empty/malformed `job.workflow_*` cannot be produced on GitHub.com, so that gate is covered by the contract test only; GHES is unsupported. This document remains the options analysis and test record.
 
 This proposal addresses verified finding 10: in a called reusable workflow, the `github` context is caller-associated, so the current default `actions/checkout@v4` checks out the caller repository. Subsequent steps then read central files that an arbitrary consumer repository will not contain:
 
@@ -17,7 +17,7 @@ Related documents: [DISTRIBUTION.md](DISTRIBUTION.md), [DECISIONS.md](DECISIONS.
 1. **Immutable identity.** Support files must come from the exact commit pinned in the caller's `uses: ...@<40_HEX_RELEASE_COMMIT_SHA>`. A branch, tag or "latest" is not acceptable.
 2. **Caller source stays caller-scoped.** The materializer already retrieves source through the GitHub API using `source_repository`; no central checkout should replace or shadow that. Any caller checkout, if needed later, must use `repository: ${{ inputs.source_repository }}` and an explicit ref.
 3. **No new credentials for public consumers.** The reusable workflow must not require a PAT, GitHub App token or other cross-repository credential to read its own public support files.
-4. **Private-repository constraint (finding 1).** The current `etbrem/diffmagic-gitflow` repository is private. A public consumer's `GITHUB_TOKEN` cannot read a private central repository, and adding a credential to every consumer is rejected for the first release. Therefore the release host that contains the reusable workflow and support files must be public, or a separately approved access model is required. **Do not change repository visibility without explicit approval.**
+4. **Public-host constraint (finding 1).** `etbrem/diffmagic-gitflow` is now public, so a public consumer's `GITHUB_TOKEN` can read the central repository. A dedicated release repo/tag/SHA-pin policy is still undecided. Do not change repository visibility without explicit approval.
 5. **Fail closed.** If the central repository/SHA cannot be resolved or does not match the pin, the job must fail clearly rather than silently using caller files.
 6. **Least privilege.** Use `persist-credentials: false` and a separate checkout path so the central checkout does not overwrite or mix with any caller checkout.
 
@@ -97,7 +97,7 @@ Implementation outline, subject to authorization:
 7. Keep any future caller source checkout in a separate directory with an explicit `repository`/`ref`; never let it shadow the central checkout.
 8. Do not add a caller-input fallback. If a future separate trusted verifier for a caller-declared pin is approved, it must be documented and tested on its own; it is not part of this proposal.
 
-Illustrative (not applied) workflow excerpt:
+Applied excerpt (shape of the merged fix):
 
 ```yaml
 - name: Fail closed if the job workflow identity is unavailable
@@ -143,37 +143,43 @@ What is documented (current GitHub contexts reference):
 - The reference states that these `job.workflow_*` properties are **not available on GitHub Enterprise Server**.
 - The older `github.job_workflow_sha` property is not listed in the current contexts reference.
 
-What is not verified:
+What is now verified:
 
-- Runtime availability of these properties on this project's actual GitHub.com runners (or any GHES instance) was **not** exercised here; no live workflow was run.
-- Whether a future GHES version changes the documented limitation was not checked and is **unverified**.
-- A trusted, non-caller-input way to recover the callee SHA on GHES is **not** designed, implemented or verified in this proposal.
+- Runtime availability on this project's GitHub.com runners is VERIFIED: the positive pinned call in run 48188695034 logged the central support SHA and ignored decoy caller files.
+- The negative pin without support files failed closed at "Verify central support files" (same run).
+
+What is still not verified:
+
+- Empty/malformed `job.workflow_*` cannot be produced on GitHub.com, so only the contract test covers that gate; no live reproduction exists.
+- GHES remains unsupported: whether a future GHES version changes the documented limitation was not checked, and a trusted, non-caller-input way to recover the callee SHA on GHES is **not** designed, implemented or verified.
 
 Consequence: the fix is specified for the documented GitHub.com behavior and must fail closed everywhere the identity is unavailable. Do not silently downgrade to caller-supplied inputs.
 
-## Private-repository access
+## Host access
 
-The proposal does not solve private central hosting by itself.
+- The release host is now **public** (`etbrem/diffmagic-gitflow`), so `actions/checkout` can read it with the default token and no extra credential. This is the implemented first-release path.
+- A dedicated public release repo/tag/SHA-pin policy is still an open distribution decision. Granting consumers a narrowly scoped read credential remains rejected for the first release.
 
-- If the release host is **public**, `actions/checkout` can read it with the default token/no extra credential. This is the intended first-release path.
-- If the release host stays **private**, a public consumer cannot read it with its `GITHUB_TOKEN`. The alternatives are (a) make a dedicated public release host (requires approval), (b) grant consumers a narrowly scoped read credential (rejected for the first release), or (c) mirror only the required support files to a public host (a distribution decision, not a workflow tweak). Do not change visibility as part of this fix.
+## Test plan (VERIFIED / remaining)
 
-## Test plan (UNPROVEN)
+Done live:
 
-All tests below are un-executed. They require explicit authorization to change the workflow and a disposable consumer repository.
+- **Static / merge:** the workflow edits were merged (PR #9).
+- **Exact-SHA checkout:** VERIFIED in run 48188695034; the central checkout was at the pinned SHA and contained the support files.
+- **Shadowing:** VERIFIED; decoy caller `materialize.py`, staging script and `pom.xml` were ignored (`DECOY` absent from logs).
+- **Cache identity:** VERIFIED; the Maven cache key used the central POM hash, so the decoy POM was ignored.
+- **Fail closed (negative pin):** VERIFIED; pinning to a commit whose tree lacks the support files failed at "Verify central support files", and the caller copies were not used.
+- **Fail closed (empty/malformed `job.workflow_*`):** covered by the contract test only; cannot be produced live on GitHub.com.
 
-1. **Static:** parse the YAML and run `actionlint` if available. This environment did not run either.
-2. **Exact-SHA checkout:** in a disposable consumer repo, call the workflow pinned to a full release SHA. Confirm the central checkout is at that exact SHA and contains the three support files.
-3. **No caller-file dependency:** confirm the consumer repository has no `.github/scripts/materialize.py`, no staging script and no root `pom.xml`; the run still succeeds.
-4. **Shadowing:** add decoy files with the same names to the consumer repo and confirm they are ignored.
-5. **Source scope:** confirm `source_repository`, `before`/`after` and directory selectors still materialize only the caller-selected source, and that the central checkout does not appear in the materialized inputs.
-6. **Cache identity:** confirm the Maven cache key uses the central POM hash and that a central POM change invalidates it.
-7. **Fail closed:** force `job.workflow_repository`/`job.workflow_sha` to be unavailable (for example emulate the documented GHES limitation) and confirm the job fails clearly with no fallback to caller files or a movable ref. Also force an invalid/non-40-hex SHA.
-8. **Caller inputs ignored:** pass a deliberately wrong caller-supplied `release_repository`/`release_sha` pair (if any such inputs exist) and confirm they cannot influence the checkout; the identity must come only from the job context.
-9. **Private-host behavior:** confirm a public consumer cannot call a private host, and that the approved public-host path works. Do not change visibility during the test.
-10. **Least privilege:** inspect logs/artifacts for credentials, tokens or source leakage; confirm `persist-credentials: false`.
-11. **Rollback:** confirm reverting the workflow restores the current behavior without changing consumer files.
+Still not done:
+
+- **No caller-file dependency:** not run in a separate clean consumer repository.
+- **Source scope:** not separately asserted beyond the run's materialization.
+- **Caller inputs ignored:** caller-supplied pins are not part of the implemented design, so this is not separately tested.
+- **Public-consumer cross-repo call:** not run from a separate public consumer repository; GHES behavior untested and unsupported.
+- **Least privilege:** `persist-credentials: false` is set; a dedicated log/artifact secret scan was not repeated this round.
+- **Rollback:** not exercised.
 
 ## Authorization and scope
 
-**Requires I B authorization to modify `run-diffmagic.yml`.** Until that authorization is granted, this remains a design proposal. No execution workflow, `materialize.py`, staging script, Java/Difftastic/Python/shell pipeline code, workflow file or repository visibility was changed.
+I B authorized and merged the workflow change (PR #9). The implementation is in `run-diffmagic.yml` on `main`; this document records the options analysis and the test results. No `materialize.py`, staging script, Java/Difftastic/Python/shell pipeline code or repository visibility was changed by this round.
