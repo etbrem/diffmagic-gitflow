@@ -149,8 +149,10 @@ export function startViewer(token, options = {}) {
     panel.append(el('h1', '', 'Run Diffmagic'));
     panel.append(el('p', 'muted', `Dispatch uses the repository default branch as workflow ref (not the head commit). A run session is saved before the dispatch POST; refresh/resume correlates or polls that session and never dispatches twice.`));
     const repoSelect = el('select', 'repo-select');
-    const baseInput = Object.assign(el('input'), { placeholder: 'Before branch or commit', autocomplete: 'off', list: 'before-revision-suggestions' });
-    const headInput = Object.assign(el('input'), { placeholder: 'After branch or commit', autocomplete: 'off', list: 'after-revision-suggestions' });
+    const baseInput = Object.assign(el('input'), { placeholder: 'Before branch or commit', autocomplete: 'off' });
+    baseInput.setAttribute('list', 'before-revision-suggestions');
+    const headInput = Object.assign(el('input'), { placeholder: 'After branch or commit', autocomplete: 'off' });
+    headInput.setAttribute('list', 'after-revision-suggestions');
     const beforeSuggestions = el('datalist'); beforeSuggestions.id = 'before-revision-suggestions';
     const afterSuggestions = el('datalist'); afterSuggestions.id = 'after-revision-suggestions';
     let revisionSuggestions = [];
@@ -647,7 +649,8 @@ export function startViewer(token, options = {}) {
     panel.append(el('h1', '', 'Load report'));
     panel.append(el('p', 'muted', 'Open an artifact from GitHub Actions or validate a downloaded artifact ZIP locally.'));
     const repoInput = el('select', 'repo-select');
-    const runInput = Object.assign(el('input'), { placeholder: 'Workflow run ID', inputMode: 'numeric', autocomplete: 'off', list: 'workflow-run-suggestions' });
+    const runInput = Object.assign(el('input'), { placeholder: 'Workflow run ID', inputMode: 'numeric', autocomplete: 'off' });
+    runInput.setAttribute('list', 'workflow-run-suggestions');
     const runSuggestions = el('datalist'); runSuggestions.id = 'workflow-run-suggestions';
     let knownRuns = [];
     let runsForRepo = '';
