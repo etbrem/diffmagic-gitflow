@@ -21,6 +21,7 @@ export const CONFIGURED_CONSUMER_REPOS = [
 ];
 
 export const RUN_SESSION_STORAGE_KEY = 'dm_viewer_run_session_v1';
+export const CACHE_SESSION_STORAGE_KEY = 'dm_viewer_cache_session_v1';
 
 export const SHA40 = /^[0-9a-f]{40}$/i;
 export const ARTIFACT_PREFIX_RE = /^[a-z0-9][a-z0-9-]{0,31}$/;
