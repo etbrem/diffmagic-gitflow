@@ -166,14 +166,14 @@ def main() -> None:
         ):
             target = root / relative
             target.parent.mkdir(parents=True, exist_ok=True)
-            target.write_text("cached support file\\n", encoding="utf-8")
+            target.write_text("cached support file\n", encoding="utf-8")
         marker = root / ".diffmagic-central/.central-support-sha"
-        marker.write_text("b" * 40 + "\\n", encoding="utf-8")
+        marker.write_text("b" * 40 + "\n", encoding="utf-8")
         env["CENTRAL_SUPPORT_HIT"] = "true"
         mismatch = subprocess.run(["bash", "-c", central_guard], cwd=root, env=env,
                                   text=True, stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
         assert mismatch.returncode != 0 and "expected" in mismatch.stdout
-        marker.write_text("a" * 40 + "\\n", encoding="utf-8")
+        marker.write_text("a" * 40 + "\n", encoding="utf-8")
         hit = subprocess.run(["bash", "-c", central_guard], cwd=root, env=env,
                              text=True, stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
         assert hit.returncode == 0, hit.stdout
@@ -211,7 +211,7 @@ def main() -> None:
         fake_bin = root / "fake-bin"
         fake_bin.mkdir()
         fake_sudo = fake_bin / "sudo"
-        fake_sudo.write_text("#!/bin/sh\\nexit 0\\n", encoding="utf-8")
+        fake_sudo.write_text("#!/bin/sh\nexit 0\n", encoding="utf-8")
         fake_sudo.chmod(0o755)
         env["PATH"] = f"{fake_bin}{os.pathsep}{env['PATH']}"
         hit = subprocess.run(["bash", "-c", scripts_guard], cwd=root, env=env,
