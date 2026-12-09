@@ -14,7 +14,12 @@ export class OAuthTransaction extends DurableObject {
       expiresAt: input.expiresAt,
       status: "pending"
     });
-    await this.ctx.storage.setAlarm(input.expiresAt);
+    try {
+      await this.ctx.storage.setAlarm(input.expiresAt);
+    } catch (error) {
+      await this.ctx.storage.deleteAll().catch(() => null);
+      throw error;
+    }
     return true;
   }
 
@@ -76,7 +81,12 @@ export class SessionState extends DurableObject {
     };
     await this.ctx.storage.put("session", record);
     const idleMs = Number(this.env.SESSION_IDLE_SECONDS || 2592000) * 1000;
-    await this.ctx.storage.setAlarm(Math.min(record.absoluteExpiresAt, record.lastActivityAt + idleMs));
+    try {
+      await this.ctx.storage.setAlarm(Math.min(record.absoluteExpiresAt, record.lastActivityAt + idleMs));
+    } catch (error) {
+      await this.ctx.storage.deleteAll().catch(() => null);
+      throw error;
+    }
     return true;
   }
 
