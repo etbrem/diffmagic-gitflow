@@ -148,8 +148,8 @@ export function startViewer(token, options = {}) {
     panel.append(el('h1', '', 'Run Diffmagic'));
     panel.append(el('p', 'muted', `Dispatch uses the repository default branch as workflow ref (not the head commit). A run session is saved before the dispatch POST; refresh/resume correlates or polls that session and never dispatches twice.`));
     const repoSelect = el('select', 'repo-select');
-    const baseInput = Object.assign(el('input'), { placeholder: 'Base branch or commit', autocomplete: 'off' });
-    const headInput = Object.assign(el('input'), { placeholder: 'Head branch or commit', autocomplete: 'off' });
+    const baseInput = Object.assign(el('input'), { placeholder: 'Before branch or commit', autocomplete: 'off' });
+    const headInput = Object.assign(el('input'), { placeholder: 'After branch or commit', autocomplete: 'off' });
     const resolvedBox = el('div', 'resolved-box muted');
     const dispatchButton = button('Dispatch workflow', 'button primary', onDispatch);
     const refreshButton = button('Refresh / resume polling', 'button secondary', onRefresh);
@@ -160,19 +160,20 @@ export function startViewer(token, options = {}) {
     const fields = el('div', 'selector-fields');
     fields.append(
       labeled('Consumer repository', repoSelect),
-      labeled('Base revision', baseInput),
-      labeled('Head revision', headInput)
+      labeled('Before revision', baseInput),
+      labeled('After revision', headInput)
     );
-    panel.append(fields, resolvedBox, el('div', 'field-actions', dispatchButton, refreshButton, cancelSessionButton));
+    const runActions = el('div', 'field-actions');
+    panel.append(fields, resolvedBox, el('div', 'field-actions', dispatchButton, refreshButton, cancelSessionButton), runActions);
     populateRepoSelect(repoSelect);
 
     async function resolvePair() {
       const fullName = repoSelect.value;
       if (!fullName) throw new Error('Select a consumer repository.');
-      const base = await resolveRevisionSelector(client, fullName, baseInput.value, 'Base');
-      const head = await resolveRevisionSelector(client, fullName, headInput.value, 'Head');
+      const base = await resolveRevisionSelector(client, fullName, baseInput.value, 'Before');
+      const head = await resolveRevisionSelector(client, fullName, headInput.value, 'After');
       assertDistinctRevisions(base, head);
-      resolvedBox.textContent = `Base ${base.sha} · ${base.message} | Head ${head.sha} · ${head.message}`;
+      resolvedBox.textContent = `Before ${base.sha} · ${base.message} | After ${head.sha} · ${head.message}`;
       return { fullName, base, head };
     }
 
@@ -189,6 +190,7 @@ export function startViewer(token, options = {}) {
         dispatchButton.disabled = true;
         cancelSessionButton.disabled = true;
         report.classList.add('hidden');
+        runActions.replaceChildren();
         const { fullName, base, head } = await resolvePair();
         const requestId = createRequestId();
         setMessage('Preparing workflow dispatch…');
@@ -261,6 +263,14 @@ export function startViewer(token, options = {}) {
         correlationMethod: method
       };
       saveRunSession(nextSession);
+      const runUrl = run.html_url || `https://github.com/${encodeURIComponent(session.fullName.split('/')[0])}/${encodeURIComponent(session.fullName.split('/')[1])}/actions/runs/${run.id}`;
+      if (/^https:\/\/github\.com\//.test(runUrl)) {
+        const openRun = el('a', 'button secondary', `Open run ${run.id}`);
+        openRun.href = runUrl;
+        openRun.target = '_blank';
+        openRun.rel = 'noopener noreferrer';
+        runActions.replaceChildren(openRun);
+      }
       if (run.status !== 'completed') {
         setMessage(`Run ${run.id} is ${run.status || 'in progress'}. Refresh to continue polling.`, 'info');
         return;
