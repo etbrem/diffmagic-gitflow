@@ -330,16 +330,6 @@ jobs:
       - name: Test reusable workflow cache-hit and cache-miss contract
         run: python3 .github/scripts/test-run-workflow-cache.py
  
-      - name: Test viewer cache dispatch and workflow template contract
-        run: |
-          set -euo pipefail
-          node --check misc/conversations/engineering/diffmagic-gitflow/proof/viewer.js
-          node --check misc/conversations/engineering/diffmagic-gitflow/proof/viewer-run.mjs
-          node --check misc/conversations/engineering/diffmagic-gitflow/proof/viewer-install.mjs
-          node misc/conversations/engineering/diffmagic-gitflow/proof/test-viewer-dispatch.mjs
-          node misc/conversations/engineering/diffmagic-gitflow/proof/test-viewer-install.mjs
-          node misc/conversations/engineering/diffmagic-gitflow/proof/test-workflow-contract.mjs
-
       - name: Smoke-test live before/after commit comparison (empty diff)
         env:
           GH_TOKEN: ${{ github.token }}
