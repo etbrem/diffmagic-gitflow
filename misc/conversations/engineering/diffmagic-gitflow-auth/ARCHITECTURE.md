@@ -12,7 +12,7 @@ The preferred target is a same-origin Cloudflare Backend-for-Frontend (BFF):
 - A Durable Object (DO) per OAuth transaction and per session coordinates single-use callback consumption, session revocation, idempotency and refresh-token rotation.
 - The BFF exposes typed/allowlisted operations, not an arbitrary URL proxy.
 - Artifact ZIPs are fetched and streamed by the BFF; signed storage URLs and GitHub credentials never reach browser JavaScript.
-- A Cloudflare-managed custom hostname is needed for a same-origin first-party cookie. The connected account currently has no zone or custom domain.
+- A dedicated `workers.dev` hostname under the existing `etbrem3` namespace can be the same-origin first-party cookie origin. User selected this direction. The Worker will proxy static requests to the existing GitHub Pages project so publishing remains Git-push based; no custom domain or zone is required.
 
 This is the leading recommendation, not a decision to implement. No Worker, DO, DNS, route, Access policy, GitHub App setting or frontend has been changed.
 
@@ -53,12 +53,11 @@ See [API_CONTRACT.md](API_CONTRACT.md) for the complete source-derived inventory
 ## 3. Target topology
 
 ```text
-Browser: static Diffmagic viewer
-  |
-  | same-origin HTTPS; opaque HttpOnly cookie
-  | CSRF header for unsafe methods
+Browser: https://<worker-name>.etbrem3.workers.dev/
+  |  same-origin HTTPS; opaque HttpOnly cookie
+  |  CSRF header for unsafe methods
   v
-Cloudflare Worker: Diffmagic BFF
+Cloudflare Worker: Diffmagic BFF + static-origin proxy
   |-- /auth/login, /auth/callback
   |-- /api/session, /api/logout
   |-- typed GitHub API operations
@@ -77,7 +76,12 @@ Cloudflare Worker: Diffmagic BFF
   +---- GitHub API and OAuth token endpoint
           api.github.com
           github.com/login/oauth/access_token
+
+  Static fallback for non-API/auth paths:
+    Worker -> https://etbrem.github.io/diffmagic-gitflow/ (GitHub Pages)
 ```
+
+The `workers.dev` hostname is the browser's sole origin for both static content and BFF requests. The Worker must map the viewer's path to the Pages project path, preserve query strings where appropriate, avoid forwarding cookies or authorization headers to Pages, and apply explicit cache rules (never cache `/auth/*`, `/api/*` or personalized responses). Static asset path/base-URL rewriting and redirect behavior must be verified in staging. The hostname is provisional until a non-conflicting Worker script name is selected.
 
 No GitHub access token, refresh token, AES key, private key or shared HMAC secret is returned to the browser. Cloudflare Access is not a substitute for GitHub authorization and should not be added as a second human login without a separate product requirement.
 
@@ -261,40 +265,38 @@ DPoP-style proof could reduce off-device replay if an attacker somehow obtains t
 
 Use durable idempotency for mutation semantics and one-time DO consumption for OAuth callbacks; these address concrete duplicate-operation/replay problems. Revisit DPoP only if a threat model demonstrates that stolen-cookie replay is a material residual risk or the application becomes higher impact.
 
-## 11. Hosting options
+## 11. Hosting decision — `workers.dev` BFF with GitHub Pages static origin
 
-The existing Pages host `github.io` is not a zone in the connected Cloudflare account. A cookie on `workers.dev` is not same-origin with Pages, and third-party cookie behavior is not an acceptable foundation.
+**User-selected direction:** use a dedicated Worker hostname under the existing `etbrem3.workers.dev` namespace, following the existing `vps1.etbrem3.workers.dev` and `omb.etbrem3.workers.dev` pattern. A provisional example is `diffmagic-gitflow.etbrem3.workers.dev`; check availability/name collision before implementation. No user-owned domain, Cloudflare zone, DNS record or custom-domain route is required.
 
-The connected Cloudflare account inspection found:
-- zero active zones;
-- no Worker custom domains;
-- no Worker custom-domain bindings;
-- a configured `workers.dev` subdomain only.
+The Worker hostname is the browser's single origin. The Worker handles `/auth/*` and `/api/*`; all other requests are reverse-proxied to the existing Pages project origin `https://etbrem.github.io/diffmagic-gitflow/`. This makes the session cookie first-party to the Worker hostname while preserving GitHub Pages as the static publishing target. The user continues updating the app by pushing to Git; Pages deployment remains unchanged.
 
-This does not rule out a domain owned elsewhere or a zone in another account. The user must identify/approve one before implementation.
+This is not a Cloudflare custom-domain Route in front of a proxied DNS record. It is a `workers.dev` Worker serving as an origin facade/reverse proxy. The Pages project URL is the static upstream. The proxy must:
 
-### Option A — Worker route in front of GitHub Pages
+- map `/` and viewer paths to the Pages project path correctly;
+- preserve required query strings and safe request semantics;
+- avoid forwarding browser cookies, BFF authorization or CSRF headers to Pages;
+- avoid forwarding Pages-origin cookies to the browser;
+- prevent open-proxy behavior by fixing the upstream host/path;
+- rewrite or otherwise correctly handle absolute asset links, canonical URLs and redirects if the current app assumes the `github.io/diffmagic-gitflow/` base path;
+- apply explicit cache policy: static immutable assets may be cached; HTML should have bounded/revalidation behavior; `/auth/*`, `/api/*`, callback responses and personalized content must be `no-store`;
+- never cache or expose session-specific responses;
+- ensure static 404/redirect responses cannot redirect users back to the `github.io` origin in a way that breaks same-origin operation.
 
-Requirements:
-- a user-owned domain/zone active in Cloudflare;
-- DNS record for the Pages custom hostname, proxied through Cloudflare;
-- Worker route covering the hostname/path;
-- GitHub Pages configured for the custom hostname;
-- Worker handles `/auth/*` and `/api/*`, and forwards static requests to the Pages origin.
+A browser request to `https://<worker-name>.etbrem3.workers.dev/` and its `/api/*` calls are same-origin. The cookie can therefore be host-only, `Secure`, `HttpOnly`, `SameSite=Lax`, with no `Domain` attribute. This does not depend on third-party cookies.
 
-Advantages: retains the current GitHub Pages publishing flow and offers a simple fallback to the Pages origin. Risks: origin routing, cache behavior, host/path handling, Pages custom-domain setup and avoiding redirect loops must be verified.
+### Why not Workers Static Assets now?
 
-Cloudflare Routes are for Workers in front of an existing origin and require a proxied DNS record. See [Routes](https://developers.cloudflare.com/workers/configuration/routing/routes/) and [Custom Domains](https://developers.cloudflare.com/workers/configuration/routing/custom-domains/).
+Workers Static Assets remains a technically viable alternative, but it would move the static publishing path away from the existing Pages workflow. User explicitly prefers keeping GitHub Pages so normal Git pushes continue to publish the app. Revisit Static Assets only if the Pages reverse-proxy proves operationally problematic.
 
-### Option B — Workers Static Assets
+### Implementation-time verification
 
-Deploy static viewer files as Worker static assets, with the BFF in the same Worker and hostname. Configure Worker-first handling for `/auth/*` and `/api/*`; serve other paths through the asset binding. Configure an explicit not-found policy appropriate for the current multi-page site.
-
-Advantages: single origin/deployment, no Pages origin proxy, clean same-origin cookie and routing. Costs: adapt the build/publish workflow and keep a verified static asset release. Cloudflare documents selective Worker-first routing and asset fallback in [Workers Static Assets](https://developers.cloudflare.com/workers/static-assets/).
-
-### Recommendation
-
-Prefer Workers Static Assets if the user accepts moving static hosting/deployment. Prefer a Worker route if preserving GitHub Pages publishing is a strong requirement and the domain/DNS setup is available. No domain, DNS, route or hosting migration has been created.
+- Check that the chosen Worker script name is not already in use under `etbrem3.workers.dev`.
+- Verify OAuth callback URI uses the new Worker origin, not the old `github.io` callback.
+- Confirm the GitHub App callback URL can be updated safely or use an approved staging App.
+- Verify all frontend relative/absolute URLs, asset paths, service-worker scope (if any), redirects, downloads and error pages through the proxy.
+- Verify GitHub Pages deployment continues on pushes and the Worker fetches the current published content without needing a separate static build/deploy.
+- Test origin isolation and cache headers, especially that no auth/API response is cached.
 
 ## 12. Staged migration and rollback
 
@@ -311,13 +313,13 @@ Prefer Workers Static Assets if the user accepts moving static hosting/deploymen
 
 The current viewer remains the rollback path throughout. No stage above is authorized for execution by this research task.
 
-## 13. Open user decisions
+## 13. Remaining decisions and implementation gates
 
-1. Which domain and Cloudflare zone does the user own/control and want to use? The connected account currently has none.
-2. Should authentication survive a full browser restart, or only reloads and new tabs while the browser session remains open? This controls persistent cookie `Max-Age` and whether `offline_access`/refresh tokens are required.
-3. Should the existing workflow dispatch and repository-install/setup features remain? They currently require write operations and conflict with the parent docs' read-only description.
-4. If persistent login is wanted, what idle timeout and absolute session lifetime are acceptable?
-5. Is preserving GitHub Pages deployment more important than simplifying hosting with Workers Static Assets?
-6. Should normal logout revoke only the BFF session (recommended), or should there also be a separate explicit GitHub App authorization-disconnect action?
-7. Is a separate staging GitHub App acceptable if the existing App callback configuration cannot support safe staging?
+1. **Session lifetime:** confirm idle and absolute maximum lifetime. Suggested starting point is 30-day idle timeout and 180-day absolute lifetime, capped by GitHub refresh-token expiry. This is a proposal, not yet approved.
+2. **Logout:** confirm ordinary logout revokes only the local BFF session; GitHub App disconnect remains a separate explicit action (recommended).
+3. **Staging App:** confirm whether a separate test GitHub App is acceptable if the current App callback configuration cannot safely support a staging callback.
+4. **GitHub App permissions:** inspect the actual registered permissions. Preserve current write features in the initial BFF; future optional feature gating and permission reduction are explicitly out of scope for the initial migration.
+5. **Worker hostname and proxy details:** choose/check the exact Worker script name and verify path/base-URL rewriting, static asset paths, redirects, cache policy and Pages deployment propagation.
+
+The following product directions are already selected: `workers.dev` under `etbrem3`, persistent login across browser restarts, retain current write features, and keep GitHub Pages as the static upstream.
 
