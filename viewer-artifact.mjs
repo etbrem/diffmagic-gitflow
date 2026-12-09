@@ -20,7 +20,15 @@ export async function parseZipBytes(zipBytes) {
 }
 
 export async function downloadArtifactZip(client, owner, repoName, artifactId) {
-  const zipResponse = await client.api(`/repos/${encodeURIComponent(owner)}/${encodeURIComponent(repoName)}/actions/artifacts/${artifactId}/zip`);
+  let zipResponse;
+  try {
+    zipResponse = await client.api(`/repos/${encodeURIComponent(owner)}/${encodeURIComponent(repoName)}/actions/artifacts/${artifactId}/zip`);
+  } catch (error) {
+    if (error instanceof TypeError || /failed to fetch|network error|load failed/i.test(String(error?.message || error))) {
+      throw new Error('The workflow run completed, but this browser could not fetch the artifact ZIP from GitHub’s redirected artifact storage (a browser CORS/network restriction). Use the “Open run” button, download the artifact ZIP from the Actions run, then open Load report and select that ZIP.');
+    }
+    throw error;
+  }
   if (!zipResponse.ok) throw new Error(`Artifact download failed (${zipResponse.status}).`);
   return readBodyBounded(zipResponse.body, zipResponse.headers.get('content-length'), LIMITS.maxDownloadBytes);
 }
