@@ -14,14 +14,14 @@ const GITHUB_AUTHORIZE_URL = "https://github.com/login/oauth/authorize";
 const MAX_JSON_BYTES = 2 * 1024 * 1024;
 const MAX_JSON_RESPONSE_BYTES = 5 * 1024 * 1024;
 const MAX_ARTIFACT_BYTES = 50 * 1024 * 1024;
-const DAY = 86400000;
 
 function configError(env) {
   try {
     const app = new URL(env.APP_ORIGIN);
     const pages = new URL(env.PAGES_ORIGIN);
     const redirect = new URL(env.GITHUB_REDIRECT_URI);
-    if (app.origin !== env.APP_ORIGIN || pages.origin !== env.PAGES_ORIGIN) return "invalid_origin_config";
+    if (app.origin !== env.APP_ORIGIN || pages.origin !== env.PAGES_ORIGIN || pages.protocol !== "https:" ||
+        (app.protocol !== "https:" && !["localhost", "127.0.0.1"].includes(app.hostname))) return "invalid_origin_config";
     if (redirect.origin !== app.origin || redirect.pathname !== "/auth/callback" || redirect.search || redirect.hash) {
       return "invalid_redirect_config";
     }
@@ -607,9 +607,14 @@ async function handleLogin(request, env) {
   const bindingHash = await sha256Hex(binding);
   const now = Date.now();
   const transaction = transactionStubFromHash(stateHash, env);
-  const created = await transaction.create({
-    stateHash, bindingHash, verifier, now, expiresAt: now + 600000
-  });
+  let created;
+  try {
+    created = await transaction.create({
+      stateHash, bindingHash, verifier, now, expiresAt: now + 600000
+    });
+  } catch {
+    return jsonResponse({ error: "oauth_transaction_unavailable" }, 503);
+  }
   if (!created) return jsonResponse({ error: "oauth_transaction_collision" }, 503);
 
   const authorize = new URL(GITHUB_AUTHORIZE_URL);
@@ -638,7 +643,12 @@ async function handleCallback(request, env) {
   const stateHash = await sha256Hex(state);
   const bindingHash = await sha256Hex(binding);
   const transaction = transactionStubFromHash(stateHash, env);
-  const consumed = await transaction.consume({ stateHash, bindingHash, now: Date.now() });
+  let consumed;
+  try {
+    consumed = await transaction.consume({ stateHash, bindingHash, now: Date.now() });
+  } catch {
+    return noStoreRedirect("/", [clearOAuthBindingCookie()]);
+  }
   if (!consumed.ok || oauthError) return noStoreRedirect("/?auth=failed", [clearOAuthBindingCookie()]);
 
   let tokenResponse;
@@ -693,16 +703,21 @@ async function handleCallback(request, env) {
   const refreshTokenExpiresAt = now + refreshExpiresIn * 1000;
   const absoluteExpiresAt = Math.min(now + Number(env.SESSION_ABSOLUTE_SECONDS || 15552000) * 1000, refreshTokenExpiresAt);
   const session = sessionStubFromHandle(sessionId, env);
-  const created = await session.create({
-    sessionId,
-    user: { id: user.id, login: user.login },
-    tokens: { accessToken, refreshToken },
-    now,
-    accessTokenExpiresAt: now + expiresIn * 1000,
-    refreshTokenExpiresAt,
-    absoluteExpiresAt,
-    csrfToken
-  });
+  let created;
+  try {
+    created = await session.create({
+      sessionId,
+      user: { id: user.id, login: user.login },
+      tokens: { accessToken, refreshToken },
+      now,
+      accessTokenExpiresAt: now + expiresIn * 1000,
+      refreshTokenExpiresAt,
+      absoluteExpiresAt,
+      csrfToken
+    });
+  } catch {
+    return noStoreRedirect("/?auth=failed", [clearOAuthBindingCookie()]);
+  }
   if (!created) return noStoreRedirect("/?auth=failed", [clearOAuthBindingCookie()]);
 
   const maxAge = Math.floor((absoluteExpiresAt - now) / 1000);
@@ -749,7 +764,11 @@ async function handleLogout(request, env) {
   if (!authorization.ok && authorization.reason === "csrf_invalid") {
     return jsonResponse({ error: "csrf_invalid" }, 403);
   }
-  await session.revoke();
+  try {
+    await session.revoke();
+  } catch {
+    return jsonResponse({ error: "session_store_unavailable" }, 503);
+  }
   return new Response(null, {
     status: 204,
     headers: { "Set-Cookie": clearSessionCookie(), "Cache-Control": "no-store", "Pragma": "no-cache" }
@@ -771,8 +790,7 @@ function staticPathIsSafe(pathname) {
 
 function staticHeaders(upstreamHeaders, pathname) {
   const headers = new Headers();
-  for (const name of ["content-type", "content-length", "content-encoding", "etag", "last-modified",
-    "accept-ranges", "content-range"]) {
+  for (const name of ["content-type", "etag", "last-modified", "accept-ranges", "content-range"]) {
     const value = upstreamHeaders.get(name);
     if (value) headers.set(name, value);
   }
@@ -784,7 +802,7 @@ function staticHeaders(upstreamHeaders, pathname) {
   headers.set("Referrer-Policy", "no-referrer");
   headers.set("X-Frame-Options", "DENY");
   headers.set("Content-Security-Policy",
-    "default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'self'; object-src 'none'; base-uri 'self'; frame-ancestors 'none'; form-action 'self'");
+    "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'self'; object-src 'none'; base-uri 'self'; frame-ancestors 'none'; form-action 'self'");
   return headers;
 }
 
