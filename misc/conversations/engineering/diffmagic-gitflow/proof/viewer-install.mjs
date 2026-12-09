@@ -7,6 +7,13 @@ import {
 export function consumerWorkflowTemplate() {
   return `name: Diffmagic
 
+run-name: >-
+  \${{ github.event_name == 'workflow_dispatch'
+      && format('diffmagic-req-{0}', inputs.request_id)
+      || github.event_name == 'pull_request'
+        && format('Diffmagic PR #{0}', github.event.pull_request.number)
+        || format('Diffmagic push {0}', github.sha) }}
+
 on:
   workflow_dispatch:
     inputs:
@@ -22,6 +29,7 @@ on:
         description: Correlation ID from the Diffmagic viewer
         required: true
         type: string
+  push:
   pull_request:
     types: [opened, synchronize, reopened]
 
@@ -30,15 +38,18 @@ permissions:
 
 jobs:
   diffmagic:
-    if: github.event_name == 'workflow_dispatch' || github.event.pull_request.head.repo.full_name == github.repository
+    if: >-
+      github.event_name == 'workflow_dispatch'
+      || (github.event_name == 'push' && github.event.before != '0000000000000000000000000000000000000000')
+      || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository)
     permissions:
       contents: read
     uses: ${CENTRAL_SLUG}/.github/workflows/run-diffmagic.yml@${CENTRAL_WORKFLOW_SHA}
     with:
       source_repository: \${{ github.repository }}
-      before: \${{ github.event_name == 'workflow_dispatch' && inputs.before || github.event.pull_request.base.sha }}
-      after: \${{ github.event_name == 'workflow_dispatch' && inputs.after || github.event.pull_request.head.sha }}
-      artifact_prefix: \${{ github.event_name == 'workflow_dispatch' && format('req-{0}', inputs.request_id) || format('pr-{0}-a{1}', github.event.pull_request.number, github.run_attempt) }}
+      before: \${{ github.event_name == 'workflow_dispatch' && inputs.before || github.event_name == 'push' && github.event.before || github.event.pull_request.base.sha }}
+      after: \${{ github.event_name == 'workflow_dispatch' && inputs.after || github.event_name == 'push' && github.sha || github.event.pull_request.head.sha }}
+      artifact_prefix: \${{ github.event_name == 'workflow_dispatch' && format('req-{0}', inputs.request_id) || github.event_name == 'push' && format('push-{0}-a{1}', github.run_number, github.run_attempt) || format('pr-{0}-a{1}', github.event.pull_request.number, github.run_attempt) }}
 `;
 }
 
@@ -82,11 +93,24 @@ export function installationSummary(rows) {
   return counts;
 }
 
-/**
- * Whether contents-write installation can proceed without overwriting conflicts.
- */
 export function canAutoInstall(rows) {
   return rows.every(row => row.file.status === 'missing' || row.file.status === 'current');
+}
+
+export function buildInstallPlan(rows) {
+  const conflicts = rows.filter(row => row.file.status === 'conflict');
+  if (conflicts.length) {
+    return { allowed: false, reason: 'conflict', conflicts };
+  }
+  const missing = rows.filter(row => row.file.status === 'missing');
+  if (!missing.length) {
+    return { allowed: true, action: 'noop', files: [] };
+  }
+  return {
+    allowed: true,
+    action: 'install',
+    files: missing.map(row => ({ path: row.path, content: row.content }))
+  };
 }
 
 export function installBranchName() {

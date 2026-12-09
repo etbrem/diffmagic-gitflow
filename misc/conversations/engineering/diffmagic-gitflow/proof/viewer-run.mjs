@@ -8,6 +8,9 @@ import {
 } from './viewer-config.mjs';
 import { encodeRepoPath } from './viewer-github.mjs';
 
+export const RUN_TITLE_PREFIX = 'diffmagic-req-';
+export const DEFAULT_CORRELATION_TIMEOUT_MS = 15 * 60 * 1000;
+
 export function createRequestId() {
   const bytes = new Uint8Array(8);
   crypto.getRandomValues(bytes);
@@ -32,21 +35,56 @@ export function buildDispatchInputs({ beforeSha, afterSha, requestId }) {
   };
 }
 
+export function expectedRunTitle(requestId) {
+  return `${RUN_TITLE_PREFIX}${requestId}`;
+}
+
+function runLabel(run) {
+  return `${run.display_title || ''}\n${run.name || ''}`;
+}
+
 /**
- * Correlate a workflow_dispatch run by unique request_id input, never "latest on branch".
+ * Correlate a workflow_dispatch run without relying on workflow-runs list inputs (not returned by GitHub).
  */
-export function matchDispatchedRun(runs, requestId) {
-  const matches = [];
-  for (const run of runs || []) {
-    if (run.event !== 'workflow_dispatch') continue;
-    const inputs = run.inputs || {};
-    const value = inputs.request_id ?? inputs.requestId;
-    if (value === requestId) matches.push(run);
+export function correlateDispatchedRun({ runs, session, workflowId, dispatchRef, nowMs = Date.now() }) {
+  const timeoutMs = session.correlationTimeoutMs || DEFAULT_CORRELATION_TIMEOUT_MS;
+  const dispatchedAtMs = Date.parse(session.dispatchedAt);
+  if (Number.isFinite(dispatchedAtMs) && nowMs - dispatchedAtMs > timeoutMs) {
+    throw new Error(`Timed out waiting for workflow run (${Math.round(timeoutMs / 60000)} minutes).`);
   }
-  if (matches.length > 1) {
-    matches.sort((a, b) => Number(b.id) - Number(a.id));
+
+  if (session.workflowRunId) {
+    const persisted = (runs || []).find(run => Number(run.id) === Number(session.workflowRunId));
+    if (persisted) return { run: persisted, method: 'persisted-run-id' };
   }
-  return matches[0] || null;
+
+  const marker = expectedRunTitle(session.requestId);
+  const candidates = (runs || []).filter(run => {
+    if (run.event !== 'workflow_dispatch') return false;
+    if (workflowId && Number(run.workflow_id) !== Number(workflowId)) return false;
+    if (dispatchRef && run.head_branch && run.head_branch !== dispatchRef) return false;
+    const createdMs = Date.parse(run.created_at);
+    if (!Number.isFinite(createdMs) || createdMs < dispatchedAtMs - 10_000) return false;
+    return runLabel(run).includes(marker) || runLabel(run).includes(session.requestId);
+  });
+
+  if (candidates.length > 1) {
+    throw new Error(`Multiple workflow runs matched request ${session.requestId}. Resolve the ambiguity before continuing.`);
+  }
+  if (candidates.length === 1) return { run: candidates[0], method: 'run-title-fallback' };
+  return { run: null, method: 'pending' };
+}
+
+export function parseDispatchResponse(response, body) {
+  if (response.status === 200 && body && body.workflow_run_id != null) {
+    const workflowRunId = Number(body.workflow_run_id);
+    if (!Number.isSafeInteger(workflowRunId) || workflowRunId <= 0) {
+      throw new Error('Dispatch response contained an invalid workflow_run_id.');
+    }
+    return { workflowRunId, runUrl: body.run_url || null, htmlUrl: body.html_url || null };
+  }
+  if (response.status === 204) return { workflowRunId: null, runUrl: null, htmlUrl: null };
+  return null;
 }
 
 export async function findWorkflowByFilename(client, fullName, filename) {
@@ -60,37 +98,75 @@ export async function findWorkflowByFilename(client, fullName, filename) {
   return hit;
 }
 
-export async function dispatchConsumerWorkflow(client, fullName, { beforeSha, afterSha, requestId }) {
+export async function resolveDispatchRef(client, fullName, preferredRef = '') {
+  const repository = await client.apiJson(`/repos/${encodeRepoPath(fullName)}`);
+  const ref = String(preferredRef || repository.default_branch || '').trim();
+  if (!ref) throw new Error('Could not determine a dispatch branch or tag for this repository.');
+  if (/^[0-9a-f]{40}$/i.test(ref)) {
+    throw new Error('Dispatch ref must be a branch or tag that contains the workflow file, not a commit SHA.');
+  }
+  if (!/^[A-Za-z0-9._/-]+$/.test(ref) || ref.startsWith('/') || ref.includes('..')) {
+    throw new Error('Dispatch ref is not a valid branch or tag name.');
+  }
+  return { repository, ref };
+}
+
+export async function dispatchConsumerWorkflow(client, fullName, { beforeSha, afterSha, requestId, dispatchRef = '' }) {
+  const { repository, ref } = await resolveDispatchRef(client, fullName, dispatchRef);
   const workflow = await findWorkflowByFilename(client, fullName, CONSUMER_WORKFLOW_FILENAME);
   const inputs = buildDispatchInputs({ beforeSha, afterSha, requestId });
-  const ref = afterSha;
   const response = await client.api(`/repos/${encodeRepoPath(fullName)}/actions/workflows/${workflow.id}/dispatches`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ ref, inputs })
   });
-  if (response.status === 403) {
-    throw new Error('GitHub refused workflow dispatch (403). The signed-in App token needs Actions write on this repository, or dispatch must be triggered another way.');
+  let body = {};
+  try {
+    body = await response.json();
+  } catch {
+    body = {};
   }
-  if (!response.ok) {
-    let detail = '';
-    try {
-      const body = await response.json();
-      detail = body?.message ? `: ${body.message}` : '';
-    } catch {
-      // ignore
-    }
+  if (response.status === 403) {
+    throw new Error('GitHub refused workflow dispatch (403). The signed-in token needs Actions write on this repository.');
+  }
+  const parsed = parseDispatchResponse(response, body);
+  if (!parsed) {
+    const detail = body?.message ? `: ${body.message}` : '';
     throw new Error(`Workflow dispatch failed (${response.status})${detail}`);
   }
-  return { workflow, inputs, ref };
+  return { workflow, inputs, ref, repository, ...parsed };
 }
 
-export async function listRecentDispatchRuns(client, fullName, createdAfterIso) {
+export async function fetchWorkflowRun(client, fullName, runId) {
+  return client.apiJson(`/repos/${encodeRepoPath(fullName)}/actions/runs/${encodeURIComponent(String(runId))}`);
+}
+
+export async function listRecentDispatchRuns(client, fullName, createdAfterIso, workflowId) {
   const slug = encodeRepoPath(fullName);
   const q = new URLSearchParams({ event: 'workflow_dispatch', per_page: '30' });
   if (createdAfterIso) q.set('created', `>=${createdAfterIso}`);
+  if (workflowId) q.set('workflow_id', String(workflowId));
   const page = await client.apiJson(`/repos/${slug}/actions/runs?${q}`);
   return page.workflow_runs || [];
+}
+
+export async function resolveTrackedRun(client, session) {
+  if (session.workflowRunId) {
+    try {
+      const run = await fetchWorkflowRun(client, session.fullName, session.workflowRunId);
+      return { run, method: 'persisted-run-id', runs: [run] };
+    } catch (error) {
+      if (!String(error.message).includes('not found')) throw error;
+    }
+  }
+  const runs = await listRecentDispatchRuns(client, session.fullName, session.dispatchedAt, session.workflowId);
+  const { run, method } = correlateDispatchedRun({
+    runs,
+    session,
+    workflowId: session.workflowId,
+    dispatchRef: session.dispatchRef
+  });
+  return { run, method, runs };
 }
 
 export function saveRunSession(session) {

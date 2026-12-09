@@ -1,8 +1,10 @@
 import {
-  artifactPrefixForRequest,
   buildDispatchInputs,
+  correlateDispatchedRun,
   createRequestId,
-  matchDispatchedRun
+  expectedRunTitle,
+  parseDispatchResponse,
+  resolveDispatchRef
 } from './viewer-run.mjs';
 
 const failures = [];
@@ -12,22 +14,89 @@ const check = (ok, name, detail) => {
 };
 
 const requestId = createRequestId();
-check(/^dm[0-9a-f]{16}$/.test(requestId), 'request-id-shape', 'createRequestId returns dm + 16 hex chars');
-check(artifactPrefixForRequest(requestId).startsWith('req-'), 'artifact-prefix', 'artifact prefix encodes request id');
+const dispatchedAt = '2026-12-09T10:00:00.000Z';
+const session = { requestId, dispatchedAt, workflowRunId: null, workflowId: 77, dispatchRef: 'main' };
 
-const inputs = buildDispatchInputs({ beforeSha: 'a'.repeat(40), afterSha: 'b'.repeat(40), requestId });
-check(inputs.request_id === requestId, 'dispatch-inputs', 'dispatch carries request_id');
+check(parseDispatchResponse({ status: 200 }, { workflow_run_id: 999 }).workflowRunId === 999, 'dispatch-200-run-id', 'captures workflow_run_id from dispatch body');
+check(parseDispatchResponse({ status: 204 }, {}).workflowRunId == null, 'dispatch-204-fallback', '204 dispatch uses title correlation fallback');
 
-const runs = [
-  { id: 1, event: 'push', inputs: { request_id: requestId } },
-  { id: 2, event: 'workflow_dispatch', inputs: { request_id: 'other' } },
-  { id: 3, event: 'workflow_dispatch', inputs: { request_id: requestId } },
-  { id: 4, event: 'workflow_dispatch', inputs: { request_id: requestId } }
+const realisticRuns = [
+  {
+    id: 10,
+    event: 'workflow_dispatch',
+    workflow_id: 77,
+    head_branch: 'main',
+    created_at: '2026-12-09T10:00:03Z',
+    display_title: 'Diffmagic manual run'
+  },
+  {
+    id: 11,
+    event: 'workflow_dispatch',
+    workflow_id: 77,
+    head_branch: 'main',
+    created_at: '2026-12-09T10:00:05Z',
+    name: expectedRunTitle(requestId)
+  }
 ];
-const match = matchDispatchedRun(runs, requestId);
-check(match?.id === 4, 'correlate-run', 'matches newest workflow_dispatch run with same request_id');
 
-check(matchDispatchedRun(runs, 'missing') == null, 'no-latest-fallback', 'does not return unrelated runs');
+const correlated = correlateDispatchedRun({ runs: realisticRuns, session, workflowId: 77, dispatchRef: 'main', nowMs: Date.parse('2026-12-09T10:01:00Z') });
+check(correlated.run?.id === 11, 'title-fallback-correlation', 'correlates by run title without inputs.request_id');
+check(!('inputs' in realisticRuns[1]), 'no-fabricated-inputs', 'fixtures omit workflow-runs inputs');
+
+const persisted = correlateDispatchedRun({
+  runs: realisticRuns,
+  session: { ...session, workflowRunId: 10 },
+  workflowId: 77,
+  dispatchRef: 'main',
+  nowMs: Date.parse('2026-12-09T10:01:00Z')
+});
+check(persisted.run?.id === 10, 'persisted-run-id', 'prefers persisted workflowRunId');
+
+try {
+  correlateDispatchedRun({
+    runs: [
+      { id: 20, event: 'workflow_dispatch', workflow_id: 77, head_branch: 'main', created_at: '2026-12-09T10:00:04Z', name: expectedRunTitle(requestId) },
+      { id: 21, event: 'workflow_dispatch', workflow_id: 77, head_branch: 'main', created_at: '2026-12-09T10:00:06Z', display_title: expectedRunTitle(requestId) }
+    ],
+    session,
+    workflowId: 77,
+    dispatchRef: 'main',
+    nowMs: Date.parse('2026-12-09T10:01:00Z')
+  });
+  check(false, 'duplicate-match', 'should throw on duplicates');
+} catch (error) {
+  check(/Multiple workflow runs matched/.test(error.message), 'duplicate-match', error.message);
+}
+
+try {
+  correlateDispatchedRun({
+    runs: [],
+    session,
+    workflowId: 77,
+    dispatchRef: 'main',
+    nowMs: Date.parse('2026-12-09T10:20:00Z')
+  });
+  check(false, 'timeout', 'should throw after timeout window');
+} catch (error) {
+  check(/Timed out waiting/.test(error.message), 'timeout', error.message);
+}
+
+const mockClient = {
+  async apiJson(path) {
+    if (path.endsWith('/repos/acme/demo')) return { default_branch: 'main' };
+    throw new Error(path);
+  }
+};
+const refOk = await resolveDispatchRef(mockClient, 'acme/demo');
+check(refOk.ref === 'main', 'dispatch-ref-default-branch', 'uses default branch ref');
+try {
+  await resolveDispatchRef(mockClient, 'acme/demo', 'a'.repeat(40));
+  check(false, 'dispatch-ref-rejects-sha', 'commit SHA must be rejected');
+} catch (error) {
+  check(/branch or tag/.test(error.message), 'dispatch-ref-rejects-sha', error.message);
+}
+
+check(buildDispatchInputs({ beforeSha: 'a'.repeat(40), afterSha: 'b'.repeat(40), requestId }).request_id === requestId, 'dispatch-inputs', 'passes exact SHAs and request id');
 
 console.log(`RESULT: ${failures.length ? 'FAIL' : 'PASS'} (${failures.length} failing checks)`);
 if (failures.length) process.exitCode = 1;

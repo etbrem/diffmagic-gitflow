@@ -48,12 +48,15 @@ export async function verifyArtifact({ zipBytes, entries, artifact, repository, 
   if (run && SHA.test(run.head_sha || '')) {
     const after = refs.after_sha.toLowerCase();
     const head = run.head_sha.toLowerCase();
-    const inputAfter = String(run.inputs?.after || '').toLowerCase();
-    const headMatches = head === after || (run.event === 'workflow_dispatch' && inputAfter === after);
-    assert(headMatches, 'Manifest after revision does not match the workflow run identity.');
-    const gitflow = String(manifest.source_revisions?.gitflow_commit || '').toLowerCase();
-    const gitflowMatches = gitflow === after || gitflow === head;
-    assert(gitflowMatches, 'Manifest source revision identity mismatch.');
+    if (run.event === 'workflow_dispatch') {
+      // Dispatch head_sha is the ref tip; compared revisions are carried in the manifest.
+      const gitflow = String(manifest.source_revisions?.gitflow_commit || '').toLowerCase();
+      assert(gitflow === after || gitflow === head, 'Manifest source revision identity mismatch.');
+    } else {
+      assert(head === after, 'Manifest after revision does not match the workflow run head SHA.');
+      const gitflow = String(manifest.source_revisions?.gitflow_commit || '').toLowerCase();
+      assert(gitflow === after || gitflow === head, 'Manifest source revision identity mismatch.');
+    }
   }
   assert(manifest.identity?.algorithm === 'sha256', 'Unsupported input identity algorithm.');
   assert(Number.isSafeInteger(refs.statistics?.changed_paths) && refs.statistics.changed_paths >= 0 && refs.statistics.changed_paths <= 5000, 'Manifest changed-path count is invalid.');

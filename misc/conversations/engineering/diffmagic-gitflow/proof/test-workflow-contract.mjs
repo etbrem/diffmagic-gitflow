@@ -18,6 +18,8 @@ for (const input of ['before', 'after', 'source_repository']) {
 check(template.includes('inputs.before') && template.includes('inputs.after'), 'caller-pass-shas', 'consumer caller passes explicit SHAs');
 check(template.includes('artifact_prefix'), 'caller-artifact-prefix', 'consumer caller sets artifact_prefix');
 check(!template.includes('kafka'), 'caller-no-kafka', 'consumer template has no Kafka-specific filters');
+check(template.includes('push:'), 'caller-generic-push', 'consumer template includes generic push trigger');
+check(template.includes('diffmagic-req-'), 'caller-run-name', 'consumer template exposes dispatch run-name marker');
 
 console.log(`RESULT: ${failures.length ? 'FAIL' : 'PASS'} (${failures.length} failing checks)`);
 if (failures.length) process.exitCode = 1;

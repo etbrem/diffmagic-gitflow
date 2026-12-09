@@ -47,8 +47,8 @@ export function createGitHubClient(token, options = {}) {
     return response;
   }
 
-  async function apiJson(path) {
-    const response = await api(path);
+  async function apiJson(path, init = {}) {
+    const response = await api(path, init);
     let data;
     try {
       data = await response.json();

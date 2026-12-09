@@ -11,6 +11,8 @@ const template = consumerWorkflowTemplate();
 check(template.includes(`run-diffmagic.yml@${CENTRAL_WORKFLOW_SHA}`), 'template-pin', 'consumer template pins reusable workflow SHA');
 check(template.includes('workflow_dispatch') && template.includes('request_id'), 'template-dispatch', 'template exposes workflow_dispatch inputs');
 check(!template.includes('src/**/*.java'), 'no-java-path-filter', 'template does not use tmptest-style Java path filters');
+check(template.includes('\n  push:\n'), 'generic-push-trigger', 'template includes unpinned push trigger');
+check(template.includes('diffmagic-req-'), 'run-name-marker', 'template sets diffmagic-req run title for dispatch correlation');
 
 const missing = classifyInstallation({});
 check(missing[0].file.status === 'missing', 'classify-missing', 'detects missing workflow');

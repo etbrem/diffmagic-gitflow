@@ -37,7 +37,9 @@ check(files.github.includes('Authorization: `Bearer ${activeToken}`'), 'user-tok
 check(files.artifact.includes('ref=${encodeURIComponent(sha)}'), 'immutable-source-reads', 'selected source is fetched at an immutable commit SHA');
 check(files.viewer.includes('/actions/runs/') && files.viewer.includes('/actions/artifacts/'), 'consumer-artifact-api', 'viewer discovers runs and downloads repository-scoped artifacts');
 check(files.viewer.includes('Run Diffmagic') && files.viewer.includes('Install to repo') && files.viewer.includes('Load report'), 'three-modes', 'viewer exposes run, install and load modes');
-check(files.viewer.includes('request_id') && files.viewer.includes('matchDispatchedRun'), 'dispatch-correlation', 'run mode correlates workflow_dispatch by request_id');
+check(files.viewer.includes('resolveTrackedRun') || fs.readFileSync(path.join(here, 'viewer-run.mjs'), 'utf8').includes('correlateDispatchedRun'), 'dispatch-correlation', 'run mode tracks workflow_dispatch runs without fabricated inputs');
+check(fs.readFileSync(path.join(here, 'viewer-run.mjs'), 'utf8').includes('workflow_run_id'), 'dispatch-run-id', 'dispatch path captures workflow_run_id when returned');
+check(files.viewer.includes('executeRepositoryInstall'), 'installer-action', 'install mode can apply missing files after explicit confirmation');
 check(files.viewer.includes('verifyArtifactOffline') || fs.readFileSync(paths.core, 'utf8').includes('verifyArtifactOffline'), 'local-zip-loader', 'manual ZIP validation path exists');
 
 const siteDir = process.env.PAGES_SITE_DIR;

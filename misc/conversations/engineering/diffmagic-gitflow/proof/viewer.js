@@ -6,19 +6,19 @@ import {
   clearRunSession,
   createRequestId,
   dispatchConsumerWorkflow,
-  listRecentDispatchRuns,
   loadRunSession,
-  matchDispatchedRun,
+  resolveTrackedRun,
   saveRunSession,
   validateRunSession
 } from './viewer-run.mjs';
 import {
   INSTALL_ARTIFACTS,
+  buildInstallPlan,
   canAutoInstall,
   classifyInstallation,
-  installBranchName,
   installationSummary
 } from './viewer-install.mjs';
+import { executeRepositoryInstall, fetchRemoteInstallFiles } from './viewer-install-apply.mjs';
 import {
   buildReportFromGithubArtifact,
   buildReportFromLocalZip,
@@ -117,20 +117,24 @@ export function startViewer(token, options = {}) {
 
   function mountRunMode(panel) {
     panel.append(el('h1', '', 'Run Diffmagic'));
-    panel.append(el('p', 'muted', `Dispatch the consumer workflow (pinned ${CENTRAL_PIN_DISPLAY}). Refresh resumes polling for the same request ID instead of dispatching again.`));
+    panel.append(el('p', 'muted', `Dispatch uses the repository default branch as workflow ref (not the head commit). Refresh resumes the persisted workflow run and never dispatches twice.`));
     const repoSelect = el('select', 'repo-select');
     const baseInput = Object.assign(el('input'), { placeholder: 'Base branch or commit', autocomplete: 'off' });
     const headInput = Object.assign(el('input'), { placeholder: 'Head branch or commit', autocomplete: 'off' });
     const resolvedBox = el('div', 'resolved-box muted');
     const dispatchButton = button('Dispatch workflow', 'button primary', onDispatch);
     const refreshButton = button('Refresh / resume polling', 'button secondary', onRefresh);
+    const cancelSessionButton = button('Cancel run session', 'button secondary', () => {
+      clearRunSession();
+      setMessage('Cleared the in-progress run session. Dispatch is available again.', 'info');
+    });
     const fields = el('div', 'selector-fields');
     fields.append(
       labeled('Consumer repository', repoSelect),
       labeled('Base revision', baseInput),
       labeled('Head revision', headInput)
     );
-    panel.append(fields, resolvedBox, el('div', 'field-actions', dispatchButton, refreshButton));
+    panel.append(fields, resolvedBox, el('div', 'field-actions', dispatchButton, refreshButton, cancelSessionButton));
     populateRepoSelect(repoSelect);
 
     async function resolvePair() {
@@ -144,6 +148,10 @@ export function startViewer(token, options = {}) {
     }
 
     async function onDispatch() {
+      if (validateRunSession(loadRunSession())?.dispatched) {
+        setMessage('A run session is already active. Refresh to resume or cancel the session before dispatching again.', 'warning');
+        return;
+      }
       try {
         dispatchButton.disabled = true;
         report.classList.add('hidden');
@@ -151,10 +159,21 @@ export function startViewer(token, options = {}) {
         const requestId = createRequestId();
         setMessage('Dispatching consumer workflow…');
         const dispatchedAt = new Date().toISOString();
-        await dispatchConsumerWorkflow(client, fullName, { beforeSha: base.sha, afterSha: head.sha, requestId });
-        const session = { fullName, beforeSha: base.sha, afterSha: head.sha, requestId, dispatched: true, dispatchedAt };
+        const result = await dispatchConsumerWorkflow(client, fullName, { beforeSha: base.sha, afterSha: head.sha, requestId });
+        const session = {
+          fullName,
+          beforeSha: base.sha,
+          afterSha: head.sha,
+          requestId,
+          dispatched: true,
+          dispatchedAt,
+          workflowRunId: result.workflowRunId || null,
+          workflowId: result.workflow.id,
+          dispatchRef: result.ref
+        };
         saveRunSession(session);
-        setMessage(`Dispatched ${fullName} with request ID ${requestId}. Polling for the exact run…`, 'success');
+        const idNote = result.workflowRunId ? `workflow run ${result.workflowRunId}` : `request ID ${requestId}`;
+        setMessage(`Dispatched ${fullName} on ref ${result.ref}; tracking ${idNote}.`, 'success');
         await resumePolling(session);
       } catch (error) {
         setMessage(error.message || 'Dispatch failed.', 'error');
@@ -180,15 +199,19 @@ export function startViewer(token, options = {}) {
     }
 
     async function resumePolling(session) {
-      const runs = await listRecentDispatchRuns(client, session.fullName, session.dispatchedAt);
-      const run = matchDispatchedRun(runs, session.requestId);
+      const { run, method } = await resolveTrackedRun(client, session);
       if (!run) {
-        setMessage(`Waiting for workflow_dispatch run with request_id ${session.requestId}…`, 'info');
+        setMessage(`Waiting for workflow_dispatch run diffmagic-req-${session.requestId} on ${session.dispatchRef || 'default branch'}…`, 'info');
         return;
       }
+      const nextSession = {
+        ...session,
+        workflowRunId: session.workflowRunId || run.id,
+        correlationMethod: method
+      };
+      saveRunSession(nextSession);
       if (run.status !== 'completed') {
         setMessage(`Run ${run.id} is ${run.status || 'in progress'}. Refresh to continue polling.`, 'info');
-        saveRunSession({ ...session, runId: run.id });
         return;
       }
       if (run.conclusion !== 'success') {
@@ -225,12 +248,48 @@ export function startViewer(token, options = {}) {
 
   function mountInstallMode(panel) {
     panel.append(el('h1', '', 'Install to repository'));
-    panel.append(el('p', 'muted', 'Classifies configured workflows and shows exact files. Conflicting files are never overwritten automatically. Applying changes requires repository Contents write and is not performed without explicit approval.'));
+    panel.append(el('p', 'muted', 'Analyze classifies current/missing/conflict files. Install creates a branch (or bootstraps an empty repo), adds only missing files, and opens a PR when permitted. Contents write is required.'));
     const repoSelect = el('select', 'repo-select');
     const analyzeButton = button('Analyze installation', 'button primary', analyze);
+    const installButton = button('Install missing files', 'button primary', install);
+    installButton.disabled = true;
     const results = el('div', 'install-results');
-    panel.append(labeled('Repository', repoSelect), el('div', 'field-actions', analyzeButton), results);
+    panel.append(labeled('Repository', repoSelect), el('div', 'field-actions', analyzeButton, installButton), results);
     populateRepoSelect(repoSelect, true);
+    let lastRows = null;
+
+    async function install() {
+      if (!lastRows) {
+        setMessage('Analyze the repository before installing.', 'warning');
+        return;
+      }
+      const plan = buildInstallPlan(lastRows);
+      if (!plan.allowed) {
+        setMessage('Installation is blocked while conflicting workflows exist.', 'error');
+        return;
+      }
+      if (plan.action === 'noop') {
+        setMessage('Nothing to install; tracked files already match the template.', 'info');
+        return;
+      }
+      if (!globalThis.confirm(`Install ${plan.files.length} missing file(s) to ${repoSelect.value}? This writes to GitHub using your account token.`)) {
+        return;
+      }
+      try {
+        installButton.disabled = true;
+        const result = await executeRepositoryInstall(client, repoSelect.value, lastRows);
+        const detail = result.pullUrl ? ` Pull request: ${result.pullUrl}` : (result.message ? ` ${result.message}` : '');
+        setMessage(`Install ${result.status}.${detail}`, 'success');
+      } catch (error) {
+        if (String(error.message).includes('denied')) {
+          setMessage('GitHub denied Contents write. Install requires permission to create branches/commits/PRs in this repository.', 'error');
+        } else {
+          setMessage(error.message, 'error');
+        }
+      } finally {
+        installButton.disabled = !canAutoInstall(lastRows || []);
+      }
+    }
 
     async function analyze() {
       try {
@@ -238,19 +297,10 @@ export function startViewer(token, options = {}) {
         results.replaceChildren();
         const fullName = repoSelect.value;
         if (!fullName) throw new Error('Select a repository.');
-        const remoteFiles = {};
-        for (const item of INSTALL_ARTIFACTS) {
-          const path = item.path;
-          try {
-            const meta = await client.apiJson(`/repos/${encodeRepoPath(fullName)}/contents/${path.split('/').map(encodeURIComponent).join('/')}`);
-            if (meta.encoding === 'base64' && typeof meta.content === 'string') {
-              remoteFiles[path] = atob(meta.content.replace(/\s+/g, ''));
-            }
-          } catch (error) {
-            if (!String(error.message).includes('not found')) throw error;
-          }
-        }
+        const remoteFiles = await fetchRemoteInstallFiles(client, fullName);
         const rows = classifyInstallation(remoteFiles);
+        lastRows = rows;
+        installButton.disabled = !canAutoInstall(rows);
         const summary = installationSummary(rows);
         setMessage(`Install analysis for ${fullName}: ${summary.current || 0} current, ${summary.missing || 0} missing, ${summary.conflict || 0} conflicting.`, 'info');
         for (const row of rows) {
@@ -262,11 +312,14 @@ export function startViewer(token, options = {}) {
           card.append(el('h3', '', 'Recommended file'), pre);
           results.append(card);
         }
+        const plan = buildInstallPlan(rows);
         const actions = el('div', 'field-actions');
-        if (canAutoInstall(rows)) {
-          actions.append(el('p', 'muted', `Safe install path: create branch ${installBranchName()} with missing files only, then open a pull request (requires Contents write; not executed automatically).`));
+        if (!plan.allowed) {
+          actions.append(el('p', 'warning', 'Install is blocked until conflicting workflows are resolved manually.'));
+        } else if (plan.action === 'noop') {
+          actions.append(el('p', 'muted', 'Install is unnecessary; all tracked files are current.'));
         } else {
-          actions.append(el('p', 'warning', 'Automatic install is blocked until conflicting workflows are resolved manually.'));
+          actions.append(el('p', 'muted', `Install will add ${plan.files.length} missing file(s) on a dedicated branch and open a pull request when the API allows it.`));
         }
         results.append(actions);
       } catch (error) {

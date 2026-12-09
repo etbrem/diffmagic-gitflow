@@ -1,6 +1,13 @@
-# Thin consumer workflow: workflow_dispatch (viewer) plus optional same-repo PR runs.
+# Thin consumer workflow: workflow_dispatch (viewer), generic push, and same-repo PR runs.
 # Pin the uses: reference to a full 40-character commit SHA from etbrem/diffmagic-gitflow.
 name: Diffmagic
+
+run-name: >-
+  ${{ github.event_name == 'workflow_dispatch'
+      && format('diffmagic-req-{0}', inputs.request_id)
+      || github.event_name == 'pull_request'
+        && format('Diffmagic PR #{0}', github.event.pull_request.number)
+        || format('Diffmagic push {0}', github.sha) }}
 
 on:
   workflow_dispatch:
@@ -17,6 +24,7 @@ on:
         description: Correlation ID from the Diffmagic viewer (do not set manually)
         required: true
         type: string
+  push:
   pull_request:
     types: [opened, synchronize, reopened]
 
@@ -25,12 +33,15 @@ permissions:
 
 jobs:
   diffmagic:
-    if: github.event_name == 'workflow_dispatch' || github.event.pull_request.head.repo.full_name == github.repository
+    if: >-
+      github.event_name == 'workflow_dispatch'
+      || (github.event_name == 'push' && github.event.before != '0000000000000000000000000000000000000000')
+      || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository)
     permissions:
       contents: read
     uses: etbrem/diffmagic-gitflow/.github/workflows/run-diffmagic.yml@542e5f204b819a44c5e47e5ba9749fe50f6fde13
     with:
       source_repository: ${{ github.repository }}
-      before: ${{ github.event_name == 'workflow_dispatch' && inputs.before || github.event.pull_request.base.sha }}
-      after: ${{ github.event_name == 'workflow_dispatch' && inputs.after || github.event.pull_request.head.sha }}
-      artifact_prefix: ${{ github.event_name == 'workflow_dispatch' && format('req-{0}', inputs.request_id) || format('pr-{0}-a{1}', github.event.pull_request.number, github.run_attempt) }}
+      before: ${{ github.event_name == 'workflow_dispatch' && inputs.before || github.event_name == 'push' && github.event.before || github.event.pull_request.base.sha }}
+      after: ${{ github.event_name == 'workflow_dispatch' && inputs.after || github.event_name == 'push' && github.sha || github.event.pull_request.head.sha }}
+      artifact_prefix: ${{ github.event_name == 'workflow_dispatch' && format('req-{0}', inputs.request_id) || github.event_name == 'push' && format('push-{0}-a{1}', github.run_number, github.run_attempt) || format('pr-{0}-a{1}', github.event.pull_request.number, github.run_attempt) }}
