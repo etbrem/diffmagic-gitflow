@@ -226,10 +226,14 @@ jobs:
 
       - name: Record Maven version for exact cache identity
         id: maven
+        env:
+          MAVEN_HOME: ${{ github.workspace }}/Diffmagic/runtime/apache-maven-3.8.7
         run: |
-          version="$(mvn -version | head -n 1 | tr -cs 'A-Za-z0-9._-' '-')"
-          if [ "$version" != "Apache-Maven-3.8.7-" ]; then
-            echo "::error::Expected Apache Maven 3.8.7 for the prepared compiled-output cache, found $version."
+          set -euo pipefail
+          test -x "$MAVEN_HOME/bin/mvn"
+          version="$("$MAVEN_HOME/bin/mvn" -version | awk '$1 == "Apache" && $2 == "Maven" { print $3; exit }')"
+          if [ "$version" != "3.8.7" ]; then
+            echo "::error::Expected prepared Apache Maven 3.8.7, found $version."
             exit 1
           fi
           echo "version=$version" >> "$GITHUB_OUTPUT"
