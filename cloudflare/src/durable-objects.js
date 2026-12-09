@@ -38,7 +38,19 @@ export class OAuthTransaction extends DurableObject {
   }
 
   async alarm() {
-    await this.ctx.storage.deleteAll();
+    const record = await this.readRecord();
+    if (!record || record.status !== "active") {
+      await this.ctx.storage.deleteAll();
+      return;
+    }
+    const now = Date.now();
+    const idleMs = Number(this.env.SESSION_IDLE_SECONDS || 2592000) * 1000;
+    if (now >= record.absoluteExpiresAt || now >= record.refreshTokenExpiresAt ||
+        now - record.lastActivityAt >= idleMs) {
+      await this.ctx.storage.deleteAll();
+      return;
+    }
+    await this.ctx.storage.setAlarm(Math.max(now + 1000, Math.min(record.absoluteExpiresAt, record.lastActivityAt + idleMs)));
   }
 }
 
@@ -75,7 +87,8 @@ export class SessionState extends DurableObject {
       idempotency: {}
     };
     await this.ctx.storage.put("session", record);
-    await this.ctx.storage.setAlarm(record.absoluteExpiresAt);
+    const idleMs = Number(this.env.SESSION_IDLE_SECONDS || 2592000) * 1000;
+    await this.ctx.storage.setAlarm(Math.min(record.absoluteExpiresAt, record.lastActivityAt + idleMs));
     return true;
   }
 
@@ -120,6 +133,8 @@ export class SessionState extends DurableObject {
     if (touch) {
       record.lastActivityAt = now;
       await this.ctx.storage.put("session", record);
+      const idleMs = Number(this.env.SESSION_IDLE_SECONDS || 2592000) * 1000;
+      await this.ctx.storage.setAlarm(Math.min(record.absoluteExpiresAt, now + idleMs));
     }
     return record;
   }
