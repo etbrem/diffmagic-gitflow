@@ -99,7 +99,7 @@ Do not automatically delete the user's entire GitHub App authorization on ordina
 ## Open user decisions
 
 1. **Domain ownership:** Which domain and Cloudflare DNS zone does the user control and want to use? The connected account currently has no zones.
-2. **Browser restart:** Should authentication survive full browser restarts, or only page reloads/new tabs during the current browser session? This decides persistent cookie Max-Age and whether to request `offline_access` and store refresh tokens.
+2. **Browser restart:** Should authentication survive full browser restarts, or only page reloads/new tabs during the current browser session? This decides persistent cookie Max-Age and whether the BFF retains/uses the refresh token already returned by the current expiring-token App. `offline_access` is only needed if the App is otherwise configured for non-expiring tokens.
 3. **Viewer features:** Should workflow dispatch and repository-install/setup write features remain? They are present in deployed frontend and require write permissions.
 4. **Session lifetime:** What idle timeout and absolute maximum lifetime are acceptable?
 5. **Hosting:** Keep GitHub Pages behind a Worker route, or move static assets to Workers Static Assets?
