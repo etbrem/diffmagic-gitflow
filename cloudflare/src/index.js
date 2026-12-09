@@ -297,7 +297,15 @@ async function handleGitHubApi(request, env) {
   }
 
   if (route.key === "artifact_zip") {
-    const zipResponse = await fetchArtifactZip(request, upstreamUrl, accessToken);
+    let zipResponse = await fetchArtifactZip(request, upstreamUrl, accessToken);
+    if (zipResponse.status === 401) {
+      try {
+        const renewedToken = await session.getAccessToken(Date.now());
+        if (renewedToken !== accessToken) zipResponse = await fetchArtifactZip(request, upstreamUrl, renewedToken);
+      } catch {
+        zipResponse = jsonResponse({ error: "reauth_required" }, 401);
+      }
+    }
     if (zipResponse.status === 401) {
       await session.revoke().catch(() => null);
       return jsonResponse({ error: "reauth_required" }, 401, { "Set-Cookie": clearSessionCookie() });
@@ -305,17 +313,24 @@ async function handleGitHubApi(request, env) {
     return zipResponse;
   }
 
-  let upstream;
-  try {
-    const headers = { ...safeGitHubHeaders(), Authorization: "Bearer " + accessToken };
+  const fetchUpstream = token => {
+    const headers = { ...safeGitHubHeaders(), Authorization: "Bearer " + token };
     if (isWrite) headers["Content-Type"] = "application/json";
-    upstream = await fetch(upstreamUrl, {
+    return fetch(upstreamUrl, {
       method: route.method,
       headers,
       body: isWrite ? bodyText : undefined,
       redirect: "manual",
       signal: boundedSignal(request, 30000)
     });
+  };
+  let upstream;
+  try {
+    upstream = await fetchUpstream(accessToken);
+    if (upstream.status === 401) {
+      const renewedToken = await session.getAccessToken(Date.now());
+      if (renewedToken !== accessToken) upstream = await fetchUpstream(renewedToken);
+    }
   } catch {
     return jsonResponse({ error: isWrite ? "mutation_outcome_uncertain" : "github_unavailable" }, 503);
   }
