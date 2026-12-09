@@ -125,7 +125,7 @@ export function startViewer(token, options = {}) {
   let runTrackingController = null;
   let loadArtifactsForRunFromUnifiedView = null;
   let refreshRevisionSuggestionsForMode = null;
-  let refreshRunSuggestionsForMode = null;
+  let refreshRunSuggestionsForRepository = null;
 
   const runModeControls = mountRunMode(modePanels.run);
   mountLoadMode(modePanels.run, runModeControls);
@@ -202,7 +202,7 @@ export function startViewer(token, options = {}) {
     panel.append(fields, resolvedBox, actionRowPrimary, actionRowSecondary, runActions);
     populateRepoSelect(repoSelect).then(() => {
       refreshRevisionSuggestions(repoSelect.value);
-      refreshRunSuggestionsForMode?.();
+      refreshRunSuggestionsForRepository?.();
     }).catch(e => setMessage(`Could not load branch/commit suggestions: ${e.message}`,'error'));
 
     async function resolvePair() {
@@ -815,10 +815,10 @@ export function startViewer(token, options = {}) {
 
   function mountLoadMode(panel, shared) {
     const { repoSelect: repoInput, runInput, actionRowPrimary, beforeInput, afterInput } = shared;
-    refreshRunSuggestionsForMode = () => {
+    refreshRunSuggestionsForRepository = () => {
       if (repoInput.value) refreshRunSuggestions(repoInput.value).catch(error => setMessage(`Could not load workflow run suggestions: ${error.message}`, 'error'));
     };
-    panel.append(el('p', 'muted', 'Load a report from the selected repository, or validate a downloaded artifact ZIP locally.'));
+    panel.append(el('p', 'muted', 'Load a report from the selected repository using its Run ID, or leave Run ID blank to search recent runs by the Before and After revisions. Local ZIP loading is available below.'));
     let knownRuns = [];
     let runsForRepo = '';
     let runRequest = 0;
