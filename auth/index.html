@@ -3,7 +3,7 @@
 <meta name="viewport" content="width=device-width,initial-scale=1"><meta name="referrer" content="no-referrer"></head>
 <body style="font-family:system-ui;max-width:42rem;margin:2rem auto">
 <h1>Diffmagic viewer POC: sign in with GitHub</h1>
-<p>Proof of concept only. Uses the GitHub App <code>diffmagic-viewer-poc</code> (read-only: actions, contents, metadata), the web flow with <code>state</code> and PKCE S256, and an exchange-only Worker. The token stays in this tab's memory/sessionStorage.</p>
+<p>Proof of concept only. Uses the GitHub App <code>diffmagic-viewer-poc</code> (read-only: actions, contents, metadata), the web flow with <code>state</code> and PKCE S256, and an exchange-only Worker. The token is kept in page memory only and is never stored.</p>
 <button id="go">Sign in with GitHub</button> <button id="out">Clear session</button>
 <pre id="log"></pre>
 <script type="module">

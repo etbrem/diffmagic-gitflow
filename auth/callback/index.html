@@ -7,12 +7,12 @@
 <pre id="log" style="white-space:pre-wrap"></pre>
 <script type="module">
 import * as C from "../auth-config.js";
-import { unzip } from "../../zip-guard.mjs";
+import { LIMITS, unzip, readBodyBounded } from "../../zip-guard.mjs";
 const logEl = document.getElementById("log");
 const log = (step, data) => { logEl.textContent += JSON.stringify({ at: new Date().toISOString(), step, data }) + "\n"; };
 const hex = (buf) => [...new Uint8Array(buf)].map((b) => b.toString(16).padStart(2, "0")).join("");
 const sha256 = async (bytes) => hex(await crypto.subtle.digest("SHA-256", bytes));
-document.getElementById("out").onclick = () => { sessionStorage.clear(); log("session", "cleared"); };
+document.getElementById("out").onclick = () => { sessionStorage.clear(); log("session", { ok: true, note: "cleared sessionStorage; in-memory token is dropped on page unload" }); };
 
 async function gh(path, token, opts = {}) {
   const res = await fetch("https://api.github.com" + path, { ...opts, headers: { Accept: "application/vnd.github+json", "X-GitHub-Api-Version": "2022-11-28", Authorization: "Bearer " + token } });
@@ -36,7 +36,6 @@ async function main() {
   if (!ex.ok || !tok.access_token) return log("exchange", { ok: false, status: ex.status, error: tok.error || "unknown" });
   log("exchange", { ok: true, expires_in: tok.expires_in, has_refresh_token: !!tok.refresh_token, refresh_token_expires_in: tok.refresh_token_expires_in });
   const token = tok.access_token;
-  sessionStorage.setItem("dm_token", token); // tab-scoped; cleared on tab close or "Clear session"
 
   const me = await (await gh("/user", token)).json();
   log("user", { login: me.login });
@@ -49,11 +48,22 @@ async function main() {
   const zr = await gh(`/repos/${C.REPO}/actions/artifacts/${C.FIXTURE_ARTIFACT_ID}/zip`, token);
   log("zip-download", { status: zr.status, redirected: zr.redirected });
   if (zr.ok) {
-    const bytes = new Uint8Array(await zr.arrayBuffer());
-    const entries = await unzip(bytes, { inflateRawStream: (b) => new Blob([b]).stream().pipeThrough(new DecompressionStream("deflate-raw")) });
-    const e = entries.find((x) => x.name === C.FIXTURE_ENTRY);
-    const h = e ? await sha256(e.bytes) : null;
-    log("zip-extract", { entries: entries.map((x) => x.name), sha256: h, matches: h === C.FIXTURE_ENTRY_SHA256 });
+    let bytes;
+    try {
+      bytes = await readBodyBounded(zr.body, zr.headers.get("content-length"), LIMITS.maxDownloadBytes);
+    } catch (e) {
+      log("zip-download", { ok: false, error: String(e && e.message || e) });
+    }
+    if (bytes) {
+      try {
+        const entries = await unzip(bytes, { inflateRawStream: (b) => new Blob([b]).stream().pipeThrough(new DecompressionStream("deflate-raw")), limits: LIMITS });
+        const e = entries.find((x) => x.name === C.FIXTURE_ENTRY);
+        const h = e ? await sha256(e.bytes) : null;
+        log("zip-extract", { entries: entries.map((x) => x.name), sha256: h, matches: h === C.FIXTURE_ENTRY_SHA256 });
+      } catch (e) {
+        log("zip-extract", { ok: false, error: String(e && e.message || e) });
+      }
+    }
   }
   const cr = await gh(`/repos/${C.REPO}/contents/${C.CONTENTS_PATH}?ref=${C.CONTENTS_REF}`, token);
   if (cr.ok) {
