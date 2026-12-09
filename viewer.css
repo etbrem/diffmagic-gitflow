@@ -184,3 +184,13 @@ a.button.primary { color: var(--dm-accent-text); }
   .setup-action > .field-actions { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
   .setup-action > .field-actions > .button { min-width: 0; }
 }
+
+/* Unified Run Diffmagic action rows. */
+.run-primary-actions { justify-content: space-between; }
+.run-primary-actions > .button { min-width: 150px; }
+.run-secondary-actions { justify-content: flex-start; }
+@media (max-width: 480px) {
+  .run-primary-actions { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
+  .run-primary-actions > .button { min-width: 0; }
+  .run-secondary-actions { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
+}

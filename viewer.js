@@ -30,7 +30,7 @@ import {
   canOfferInstall,
   consumerWorkflowTemplate,
   formatPreflightSummary
-} from './viewer-install.mjs?v=817cb9651b9158a085fb942616326385bab140fe';
+} from './viewer-install.mjs?v=7836bf5a5733747a36023e559995d8bb1b7e07e1';
 import { executeRepositoryInstall } from './viewer-install-apply.mjs';
 import { analyzeRepositoryInstall } from './viewer-install-inventory.mjs';
 import {
@@ -74,11 +74,7 @@ export function startViewer(token, options = {}) {
   top.append(brand, logout);
 
   const modeBar = el('nav', 'mode-bar');
-  const modePanels = {
-    run: el('div', 'mode-panel'),
-    load: el('div', 'mode-panel hidden'),
-    setup: el('div', 'mode-panel hidden')
-  };
+  const modePanels = { run: el('div', 'mode-panel'), setup: el('div', 'mode-panel hidden') };
   const message = el('div', 'message');
   message.setAttribute('role', 'status');
   const report = el('section', 'report hidden');
@@ -94,21 +90,16 @@ export function startViewer(token, options = {}) {
       child.setAttribute('aria-pressed', String(active));
     }
     if (mode === 'run') refreshRevisionSuggestionsForMode?.();
-    if (mode === 'load') refreshRunSuggestionsForMode?.();
   }
 
-  for (const mode of [
-    ['run', 'Run Diffmagic'],
-    ['load', 'Load report'],
-    ['setup', 'Setup']
-  ]) {
+  for (const mode of [['run', 'Run Diffmagic'], ['setup', 'Setup']]) {
     const tab = button(mode[1], `mode-tab ${mode[0] === 'run' ? 'active' : ''}`, () => setMode(mode[0]));
     tab.dataset.mode = mode[0];
     tab.setAttribute('aria-pressed', String(mode[0] === 'run'));
     modeBar.append(tab);
   }
 
-  shell.append(top, modeBar, modePanels.run, modePanels.load, modePanels.setup, message, report);
+  shell.append(top, modeBar, modePanels.run, modePanels.setup, message, report);
   root.append(shell);
 
   const reportRenderer = createReportRenderer({
@@ -132,12 +123,12 @@ export function startViewer(token, options = {}) {
   // --- Run Diffmagic ---
   let runResumePolling = null;
   let runTrackingController = null;
-  let openLoadForRun = null;
+  let loadArtifactsForRunFromUnifiedView = null;
   let refreshRevisionSuggestionsForMode = null;
-  let refreshRunSuggestionsForMode = null;
+  let refreshRunSuggestionsForRepository = null;
 
-  mountRunMode(modePanels.run);
-  mountLoadMode(modePanels.load);
+  const runModeControls = mountRunMode(modePanels.run);
+  mountLoadMode(modePanels.run, runModeControls);
   mountInstallMode(modePanels.setup);
 
   const resumed = validateRunSession(loadRunSession());
@@ -153,6 +144,7 @@ export function startViewer(token, options = {}) {
     const repoSelect = el('select', 'repo-select');
     const baseInput = Object.assign(el('input'), { placeholder: 'Before branch or commit', autocomplete: 'off' });
     const headInput = Object.assign(el('input'), { placeholder: 'After branch or commit', autocomplete: 'off' });
+    const runInput = Object.assign(el('input'), { placeholder: 'Workflow run ID (or blank to search by revisions)', inputMode: 'numeric', autocomplete: 'off' });
     let revisionSuggestions = [];
     let suggestionsForRepo = '';
     let revisionRequest = 0;
@@ -187,8 +179,8 @@ export function startViewer(token, options = {}) {
     repoSelect.addEventListener('change',()=>{suggestionsForRepo='';revisionSuggestions=[];refreshRevisionSuggestions(repoSelect.value).catch(e=>setMessage(`Could not load branch/commit suggestions: ${e.message}`,'error'));});
     const resolvedBox = el('div', 'resolved-box muted');
     const dispatchButton = button('Dispatch workflow', 'button primary', onDispatch);
-    const refreshButton = button('Refresh / resume polling', 'button secondary', onRefresh);
-    const cancelSessionButton = button('Cancel run session', 'button secondary', () => {
+    const refreshButton = button('Refresh', 'button secondary', onRefresh);
+    const cancelSessionButton = button('Cancel', 'button secondary', () => {
       runTrackingController?.abort();
       runTrackingController = null;
       clearRunSession();
@@ -199,11 +191,19 @@ export function startViewer(token, options = {}) {
     fields.append(
       labeled('Consumer repository', repoSelect),
       labeled('Before revision', baseAutocomplete.element),
-      labeled('After revision', headAutocomplete.element)
+      labeled('After revision', headAutocomplete.element),
+      labeled('Run ID', runInput)
     );
+    const actionRowPrimary = el('div', 'field-actions run-primary-actions');
+    const actionRowSecondary = el('div', 'field-actions run-secondary-actions');
+    actionRowPrimary.append(dispatchButton);
+    actionRowSecondary.append(refreshButton, cancelSessionButton);
     const runActions = el('div', 'field-actions');
-    panel.append(fields, resolvedBox, el('div', 'field-actions', dispatchButton, refreshButton, cancelSessionButton), runActions);
-    populateRepoSelect(repoSelect).then(() => refreshRevisionSuggestions(repoSelect.value)).catch(e => setMessage(`Could not load branch/commit suggestions: ${e.message}`,'error'));
+    panel.append(fields, resolvedBox, actionRowPrimary, actionRowSecondary, runActions);
+    populateRepoSelect(repoSelect).then(() => {
+      refreshRevisionSuggestions(repoSelect.value);
+      refreshRunSuggestionsForRepository?.();
+    }).catch(e => setMessage(`Could not load branch/commit suggestions: ${e.message}`,'error'));
 
     async function resolvePair() {
       const fullName = repoSelect.value;
@@ -253,6 +253,7 @@ export function startViewer(token, options = {}) {
         setMessage('Dispatching consumer workflow…');
         const posted = await postConsumerDispatch(client, fullName, prepared);
         const session = finalizeDispatchSession(pendingSession, posted);
+        if (session.workflowRunId) runInput.value = String(session.workflowRunId);
         saveRunSession(session);
         const idNote = session.workflowRunId ? `workflow run ${session.workflowRunId}` : `request ID ${requestId}`;
         setMessage(`Dispatched ${fullName} on ref ${prepared.ref}; tracking ${idNote}.`, 'success');
@@ -298,12 +299,12 @@ export function startViewer(token, options = {}) {
       }
       setMessage(`Run ${run.id} succeeded. Loading artifacts…`, 'success');
       try {
-        await loadArtifactsForRun(session.fullName, run, session.requestId);
+        if (!loadArtifactsForRunFromUnifiedView) throw new Error('Report loading is not initialized.');
+        await loadArtifactsForRunFromUnifiedView(session.fullName, run, session.requestId);
         clearRunSession();
       } catch (error) {
-        setMode('load');
-        if (openLoadForRun) await openLoadForRun(session.fullName, run.id);
-        setMessage(`Run ${run.id} succeeded, but automatic report loading failed: ${error.message} The Load report view is ready with this repository and run prefilled.`, 'warning');
+        runInput.value = String(run.id);
+        setMessage(`Run ${run.id} succeeded, but automatic report loading failed: ${error.message} Use Load Report to retry artifact lookup.`, 'warning');
       }
     }
 
@@ -314,6 +315,7 @@ export function startViewer(token, options = {}) {
       let statusTrackingStarted = false;
       try {
         if (session.workflowRunId) {
+          runInput.value = String(session.workflowRunId);
           const savedUrl = session.workflowRunUrl || `https://github.com/${encodeURIComponent(session.fullName.split('/')[0])}/${encodeURIComponent(session.fullName.split('/')[1])}/actions/runs/${session.workflowRunId}`;
           saveRunSession({ ...session, workflowRunUrl: savedUrl });
           const openRun = el('a', 'button secondary', `Open run ${session.workflowRunId}`);
@@ -334,6 +336,7 @@ export function startViewer(token, options = {}) {
           correlationMethod: method
         };
         saveRunSession(nextSession);
+        runInput.value = String(run.id);
         if (/^https:\/\/github\.com\//.test(runUrl)) {
           const openRun = el('a', 'button secondary', `Open run ${run.id}`);
           openRun.href = runUrl;
@@ -349,7 +352,10 @@ export function startViewer(token, options = {}) {
         statusTrackingStarted = true;
         waitForRunCompletion(client, nextSession, run, {
           signal: controller.signal,
-          onUpdate: latest => setMessage(`Run ${latest.id} is ${latest.status || 'in progress'}; tracking completion…`, 'info')
+          onUpdate: latest => {
+            runInput.value = String(latest.id);
+            setMessage(`Run ${latest.id} is ${latest.status || 'in progress'}; tracking completion…`, 'info');
+          }
         }).then(finalRun => handleCompletedRun(nextSession, finalRun)).catch(error => {
           if (!controller.signal.aborted) setMessage(error.message, 'warning');
         }).finally(() => {
@@ -371,27 +377,8 @@ export function startViewer(token, options = {}) {
 
     runResumePolling = resumePolling;
 
-    async function loadArtifactsForRun(fullName, run, requestId) {
-      const repository = await client.apiJson(`/repos/${encodeRepoPath(fullName)}`);
-      const artifactList = await client.apiJson(`/repos/${encodeRepoPath(fullName)}/actions/runs/${run.id}/artifacts?per_page=100`);
-      const artifacts = (artifactList.artifacts || []).filter(item => item.expired !== true);
-      if (!artifacts.length) throw new Error('The workflow run completed but no unexpired artifacts were found.');
-      const prefix = `req-${requestId}`.toLowerCase();
-      const preferred = artifacts.filter(a => String(a.name || '').toLowerCase().startsWith(prefix));
-      if (preferred.length !== 1) {
-        throw new Error(preferred.length > 1
-          ? 'Multiple artifacts matched the request ID prefix.'
-          : `No artifact name starts with ${prefix}. Expected artifact_prefix req-<request_id> in the consumer workflow.`);
-      }
-      const chosen = preferred[0];
-      const metadata = await client.apiJson(`/repos/${encodeRepoPath(fullName)}/actions/artifacts/${chosen.id}`);
-      const zipBytes = await downloadArtifactZip(client, repository.owner.login, repository.name, chosen.id);
-      const { entries } = await parseZipBytes(zipBytes);
-      const reportData = await buildReportFromGithubArtifact({ zipBytes, entries, metadata, repository, run });
-      showReport(reportData, repository, run);
-      setMessage(`Verified artifact ${metadata.name} from run ${run.id}.`, 'success');
-    }
 
+    return { repoSelect, runInput, actionRowPrimary, beforeInput: baseInput, afterInput: headInput };
   }
 
   function mountInstallMode(panel) {
@@ -826,15 +813,17 @@ export function startViewer(token, options = {}) {
     }
   }
 
-  function mountLoadMode(panel) {
-    panel.append(el('h1', '', 'Load report'));
-    panel.append(el('p', 'muted', 'Open an artifact from GitHub Actions or validate a downloaded artifact ZIP locally.'));
-    const repoInput = el('select', 'repo-select');
-    const runInput = Object.assign(el('input'), { placeholder: 'Workflow run ID', inputMode: 'numeric', autocomplete: 'off' });
+  function mountLoadMode(panel, shared) {
+    const { repoSelect: repoInput, runInput, actionRowPrimary, beforeInput, afterInput } = shared;
+    refreshRunSuggestionsForRepository = () => {
+      if (repoInput.value) refreshRunSuggestions(repoInput.value).catch(error => setMessage(`Could not load workflow run suggestions: ${error.message}`, 'error'));
+    };
+    panel.append(el('p', 'muted', 'Load a report from the selected repository using its Run ID, or leave Run ID blank to search recent runs by the Before and After revisions. Local ZIP loading is available below.'));
     let knownRuns = [];
     let runsForRepo = '';
     let runRequest = 0;
     const runAutocomplete = createAutocomplete(runInput, { getSuggestions: () => knownRuns });
+    runInput.parentElement.replaceChild(runAutocomplete.element, runInput);
     async function refreshRunSuggestions(fullName) {
       if (!fullName) return;
       const request=++runRequest;
@@ -851,7 +840,8 @@ export function startViewer(token, options = {}) {
         throw error;
       }
     }
-    const findButton = button('Find artifacts', 'button primary', findArtifacts);
+    const findButton = button('Load Report', 'button primary', findArtifacts);
+    actionRowPrimary.append(findButton);
     const artifactPanel = el('section', 'panel hidden');
     const artifactSelect = el('select', 'artifact-select');
     const loadArtifactButton = button('Load selected artifact', 'button primary', loadArtifact);
@@ -859,11 +849,13 @@ export function startViewer(token, options = {}) {
     const zipInput = Object.assign(el('input'), { type: 'file', accept: '.zip,application/zip' });
     const zipRepoInput = el('select', 'repo-select');
     const loadZipButton = button('Load local ZIP', 'button secondary', loadZip);
+    const matchingRunsPanel = el('section', 'panel hidden');
+    const matchingRunsSelect = el('select', 'artifact-select');
+    const useMatchingRunButton = button('Use selected run', 'button secondary', useMatchingRun);
+    matchingRunsPanel.append(el('h2', '', 'Matching recent runs'), el('p', 'muted', 'Select the run whose metadata contains both commit hashes.'), el('div', 'artifact-actions', matchingRunsSelect, useMatchingRunButton));
     panel.append(
-      el('h2', '', 'From GitHub Actions'),
-      el('div', 'selector-fields', labeled('Repository', repoInput), labeled('Run ID', runAutocomplete.element)),
-      el('div', 'field-actions', findButton),
       artifactPanel,
+      matchingRunsPanel,
       el('h2', '', 'From local ZIP'),
       el('div', 'selector-fields', labeled('Artifact ZIP', zipInput), labeled('Repository (optional)', zipRepoInput)),
       el('div', 'field-actions', loadZipButton)
@@ -871,9 +863,38 @@ export function startViewer(token, options = {}) {
 
     let loadContext = null;
     let artifactSearchSequence = 0;
-    populateRepoSelect(repoInput, true).then(() => {
-      if (repoInput.value) refreshRunSuggestions(repoInput.value).catch(e => setMessage(`Could not load workflow run suggestions: ${e.message}`,'error'));
-    });
+    loadArtifactsForRunFromUnifiedView = async (fullName, run, requestId) => {
+      repoInput.value = fullName;
+      runInput.value = String(run.id);
+      invalidateArtifactSearch();
+      const sequence = ++artifactSearchSequence;
+      const [repository, artifactList] = await Promise.all([
+        client.apiJson(`/repos/${encodeRepoPath(fullName)}`),
+        client.apiJson(`/repos/${encodeRepoPath(fullName)}/actions/runs/${run.id}/artifacts?per_page=100`)
+      ]);
+      if (sequence !== artifactSearchSequence) return;
+      const artifacts = (artifactList.artifacts || []).filter(item => item.expired !== true);
+      const prefix = `req-${requestId}`.toLowerCase();
+      const preferred = artifacts.filter(item => String(item.name || '').toLowerCase().startsWith(prefix));
+      if (preferred.length !== 1) {
+        throw new Error(preferred.length > 1
+          ? 'Multiple artifacts matched the request ID prefix.'
+          : `No artifact name starts with ${prefix}. Expected artifact_prefix req-<request_id> in the consumer workflow.`);
+      }
+      const ctx = { repository, run, artifacts, sequence };
+      loadContext = ctx;
+      artifactSelect.replaceChildren();
+      for (const artifact of artifacts) {
+        const option = el('option');
+        option.value = String(artifact.id);
+        option.textContent = `${artifact.name} · ${artifact.size_in_bytes} bytes`;
+        artifactSelect.append(option);
+      }
+      artifactSelect.value = String(preferred[0].id);
+      matchingRunsPanel.classList.add('hidden');
+      artifactPanel.classList.remove('hidden');
+      await loadArtifact({ throwOnError: true });
+    };
     populateRepoSelect(zipRepoInput, true, true);
     repoInput.addEventListener('change', () => {
       invalidateArtifactSearch();
@@ -881,21 +902,13 @@ export function startViewer(token, options = {}) {
       knownRuns = [];
       refreshRunSuggestions(repoInput.value).catch(e => setMessage(`Could not load workflow run suggestions: ${e.message}`,'error'));
     });
-    refreshRunSuggestionsForMode=()=>{if(repoInput.value)refreshRunSuggestions(repoInput.value).catch(e=>setMessage(`Could not load workflow run suggestions: ${e.message}`,'error'));};
-    openLoadForRun = async (fullName, runId) => {
-      setMode('load');
-      repoInput.value = fullName;
-      runInput.value = String(runId);
-      invalidateArtifactSearch();
-      if (runsForRepo !== fullName) await refreshRunSuggestions(fullName);
-      await findArtifacts();
-    };
 
     function invalidateArtifactSearch() {
       artifactSearchSequence += 1;
       loadContext = null;
       artifactSelect.replaceChildren();
       artifactPanel.classList.add('hidden');
+      matchingRunsPanel.classList.add('hidden');
       loadArtifactButton.disabled = true;
     }
 
@@ -911,12 +924,48 @@ export function startViewer(token, options = {}) {
         loadContext = null;
         artifactSelect.replaceChildren();
         artifactPanel.classList.add('hidden');
+        matchingRunsPanel.classList.add('hidden');
         loadArtifactButton.disabled = true;
         const fullName = parseRepo(requestedRepo);
-        if (runsForRepo !== fullName) await refreshRunSuggestions(fullName);
-        runInput.value = completeUniqueSuggestion(requestedRunId, knownRuns);
-        requestedRunId = runInput.value.trim();
-        const runId = requestedRunId;
+        let runId = requestedRunId;
+        if (!runId) {
+          const [beforeRevision, afterRevision] = await Promise.all([
+            resolveRevisionSelector(client, fullName, beforeInput.value, 'Before'),
+            resolveRevisionSelector(client, fullName, afterInput.value, 'After')
+          ]);
+          assertDistinctRevisions(beforeRevision, afterRevision);
+          const beforeSha = beforeRevision.sha.toLowerCase();
+          const afterSha = afterRevision.sha.toLowerCase();
+          if (sequence !== artifactSearchSequence || repoInput.value.trim() !== requestedRepo) return;
+          const recent = await client.apiJson(`/repos/${encodeRepoPath(fullName)}/actions/runs?event=workflow_dispatch&per_page=100`);
+          if (sequence !== artifactSearchSequence || repoInput.value.trim() !== requestedRepo) return;
+          const matches = (recent.workflow_runs || []).filter(item => {
+            const title = `${item.display_title || ''} ${item.name || ''}`.toLowerCase();
+            return title.includes(beforeSha) && title.includes(afterSha);
+          });
+          if (!matches.length) {
+            setMessage('No matching recent workflow run was found. Hash search checks the latest 100 workflow-dispatch runs and requires both hashes in run metadata; older runs without hashes are not searchable.', 'warning');
+            return;
+          }
+          if (matches.length > 1) {
+            matchingRunsSelect.replaceChildren();
+            for (const match of matches) {
+              const option = el('option');
+              option.value = String(match.id);
+              option.textContent = `#${match.id} · ${match.display_title || match.name || 'Workflow'} · ${match.status || ''} · ${match.created_at || ''}`;
+              matchingRunsSelect.append(option);
+            }
+            matchingRunsPanel.classList.remove('hidden');
+            setMessage(`Found ${matches.length} recent runs matching both commit hashes. Select the intended run.`, 'info');
+            return;
+          }
+          runId = String(matches[0].id);
+          runInput.value = runId;
+        } else {
+          runInput.value = completeUniqueSuggestion(runId, knownRuns);
+          runId = runInput.value.trim();
+        }
+        requestedRunId = runId;
         if (!/^\d{1,20}$/.test(runId)) throw new Error('Enter a numeric workflow run ID.');
         const [repository, run, artifactList] = await Promise.all([
           client.apiJson(`/repos/${encodeRepoPath(fullName)}`),
@@ -934,6 +983,7 @@ export function startViewer(token, options = {}) {
           option.textContent = `${artifact.name} · ${artifact.size_in_bytes} bytes`;
           artifactSelect.append(option);
         }
+        matchingRunsPanel.classList.add('hidden');
         artifactPanel.classList.toggle('hidden', !artifacts.length);
         loadArtifactButton.disabled = !artifacts.length;
         setMessage(artifacts.length ? `Found ${artifacts.length} artifact(s).` : 'No unexpired artifacts.', artifacts.length ? 'success' : 'warning');
@@ -946,9 +996,19 @@ export function startViewer(token, options = {}) {
       }
     }
 
-    async function loadArtifact() {
+    async function useMatchingRun() {
+      const selected = matchingRunsSelect.value;
+      if (!/^\d{1,20}$/.test(selected)) return;
+      runInput.value = selected;
+      invalidateArtifactSearch();
+      await findArtifacts();
+    }
+
+    async function loadArtifact({ throwOnError = false } = {}) {
       if (!loadContext) {
-        setMessage('Find artifacts for a workflow run before loading one.', 'warning');
+        const error = new Error('Find artifacts for a workflow run before loading one.');
+        setMessage(error.message, 'warning');
+        if (throwOnError) throw error;
         return;
       }
       const ctx = loadContext;
@@ -974,12 +1034,19 @@ export function startViewer(token, options = {}) {
           downloadArtifactZip,
           parseZipBytes
         });
-        if (loaded.outcome === 'stale') return;
+        if (loaded.outcome === 'stale') {
+          if (throwOnError) throw new Error('Automatic report loading was superseded by a repository or Run ID change.');
+          return;
+        }
         showReport(loaded.reportData, ctx.repository, ctx.run);
         setMessage(`Verified artifact ${loaded.listed.name}.`, 'success');
       } catch (error) {
-        if (!isArtifactSearchCurrent({ loadContext, ctx, artifactSearchSequence })) return;
+        if (!isArtifactSearchCurrent({ loadContext, ctx, artifactSearchSequence })) {
+          if (throwOnError) throw error;
+          return;
+        }
         setMessage(error.message, 'error');
+        if (throwOnError) throw error;
       } finally {
         if (isArtifactSearchCurrent({ loadContext, ctx, artifactSearchSequence })) {
           loadArtifactButton.disabled = false;
