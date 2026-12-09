@@ -115,4 +115,106 @@ export function startViewer(token, options = {}) {
   form.append(el('p', 'muted', 'Enter a repository and the exact GitHub Actions run ID. The viewer only retrieves artifacts visible to your GitHub account.'));
   const fields = el('div', 'selector-fields');
   const repoLabel = el('label', 'field');
-  repoLabel.append(el('span', '', 'Repository'), Object.assign(el('input'), { type: 'text', placeholder: 'OWNER/REPOSITORY', autocomplete: 'off', spellcheck: false, id: 'repo-input' }));
+  repoLabel.append(el('span', '', 'Repository'), Object.assign(el('input'), { type: 'text', placeholder: 'OWNER/REPOSITORY', autocomplete: 'off', spellcheck: false, id: 'repo-input' }));  runLabel.append(el('span', '', 'Workflow run ID'), Object.assign(el('input'), { type: 'text', placeholder: 'e.g. 48210573726', inputMode: 'numeric', autocomplete: 'off', id: 'run-input' }));
+  fields.append(repoLabel, runLabel);
+  const loadRunButton = button('Find artifacts', 'button primary', loadRun);
+  const fieldActions = el('div', 'field-actions');
+  fieldActions.append(loadRunButton);
+  form.append(fields, fieldActions);
+
+  const message = el('div', 'message', 'Signed in. Select a repository and workflow run.');
+  message.setAttribute('role', 'status');
+  const artifactPanel = el('section', 'panel hidden');
+  artifactPanel.append(el('h2', '', 'Artifacts'));
+  const artifactSelect = el('select', 'artifact-select');
+  const loadArtifactButton = button('Load selected artifact', 'button primary', loadArtifact);
+  const artifactActions = el('div', 'artifact-actions');
+  artifactActions.append(artifactSelect, loadArtifactButton);
+  artifactPanel.append(artifactActions);
+  const report = el('section', 'report hidden');
+  shell.append(top, form, message, artifactPanel, report);
+  root.append(shell);
+
+  function setMessage(text, type = 'info') {
+    message.className = `message ${type}`;
+    message.textContent = text;
+  }
+
+  function ensureToken() {
+    if (!activeToken) throw new Error('Your GitHub session has ended. Sign in again.');
+  }
+
+  async function api(path, init = {}) {
+    ensureToken();
+    const response = await fetch(`${apiBase}${path}`, {
+      ...init,
+      redirect: 'follow',
+      headers: {
+        Accept: 'application/vnd.github+json',
+        'X-GitHub-Api-Version': '2022-11-28',
+        Authorization: `Bearer ${activeToken}`,
+        ...(init.headers || {})
+      }
+    });
+    if (response.status === 401) {
+      activeToken = '';
+      options.onUnauthorized?.();
+      throw new Error('GitHub rejected the session (401). Sign in again.');
+    }
+    return response;
+  }
+
+  async function apiJson(path) {
+    const response = await api(path);
+    let data;
+    try { data = await response.json(); }
+    catch { throw new Error(`GitHub returned an unreadable response (${response.status}).`); }
+    if (!response.ok) {
+      if (response.status === 403) throw new Error('GitHub denied access. Confirm that the App is installed on this repository and your account can access it.');
+      if (response.status === 404) throw new Error('Repository, run or artifact was not found, or is not accessible with this GitHub authorization.');
+      throw new Error(`GitHub API request failed (${response.status}).`);
+    }
+    return data;
+  }
+
+  async function loadRun() {
+    try {
+      loadRunButton.disabled = true;
+      artifactPanel.classList.add('hidden');
+      report.classList.add('hidden');
+      current = null;
+      const fullName = safeRepo(repoLabel.querySelector('input').value);
+      const runId = runLabel.querySelector('input').value.trim();
+      if (!/^\d{1,20}$/.test(runId)) throw new Error('Enter a numeric workflow run ID.');
+      setMessage('Checking repository and workflow-run access…');
+      const [repository, run, artifactList] = await Promise.all([
+        apiJson(`/repos/${encodeURIComponent(fullName.split('/')[0])}/${encodeURIComponent(fullName.split('/')[1])}`),
+        apiJson(`/repos/${encodeURIComponent(fullName.split('/')[0])}/${encodeURIComponent(fullName.split('/')[1])}/actions/runs/${encodeURIComponent(runId)}`),
+        apiJson(`/repos/${encodeURIComponent(fullName.split('/')[0])}/${encodeURIComponent(fullName.split('/')[1])}/actions/runs/${encodeURIComponent(runId)}/artifacts?per_page=100`)
+      ]);
+      if (repository.full_name.toLowerCase() !== fullName.toLowerCase()) throw new Error('GitHub returned a different repository identity.');
+      if (Number(run.id) !== Number(runId) || run.repository?.id && Number(run.repository.id) !== Number(repository.id)) throw new Error('Workflow run identity does not match the selected repository.');
+      const artifacts = (artifactList.artifacts || []).filter(item => item.expired !== true);
+      current = { repository, run, artifacts };
+      artifactSelect.replaceChildren();
+      for (const artifact of artifacts) {
+        const option = el('option');
+        option.value = String(artifact.id);
+        option.textContent = `${artifact.name} · ${artifact.size_in_bytes} bytes`;
+        artifactSelect.append(option);
+      }
+      artifactPanel.classList.remove('hidden');
+      report.classList.add('hidden');
+      if (!artifacts.length) {
+        setMessage('This workflow run has no unexpired artifacts.', 'warning');
+        loadArtifactButton.disabled = true;
+      } else {
+        loadArtifactButton.disabled = false;
+        setMessage(`Found ${artifacts.length} unexpired artifact(s) for ${repository.full_name}, run ${run.id}. Select the intended report artifact.', 'success');
+      }
+    } catch (error) {
+      setMessage(error.message || 'Unable to load workflow run'., 'error');
+    } finally {
+      loadRunButton.disabled = false;
+    }
+  }
