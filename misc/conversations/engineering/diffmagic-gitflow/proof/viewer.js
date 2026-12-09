@@ -679,7 +679,9 @@ export function startViewer(token, options = {}) {
 
     let loadContext = null;
     let artifactSearchSequence = 0;
-    populateRepoSelect(repoInput, true);
+    populateRepoSelect(repoInput, true).then(() => {
+      if (repoInput.value) refreshRunSuggestions(repoInput.value).catch(() => {});
+    });
     populateRepoSelect(zipRepoInput, true, true);
     repoInput.addEventListener('change', () => {
       invalidateArtifactSearch();
@@ -688,13 +690,12 @@ export function startViewer(token, options = {}) {
       refreshRunSuggestions(repoInput.value).catch(() => {});
     });
     runInput.addEventListener('input', () => renderDatalist(runSuggestions, knownRuns, runInput.value));
-    setTimeout(() => { if (repoInput.value) refreshRunSuggestions(repoInput.value).catch(() => {}); }, 0);
-
     openLoadForRun = async (fullName, runId) => {
       setMode('load');
       repoInput.value = fullName;
       runInput.value = String(runId);
       invalidateArtifactSearch();
+      if (runsForRepo !== fullName) await refreshRunSuggestions(fullName).catch(() => {});
       await findArtifacts();
     };
 
@@ -711,7 +712,7 @@ export function startViewer(token, options = {}) {
     async function findArtifacts() {
       const sequence = ++artifactSearchSequence;
       const requestedRepo = repoInput.value.trim();
-      const requestedRunId = runInput.value.trim();
+      let requestedRunId = runInput.value.trim();
       try {
         findButton.disabled = true;
         report.classList.add('hidden');
@@ -722,7 +723,8 @@ export function startViewer(token, options = {}) {
         const fullName = parseRepo(requestedRepo);
         if (runsForRepo !== fullName) await refreshRunSuggestions(fullName);
         runInput.value = completeUniqueSuggestion(requestedRunId, knownRuns);
-        const runId = runInput.value.trim();
+        requestedRunId = runInput.value.trim();
+        const runId = requestedRunId;
         if (!/^\d{1,20}$/.test(runId)) throw new Error('Enter a numeric workflow run ID.');
         const [repository, run, artifactList] = await Promise.all([
           client.apiJson(`/repos/${encodeRepoPath(fullName)}`),
