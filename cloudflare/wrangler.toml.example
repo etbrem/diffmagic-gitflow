@@ -1,0 +1,31 @@
+name = "diffmagic-gitflow"
+main = "src/index.js"
+compatibility_date = "2026-12-09"
+workers_dev = true
+preview_urls = false
+
+[vars]
+# Replace placeholders before deploying. APP_ORIGIN must be the exact Worker origin.
+APP_ORIGIN = "https://<worker-name>.<account-subdomain>.workers.dev"
+GITHUB_REDIRECT_URI = "https://<worker-name>.<account-subdomain>.workers.dev/auth/callback"
+
+# Existing GitHub Pages project origin and project path.
+PAGES_ORIGIN = "https://<owner>.github.io"
+PAGES_BASE_PATH = "/<repository>"
+
+# 30 days idle, 180 days absolute. Server-side checks are authoritative.
+SESSION_IDLE_SECONDS = "2592000"
+SESSION_ABSOLUTE_SECONDS = "15552000"
+TOKEN_ENCRYPTION_KEY_VERSION = "1"
+
+[[durable_objects.bindings]]
+name = "OAUTH_TRANSACTIONS"
+class_name = "OAuthTransaction"
+
+[[durable_objects.bindings]]
+name = "SESSIONS"
+class_name = "SessionState"
+
+[[migrations]]
+tag = "v1"
+new_sqlite_classes = ["OAuthTransaction", "SessionState"]
