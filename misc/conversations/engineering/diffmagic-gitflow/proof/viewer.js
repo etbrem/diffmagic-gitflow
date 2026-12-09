@@ -115,7 +115,9 @@ export function startViewer(token, options = {}) {
   form.append(el('p', 'muted', 'Enter a repository and the exact GitHub Actions run ID. The viewer only retrieves artifacts visible to your GitHub account.'));
   const fields = el('div', 'selector-fields');
   const repoLabel = el('label', 'field');
-  repoLabel.append(el('span', '', 'Repository'), Object.assign(el('input'), { type: 'text', placeholder: 'OWNER/REPOSITORY', autocomplete: 'off', spellcheck: false, id: 'repo-input' }));  runLabel.append(el('span', '', 'Workflow run ID'), Object.assign(el('input'), { type: 'text', placeholder: 'e.g. 48210573726', inputMode: 'numeric', autocomplete: 'off', id: 'run-input' }));
+  repoLabel.append(el('span', '', 'Repository'), Object.assign(el('input'), { type: 'text', placeholder: 'OWNER/REPOSITORY', autocomplete: 'off', spellcheck: false, id: 'repo-input' }));
+  const runLabel = el('label', 'field');
+  runLabel.append(el('span', '', 'Workflow run ID'), Object.assign(el('input'), { type: 'text', placeholder: 'e.g. 48210573726', inputMode: 'numeric', autocomplete: 'off', id: 'run-input' }));
   fields.append(repoLabel, runLabel);
   const loadRunButton = button('Find artifacts', 'button primary', loadRun);
   const fieldActions = el('div', 'field-actions');
@@ -206,18 +208,6 @@ export function startViewer(token, options = {}) {
       artifactPanel.classList.remove('hidden');
       report.classList.add('hidden');
       if (!artifacts.length) {
-        setMessage('This workflow run has no unexpired artifacts.', 'warning');
-        loadArtifactButton.disabled = true;
-      } else {
-        loadArtifactButton.disabled = false;
-        setMessage(`Found ${artifacts.length} unexpired artifact(s) for ${repository.full_name}, run ${run.id}. Select the intended report artifact.', 'success');
-      }
-    } catch (error) {
-      setMessage(error.message || 'Unable to load workflow run'., 'error');
-    } finally {
-      loadRunButton.disabled = false;
-    }
-  }
         setMessage('This workflow run has no unexpired artifacts.', 'warning');
         loadArtifactButton.disabled = true;
       } else {
