@@ -66,6 +66,7 @@ jobs:
           path: .diffmagic-central
           persist-credentials: false
           sparse-checkout: |
+            .github/scripts
             pom.xml
 
       - name: Verify central Maven build input
@@ -74,7 +75,21 @@ jobs:
         run: |
           set -euo pipefail
           test -s .diffmagic-central/pom.xml
+          test -s .diffmagic-central/.github/scripts/materialize.py
+          test -s .diffmagic-central/.github/scripts/stage-diffmagic-artifact.sh
           test "$(git -C .diffmagic-central rev-parse HEAD)" = "$CENTRAL_SHA"
+          printf '%s\\n' "$CENTRAL_SHA" > .diffmagic-central/.central-support-sha
+
+      - name: Cache pinned central support files
+        id: central-support-cache
+        uses: actions/cache@v4
+        with:
+          path: |
+            .diffmagic-central/pom.xml
+            .diffmagic-central/.github/scripts/materialize.py
+            .diffmagic-central/.github/scripts/stage-diffmagic-artifact.sh
+            .diffmagic-central/.central-support-sha
+          key: ${{ runner.os }}-${{ runner.arch }}-diffmagic-central-support-v1-${{ job.workflow_repository }}-${{ job.workflow_sha }}
 
       - name: Install cache-build prerequisites
         run: |
