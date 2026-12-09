@@ -1,5 +1,10 @@
 import { encodeRepoPath } from './viewer-github.mjs';
-import { TARGET_WORKFLOW_PATH, installBranchName } from './viewer-install.mjs';
+import {
+  TARGET_WORKFLOW_PATH,
+  classifyInstallation,
+  classifyWorkflowFile,
+  installBranchName
+} from './viewer-install.mjs';
 
 function utf8ToBase64(text) {
   const bytes = new TextEncoder().encode(text);
@@ -8,7 +13,7 @@ function utf8ToBase64(text) {
   return btoa(binary);
 }
 
-async function getDefaultBranchHead(client, fullName, defaultBranch) {
+export async function getDefaultBranchHead(client, fullName, defaultBranch) {
   const ref = await client.apiJson(`/repos/${encodeRepoPath(fullName)}/git/ref/heads/${encodeURIComponent(defaultBranch)}`);
   return ref.object?.sha || null;
 }
@@ -107,15 +112,54 @@ export async function bootstrapEmptyRepository(client, fullName, defaultBranch, 
   return { commitSha: commit.sha, branch: defaultBranch, files: files.map(file => file.path) };
 }
 
-async function putFile(client, fullName, { path, content, branch }) {
+function decodeContents(meta) {
+  if (meta.encoding === 'base64' && typeof meta.content === 'string') {
+    const bytes = Uint8Array.from(atob(meta.content.replace(/\s+/g, '')), c => c.charCodeAt(0));
+    return new TextDecoder().decode(bytes);
+  }
+  return '';
+}
+
+export async function fetchBranchFileMeta(client, fullName, branch, path) {
+  const encodedPath = path.split('/').map(encodeURIComponent).join('/');
+  const ref = encodeURIComponent(branch);
+  const meta = await client.apiJson(`/repos/${encodeRepoPath(fullName)}/contents/${encodedPath}?ref=${ref}`);
+  return { sha: meta.sha, content: decodeContents(meta) };
+}
+
+export function planInstallBranchWrites({ planFiles, branchFilesByPath, rows }) {
+  const writes = [];
+  for (const file of planFiles) {
+    const branchFile = branchFilesByPath[file.path];
+    if (!branchFile) {
+      writes.push({ ...file, mode: 'create' });
+      continue;
+    }
+    const comparison = classifyWorkflowFile({
+      expectedPath: file.path,
+      expectedContent: file.content,
+      remoteContent: branchFile.content
+    });
+    if (comparison.status === 'current') continue;
+    if (comparison.status === 'conflict') {
+      throw new Error(`Install branch already contains a conflicting ${file.path}. Resolve the branch manually before retrying.`);
+    }
+    writes.push({ ...file, mode: 'update', sha: branchFile.sha });
+  }
+  return writes;
+}
+
+async function putFile(client, fullName, { path, content, branch, sha = null }) {
+  const body = {
+    message: sha ? `Update ${path}` : `Add ${path}`,
+    content: utf8ToBase64(content),
+    branch
+  };
+  if (sha) body.sha = sha;
   return client.apiJson(`/repos/${encodeRepoPath(fullName)}/contents/${path.split('/').map(encodeURIComponent).join('/')}`, {
     method: 'PUT',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({
-      message: `Add ${path}`,
-      content: utf8ToBase64(content),
-      branch
-    })
+    body: JSON.stringify(body)
   });
 }
 
@@ -177,16 +221,14 @@ export async function resolveInstallBranch(client, fullName, preferredBranch, ba
 export async function executeRepositoryInstall(client, fullName, assessment) {
   const plan = assessment.plan;
   if (!plan.allowed) {
-    if (plan.reason === 'already-integrated') {
-      throw new Error(plan.message || 'An existing Diffmagic integration was detected. Inspect it before installing a duplicate caller.');
+    if (plan.message) throw new Error(plan.message);
+    if (plan.reason === 'conflict') {
+      throw new Error(`Installation blocked: ${plan.conflicts.length} conflicting file(s) must be resolved manually.`);
     }
-    throw new Error(`Installation blocked: ${plan.conflicts.length} conflicting file(s) must be resolved manually.`);
+    throw new Error('Installation is blocked for the current repository state.');
   }
   if (plan.action === 'noop') {
-    const reason = plan.reason === 'already-integrated'
-      ? 'This repository already has a confirmed Diffmagic integration at the target workflow path.'
-      : 'All tracked files already match the recommended template.';
-    return { status: 'noop', message: reason };
+    return { status: 'noop', message: plan.message || 'Nothing to install for the current repository state.' };
   }
 
   const defaultBranch = assessment.defaultBranch;
@@ -206,9 +248,7 @@ export async function executeRepositoryInstall(client, fullName, assessment) {
   const baseSha = await getDefaultBranchHead(client, fullName, defaultBranch);
   let installBranch;
   let branchResult;
-  const reusablePull = assessment.existingPull && !assessment.existingPull.ambiguous
-    ? assessment.existingPull
-    : null;
+  const reusablePull = assessment.reusablePull || null;
   if (reusablePull?.head?.ref) {
     installBranch = reusablePull.head.ref;
     branchResult = {
@@ -222,13 +262,48 @@ export async function executeRepositoryInstall(client, fullName, assessment) {
     branchResult = await resolveInstallBranch(client, fullName, preferredBranch, baseSha);
     installBranch = branchResult.branch;
   }
-  const partial = [];
+  const branchFilesByPath = {};
   for (const file of plan.files) {
     try {
-      await putFile(client, fullName, { path: file.path, content: file.content, branch: installBranch });
-      partial.push({ path: file.path, status: 'written' });
+      branchFilesByPath[file.path] = await fetchBranchFileMeta(client, fullName, installBranch, file.path);
     } catch (error) {
-      partial.push({ path: file.path, status: 'failed', error: error.message });
+      if (!String(error.message).includes('not found')) throw error;
+      branchFilesByPath[file.path] = null;
+    }
+  }
+  const branchWrites = planInstallBranchWrites({
+    planFiles: plan.files,
+    branchFilesByPath,
+    rows: assessment.rows || classifyInstallation({})
+  });
+  if (!branchWrites.length) {
+    if (reusablePull?.html_url) {
+      return {
+        status: 'pull-request',
+        branch: installBranch,
+        base: defaultBranch,
+        pullNumber: reusablePull.number,
+        pullUrl: reusablePull.html_url,
+        files: [],
+        reused: true,
+        message: `Install branch ${installBranch} already contains the requested file(s). Existing PR: ${reusablePull.html_url}`
+      };
+    }
+    return { status: 'noop', message: `Install branch ${installBranch} already contains the requested file(s).` };
+  }
+
+  const partial = [];
+  for (const file of branchWrites) {
+    try {
+      await putFile(client, fullName, {
+        path: file.path,
+        content: file.content,
+        branch: installBranch,
+        sha: file.sha || null
+      });
+      partial.push({ path: file.path, status: 'written', mode: file.mode });
+    } catch (error) {
+      partial.push({ path: file.path, status: 'failed', error: error.message, mode: file.mode });
     }
   }
   const failed = partial.filter(item => item.status === 'failed');
@@ -239,7 +314,7 @@ export async function executeRepositoryInstall(client, fullName, assessment) {
       base: defaultBranch,
       files: partial,
       branchCollision: branchResult.branchCollision || null,
-      message: `Wrote ${partial.length - failed.length}/${plan.files.length} file(s) on ${installBranch}; ${failed.length} failed. No pull request was opened.`
+      message: `Wrote ${partial.length - failed.length}/${branchWrites.length} file(s) on ${installBranch}; ${failed.length} failed. No pull request was opened.`
     };
   }
 

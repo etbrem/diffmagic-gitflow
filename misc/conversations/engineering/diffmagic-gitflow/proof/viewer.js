@@ -275,7 +275,7 @@ export function startViewer(token, options = {}) {
 
   function mountInstallMode(panel) {
     panel.append(el('h1', '', 'Install to repository'));
-    panel.append(el('p', 'muted', 'Analyze inventories .github/workflows, detects existing Diffmagic integrations, and classifies the target consumer workflow. Initialized repositories are changed only via a dedicated install branch and pull request. Empty repositories can bootstrap the default branch after explicit confirmation.'));
+    panel.append(el('p', 'muted', 'Analyze lists workflow files, classifies the target consumer workflow on the default branch, and (for initialized repos) installs only via a dedicated branch and pull request. Empty repositories can bootstrap the default branch after explicit confirmation.'));
     const repoSelect = el('select', 'repo-select');
     const analyzeButton = button('Analyze installation', 'button primary', analyze);
     const installButton = button('Install missing files', 'button primary', install);
@@ -337,7 +337,7 @@ export function startViewer(token, options = {}) {
         installButton.disabled = !canOfferInstall(assessment.plan);
         const target = assessment.rows[0];
         setMessage(
-          `Install analysis for ${fullName}: target ${target.file.status}; ${assessment.inventory.length} workflow file(s); ${assessment.integrations.length} Diffmagic candidate(s).`,
+          `Install analysis for ${fullName}: target ${target.file.status}; ${assessment.inventory.length} workflow file(s) inventoried.`,
           'info'
         );
 
@@ -363,18 +363,6 @@ export function startViewer(token, options = {}) {
         }
         results.append(inventoryCard);
 
-        if (assessment.integrations.length) {
-          const integrationsCard = el('section', 'panel install-card');
-          integrationsCard.append(el('h2', '', 'Diffmagic integration candidates'));
-          for (const item of assessment.integrations) {
-            const block = el('div', 'integration-item');
-            block.append(el('p', '', `${item.path} — ${item.status}`));
-            if (item.detail) block.append(el('p', 'muted', item.detail));
-            integrationsCard.append(block);
-          }
-          results.append(integrationsCard);
-        }
-
         const targetCard = el('section', 'panel install-card');
         targetCard.append(el('h2', '', target.label));
         targetCard.append(el('p', '', `Target path: ${TARGET_WORKFLOW_PATH}`));
@@ -394,8 +382,13 @@ export function startViewer(token, options = {}) {
         } else {
           actions.append(el('p', 'muted', 'Install will bootstrap the empty repository default branch after confirmation.'));
         }
-        if (assessment.existingPull?.html_url) {
-          actions.append(el('p', 'muted', `Open install PR detected: ${assessment.existingPull.html_url}`));
+        if (assessment.reusablePull?.html_url) {
+          actions.append(el('p', 'muted', `Reusable install PR on this repository: ${assessment.reusablePull.html_url}`));
+        } else if (assessment.existingPull?.ambiguous) {
+          actions.append(el('p', 'warning', 'Multiple or incomplete open install PR matches were detected; a new install branch may be created.'));
+        }
+        if (assessment.listingNote) {
+          actions.append(el('p', 'warning', assessment.listingNote));
         }
         results.append(actions);
       } catch (error) {

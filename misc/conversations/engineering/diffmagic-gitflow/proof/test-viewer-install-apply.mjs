@@ -61,10 +61,19 @@ function mockClient(state) {
         state.refsCreated.push(body);
         return {};
       }
-      if (path.includes('/contents/.github/workflows/diffmagic.yml') && method === 'PUT') {
-        if (state.failPut) throw new Error('simulated write failure');
-        state.lastPut = JSON.parse(init.body);
-        return { content: { path: '.github/workflows/diffmagic.yml' } };
+      if (path.includes('/contents/.github/workflows/diffmagic.yml')) {
+        if (method === 'GET') {
+          const refMatch = path.match(/ref=([^&]+)/);
+          const ref = refMatch ? decodeURIComponent(refMatch[1]) : '';
+          const branchMeta = state.branchFiles?.[ref];
+          if (!branchMeta) throw new Error('not found');
+          return branchMeta;
+        }
+        if (method === 'PUT') {
+          if (state.failPut) throw new Error('simulated write failure');
+          state.lastPut = JSON.parse(init.body);
+          return { content: { path: '.github/workflows/diffmagic.yml' } };
+        }
       }
       throw new Error(`unexpected apiJson ${path} ${method}`);
     },
@@ -162,7 +171,7 @@ try {
   }));
   check(false, 'conflict-blocked', 'should reject conflicts');
 } catch (error) {
-  check(/blocked/i.test(error.message), 'conflict-blocked', error.message);
+  check(/blocked|differs from the recommended|Resolve it manually/i.test(error.message), 'conflict-blocked', error.message);
 }
 
 const bootstrapOnly = mockClient({ hasHead: false });

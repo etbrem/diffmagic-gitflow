@@ -67,7 +67,7 @@ export const INSTALL_ARTIFACTS = [
 ];
 
 export const INSTALL_PERMISSIONS_NOTE =
-  'Install requires GitHub Contents write permission to read workflow files, create a branch, commit missing files, and open a pull request. Repository branch rulesets, required reviews, status checks, and Actions policy still govern whether the PR can merge or call the central reusable workflow.';
+  'Install requires Contents read to list workflow files, Contents write to create branches/commits/update files, and Pull requests write (or equivalent) to open a pull request. Repository rulesets and Actions policy still govern merge and reusable-workflow use.';
 
 export const INSTALL_POLICY_NOTE =
   `The consumer workflow calls ${CENTRAL_SLUG}/${REUSABLE_WORKFLOW_PATH}@${CENTRAL_WORKFLOW_SHA}. Organization or repository Actions policy may block reusable workflows from private or outside repositories even when the PR merges successfully.`;
@@ -148,51 +148,26 @@ export function installationSummary(rows) {
   return counts;
 }
 
-export function buildMatureInstallPlan({ rows, integrations = [] }) {
+export function buildMatureInstallPlan({ rows }) {
   const conflicts = rows.filter(row => row.file.status === 'conflict');
   if (conflicts.length) {
-    return { allowed: false, reason: 'conflict', conflicts, files: [] };
-  }
-
-  const confirmed = integrations.filter(item => item.status === 'confirmed');
-  const reviewRequired = integrations.filter(item => item.status === 'review-required');
-  const uncertain = integrations.filter(item => item.status === 'uncertain');
-  const missing = rows.filter(row => row.file.status === 'missing');
-  const current = rows.filter(row => row.file.status === 'current');
-
-  if (confirmed.length) {
-    const confirmedAtTarget = confirmed.some(item => item.path === TARGET_WORKFLOW_PATH);
-    if (confirmedAtTarget && current.length && !missing.length) {
-      return {
-        allowed: true,
-        action: 'noop',
-        reason: 'already-integrated',
-        files: [],
-        integrations: confirmed,
-        reviewRequired,
-        uncertain
-      };
-    }
     return {
       allowed: false,
-      reason: 'already-integrated',
+      reason: 'conflict',
+      conflicts,
       files: [],
-      integrations: confirmed,
-      reviewRequired,
-      uncertain,
-      message: `An existing Diffmagic integration was detected at ${confirmed.map(item => item.path).join(', ')}. Inspect that workflow before adding a second caller.`
+      message: `Target workflow ${TARGET_WORKFLOW_PATH} differs from the recommended template. Resolve it manually before installing.`
     };
   }
 
+  const missing = rows.filter(row => row.file.status === 'missing');
   if (!missing.length) {
     return {
       allowed: true,
       action: 'noop',
       reason: 'current',
       files: [],
-      integrations: confirmed,
-      reviewRequired,
-      uncertain
+      message: `Target workflow ${TARGET_WORKFLOW_PATH} is already current on the default branch.`
     };
   }
 
@@ -200,20 +175,17 @@ export function buildMatureInstallPlan({ rows, integrations = [] }) {
     allowed: true,
     action: 'install',
     reason: 'missing-target',
-    files: missing.map(row => ({ path: row.path, content: row.content })),
-    integrations: confirmed,
-    reviewRequired,
-    uncertain
+    files: missing.map(row => ({ path: row.path, content: row.content }))
   };
 }
 
 /** @deprecated use buildMatureInstallPlan */
-export function buildInstallPlan(rows, options = {}) {
-  return buildMatureInstallPlan({ rows, integrations: options.integrations || [] });
+export function buildInstallPlan(rows) {
+  return buildMatureInstallPlan({ rows });
 }
 
-export function canAutoInstall(rows, options = {}) {
-  const plan = buildMatureInstallPlan({ rows, integrations: options.integrations || [] });
+export function canAutoInstall(rows) {
+  const plan = buildMatureInstallPlan({ rows });
   return plan.allowed && plan.action === 'install';
 }
 
@@ -233,19 +205,9 @@ export function formatPreflightSummary(assessment) {
   lines.push(`Target ${TARGET_WORKFLOW_PATH}: ${targetStatus}`);
   if (targetStatus === 'conflict') lines.push('Target conflicts with the recommended template.');
   lines.push(`Workflow inventory: ${assessment.inventory.length} file(s) under .github/workflows/`);
-  if (assessment.integrations.length) {
-    lines.push(`Detected Diffmagic integration(s): ${assessment.integrations.map(item => `${item.path} (${item.status})`).join(', ')}`);
-  } else {
-    lines.push('Detected Diffmagic integrations: none confirmed');
-  }
-  if (assessment.reviewRequired.length) {
-    lines.push(`Review candidates: ${assessment.reviewRequired.map(item => item.path).join(', ')}`);
-  }
-  if (assessment.uncertain.length) {
-    lines.push(`Uncertain candidates: ${assessment.uncertain.map(item => item.path).join(', ')}`);
-  }
-  if (assessment.existingPull?.html_url) {
-    lines.push(`Open install PR: ${assessment.existingPull.html_url}`);
+  if (assessment.pullListingNote) lines.push(assessment.pullListingNote);
+  if (assessment.reusablePull?.html_url) {
+    lines.push(`Reusable install PR on this repository: ${assessment.reusablePull.html_url}`);
   }
   return lines;
 }
