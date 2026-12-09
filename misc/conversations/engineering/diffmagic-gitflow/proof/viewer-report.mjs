@@ -151,6 +151,7 @@ export function createReportRenderer({ reportEl, getContext, sourceCache, client
       list.push(component);
       groups.set(component.kind, list);
     }
+    if (!groups.size) sidebar.append(el('p', 'muted', 'This report contains no semantic components. Use Show all changes to inspect the textual diff.'));
     for (const [kind, components] of groups) {
       const group = el('div', 'component-group');
       group.append(el('h3', '', `${CHANGE_LABEL(kind)} (${components.length})`));
@@ -167,7 +168,7 @@ export function createReportRenderer({ reportEl, getContext, sourceCache, client
       detail.append(el('h2', '', component.name));
       detail.append(el('p', 'muted', `${component.changeLabel} · ${component.changeCount} semantic relationship(s)`));
       const nodeList = el('ul', 'node-list');
-      for (const node of component.nodes) {
+      for (const node of component.nodes || []) {
         nodeList.append(el('li', '', `${node.kind}: ${node.type}${node.position ? ` · ${node.position}` : ''}${node.file ? ` · ${node.file}` : ''}`));
       }
       if (component.nodes.length) detail.append(nodeList);
@@ -184,7 +185,11 @@ export function createReportRenderer({ reportEl, getContext, sourceCache, client
     }
     const diffHeading = el('h3', '', selected === 'all' ? 'Complete diff' : selected === 'misc' ? 'Unassigned diff lines' : 'File diff and component highlighting');
     detail.append(diffHeading);
-    for (const file of data.files) detail.append(renderDiff(file, component || selected));
+    if (!data.files?.length) {
+      detail.append(el('p', 'muted', 'No changed paths or textual diff files were included in this artifact.'));
+    } else {
+      for (const file of data.files) detail.append(renderDiff(file, component || selected));
+    }
     workspace.append(sidebar, detail);
 
     const raw = el('details', 'panel raw-details');
