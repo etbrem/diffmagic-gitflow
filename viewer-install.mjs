@@ -9,14 +9,11 @@ export const TARGET_WORKFLOW_PATH = `.github/workflows/${CONSUMER_WORKFLOW_FILEN
 export const INSTALL_BRANCH_PREFIX = 'diffmagic/install-';
 
 export function consumerWorkflowTemplate() {
-  return `name: Diffmagic
+  return `# Manual-only consumer workflow installed by the Diffmagic viewer.
+# Pin the reusable workflow to a full 40-character commit SHA.
+name: Diffmagic
 
-run-name: >-
-  \${{ github.event_name == 'workflow_dispatch'
-      && format('diffmagic-req-{0}', inputs.request_id)
-      || github.event_name == 'pull_request'
-        && format('Diffmagic PR #{0}', github.event.pull_request.number)
-        || format('Diffmagic push {0}', github.sha) }}
+run-name: diffmagic-req-\${{ inputs.request_id }}
 
 on:
   workflow_dispatch:
@@ -30,30 +27,23 @@ on:
         required: true
         type: string
       request_id:
-        description: Correlation ID from the Diffmagic viewer
+        description: Correlation ID from the Diffmagic viewer (do not set manually)
         required: true
         type: string
-  push:
-  pull_request:
-    types: [opened, synchronize, reopened]
 
 permissions:
   contents: read
 
 jobs:
   diffmagic:
-    if: >-
-      github.event_name == 'workflow_dispatch'
-      || (github.event_name == 'push' && github.event.before != '0000000000000000000000000000000000000000')
-      || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository)
     permissions:
       contents: read
     uses: ${CENTRAL_SLUG}/${REUSABLE_WORKFLOW_PATH}@${CENTRAL_WORKFLOW_SHA}
     with:
       source_repository: \${{ github.repository }}
-      before: \${{ github.event_name == 'workflow_dispatch' && inputs.before || github.event_name == 'push' && github.event.before || github.event.pull_request.base.sha }}
-      after: \${{ github.event_name == 'workflow_dispatch' && inputs.after || github.event_name == 'push' && github.sha || github.event.pull_request.head.sha }}
-      artifact_prefix: \${{ github.event_name == 'workflow_dispatch' && format('req-{0}', inputs.request_id) || github.event_name == 'push' && format('push-{0}-a{1}', github.run_number, github.run_attempt) || format('pr-{0}-a{1}', github.event.pull_request.number, github.run_attempt) }}
+      before: \${{ inputs.before }}
+      after: \${{ inputs.after }}
+      artifact_prefix: \${{ format('req-{0}', inputs.request_id) }}
 `;
 }
 
