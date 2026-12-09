@@ -563,7 +563,7 @@ async function handleLogout(request, env) {
 
 function staticHeaders(upstreamHeaders, pathname) {
   const headers = new Headers();
-  for (const name of ["content-type", "etag", "last-modified", "accept-ranges", "content-range"]) {
+  for (const name of ["content-type", "etag", "last-modified"]) {
     const value = upstreamHeaders.get(name);
     if (value) headers.set(name, value);
   }
