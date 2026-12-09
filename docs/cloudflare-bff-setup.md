@@ -21,7 +21,7 @@ The proposed script name is diffmagic-gitflow, giving the candidate host diffmag
 - Static asset requests do not extend the idle lifetime. Authenticated /api/* calls do.
 - The session Durable Object schedules cleanup at the earlier of the idle and absolute expiry deadlines; authenticated activity moves the idle alarm, and the alarm deletes the encrypted token envelopes when the session expires.
 - GitHub App user access tokens normally last eight hours; refresh tokens last six months and rotate when used. The Worker refreshes server-side before access-token expiry and commits the new encrypted pair before using it.
-- If the refresh request may have consumed the old refresh token but the replacement pair cannot be durably committed, the session is marked reauth_required. The old refresh token is never retried.
+- If the refresh request may have consumed the old refresh token but the replacement pair cannot be durably committed, the session is marked reauth_required. A short watchdog alarm is installed before the in-flight marker; if the DO isolate dies during rotation, the next request or alarm deletes the session. The old refresh token is never retried.
 
 The Worker requests GitHub App offline_access so it receives expiring user access and refresh tokens even if the App has not enabled expiring tokens globally. Confirm that the App registration and callback configuration support the web application flow.
 
@@ -65,7 +65,7 @@ openssl rand -base64 32
 
 Set the GITHUB_CLIENT_ID variable in wrangler.toml under [vars] before deployment. Do not commit the populated file. Keep TOKEN_ENCRYPTION_KEY_VERSION stable for the lifetime of records encrypted with that key; key rotation requires a planned decrypt/re-encrypt migration before retiring the previous key.
 
-The template provisions two SQLite-backed Durable Object classes: one per OAuth state transaction and one per authenticated session. The session object owns encrypted tokens, refresh coordination, expiry/revocation and mutation idempotency.
+The template provisions two SQLite-backed Durable Object classes: one per OAuth state transaction and one per authenticated session. The session object owns encrypted tokens, refresh coordination, expiry/revocation and mutation idempotency. OAuth consume, session state transitions and idempotency begin/complete operations use Durable Object storage transactions so concurrent callbacks or duplicate writes cannot both win.
 
 ## Reverse-proxy behavior
 
@@ -74,6 +74,7 @@ For a request to /, the Worker fetches <PAGES_ORIGIN><PAGES_BASE_PATH>/. For /vi
 The proxy:
 
 - permits only GET and HEAD;
+- maps only a single configured Pages project path segment; caller paths cannot change the upstream host or project prefix;
 - validates paths against traversal and encoded control characters;
 - forwards only a small set of representation/cache headers;
 - never forwards browser Cookie, Authorization, Origin or CSRF headers to Pages;
