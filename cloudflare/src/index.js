@@ -21,15 +21,25 @@ function configError(env) {
     const app = new URL(env.APP_ORIGIN);
     const pages = new URL(env.PAGES_ORIGIN);
     const redirect = new URL(env.GITHUB_REDIRECT_URI);
-    if (app.origin !== env.APP_ORIGIN || pages.origin !== env.PAGES_ORIGIN || pages.protocol !== "https:" ||
-        (app.protocol !== "https:" && !["localhost", "127.0.0.1"].includes(app.hostname))) return "invalid_origin_config";
+    if (app.origin !== env.APP_ORIGIN || pages.origin !== env.PAGES_ORIGIN ||
+        pages.protocol !== "https:" || !pages.hostname.toLowerCase().endsWith(".github.io") ||
+        (app.protocol !== "https:" && !["localhost", "127.0.0.1"].includes(app.hostname)) ||
+        (app.protocol === "https:" && !app.hostname.toLowerCase().endsWith(".workers.dev"))) {
+      return "invalid_origin_config";
+    }
     if (redirect.origin !== app.origin || redirect.pathname !== "/auth/callback" || redirect.search || redirect.hash) {
       return "invalid_redirect_config";
     }
     if (!env.GITHUB_CLIENT_ID || !env.GITHUB_CLIENT_SECRET || !env.TOKEN_ENCRYPTION_KEY ||
-        !env.OAUTH_TRANSACTIONS || !env.SESSIONS) return "missing_worker_config";
+        !env.TOKEN_ENCRYPTION_KEY_VERSION || !env.OAUTH_TRANSACTIONS || !env.SESSIONS) {
+      return "missing_worker_config";
+    }
+    const keyBytes = atob(env.TOKEN_ENCRYPTION_KEY);
+    if (Uint8Array.from(keyBytes, c => c.charCodeAt(0)).length !== 32) return "invalid_encryption_key";
+    if (Number(env.SESSION_IDLE_SECONDS || 2592000) !== 2592000 ||
+        Number(env.SESSION_ABSOLUTE_SECONDS || 15552000) !== 15552000) return "invalid_session_policy";
     const base = String(env.PAGES_BASE_PATH || "");
-    if (!base.startsWith("/") || base.endsWith("/") || base.includes("..") || base.includes("?") || base.includes("#")) {
+    if (!/^\/[A-Za-z0-9_.-]{1,100}$/.test(base) || base === "/." || base === "/..") {
       return "invalid_pages_base_path";
     }
     return null;
