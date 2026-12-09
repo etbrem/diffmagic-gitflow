@@ -1,6 +1,6 @@
 # Progress
 
-**As of 2026-12-09:** deployed Worker and deployed frontend inspected; API contract and BFF specification drafted. No implementation or infrastructure changes made. User decisions are the remaining product gates.
+**As of 2026-12-09:** deployed Worker and frontend inspected; API contract and BFF specification drafted. User has selected the `workers.dev` hosting direction, persistent login as the preferred behavior, preservation of current write features, and GitHub Pages as the static origin behind the Worker. Exact session lifetimes and logout/disconnect behavior remain open. No implementation or infrastructure changes made.
 
 ## Repository and PR state
 
@@ -34,7 +34,7 @@ Live Cloudflare inspection of `diffmagic-exchange-poc` found:
 - Successful response includes access token, expiry and refresh-token fields. It is not a BFF and does not validate/consume state server-side, keep sessions, refresh tokens or proxy APIs.
 - Cloudflare Access app for the Worker host has a bypass-everyone policy; no Access human login is required.
 - No application logging in the source; Logpush false, no tail consumers and observability settings unset in the inspected Worker metadata.
-- Worker has no custom domain. Connected Cloudflare account has zero active zones and zero Worker custom domains. Only the `etbrem3` workers.dev subdomain was present.
+- Worker has no custom domain. Connected Cloudflare account has zero active zones and zero Worker custom domains. The existing `etbrem3` workers.dev subdomain is available; user selected this namespace for the new same-origin viewer/BFF hostname, following the existing `vps1.etbrem3.workers.dev` and `omb.etbrem3.workers.dev` pattern. This does not require a custom domain or zone.
 
 No secrets, secret values, account identifiers or Access policy identifiers are included here.
 
@@ -50,16 +50,16 @@ It fixes reload in the same tab but leaves the GitHub bearer token readable by s
 - DPoP-like proof is not justified for the first version; baseline cookie/CSRF/Origin/session controls plus durable callback consume and mutation idempotency are proportionate.
 - Refresh rotation has an unavoidable provider/storage crash window. If GitHub may have consumed the old refresh token and the new pair was not durably committed, mark session reauth_required; never retry old token.
 - Artifact ZIP requires BFF-side manual 302 validation, fetch without GitHub Authorization and bounded streaming; do not expose signed URL.
-- API contract includes writes currently present in viewer. Decide whether to retain those features or remove/split them before implementation.
-- No Cloudflare-managed zone/domain is available in the connected account. User must supply/confirm ownership and hosting preference.
+- API contract includes writes currently present in viewer. User confirmed these features must remain in the initial BFF; future work may make them optional and reduce requested permissions, but that is outside the initial migration.
+- Hosting direction selected: a dedicated Worker hostname under `etbrem3.workers.dev` will be the browser origin. The Worker will handle `/auth/*` and `/api/*`, and reverse-proxy static requests to the GitHub Pages origin. GitHub pushes remain the static publishing mechanism. The exact Worker hostname/name and Pages path rewrite still need implementation-time verification.
 
 ## Next actions
 
-1. Obtain user decision on domain/zone and desired browser-restart persistence.
-2. Obtain user decision on retaining run dispatch and repository-install/setup write features.
-3. Confirm acceptable idle/absolute session lifetime and normal logout versus explicit GitHub App disconnect.
-4. Choose Worker route in front of Pages or Workers Static Assets.
-5. Only after explicit implementation approval, create isolated staging Worker/DO and test GitHub callback configuration; do not overwrite the current exchange Worker.
+1. Confirm exact idle and absolute session lifetimes; current direction is persistent login across browser restarts, using server-held refresh tokens and a persistent HttpOnly cookie.
+2. Confirm normal logout semantics (local BFF session only is recommended; GitHub App disconnect should be a separate explicit action).
+3. Confirm whether a separate staging GitHub App is acceptable if the existing callback configuration cannot safely support staging.
+4. At implementation time, choose/check a non-conflicting Worker script hostname under `etbrem3.workers.dev` and verify the Pages-origin path/asset rewriting strategy.
+5. Only after explicit implementation approval, create an isolated staging Worker/DO and test GitHub callback configuration; do not overwrite the current exchange Worker.
 6. Execute [SECURITY_TESTS.md](SECURITY_TESTS.md) before any production cutover.
 
 ## Not authorized
