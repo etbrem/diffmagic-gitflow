@@ -269,7 +269,7 @@ Use durable idempotency for mutation semantics and one-time DO consumption for O
 
 **User-selected direction:** use a dedicated Worker hostname under the existing `etbrem3.workers.dev` namespace, following the existing `vps1.etbrem3.workers.dev` and `omb.etbrem3.workers.dev` pattern. A provisional example is `diffmagic-gitflow.etbrem3.workers.dev`; check availability/name collision before implementation. No user-owned domain, Cloudflare zone, DNS record or custom-domain route is required.
 
-The Worker hostname is the browser's single origin. The Worker handles `/auth/*` and `/api/*`; all other requests are reverse-proxied to the existing Pages project origin `https://etbrem.github.io/diffmagic-gitflow/`. This makes the session cookie first-party to the Worker hostname while preserving GitHub Pages as the static publishing target. The user continues updating the app by pushing to Git; Pages deployment remains unchanged.
+The Worker hostname is the browser's single origin. The Worker handles /auth/login, /auth/callback, /api/session, /api/logout and the typed /api/github/* façade; it explicitly proxies the static bootstrap module /auth/bootstrap.mjs and rejects other unrecognized /auth/* paths. All remaining safe static requests are reverse-proxied to the fixed Pages project origin https://etbrem.github.io/diffmagic-gitflow/. This makes the session cookie first-party to the Worker hostname while preserving GitHub Pages as the static publishing target. The user continues updating the app by pushing to Git; Pages deployment remains unchanged.
 
 This is not a Cloudflare custom-domain Route in front of a proxied DNS record. It is a `workers.dev` Worker serving as an origin facade/reverse proxy. The Pages project URL is the static upstream. The proxy must:
 
@@ -283,43 +283,77 @@ This is not a Cloudflare custom-domain Route in front of a proxied DNS record. I
 - never cache or expose session-specific responses;
 - ensure static 404/redirect responses cannot redirect users back to the `github.io` origin in a way that breaks same-origin operation.
 
-A browser request to `https://<worker-name>.etbrem3.workers.dev/` and its `/api/*` calls are same-origin. The cookie can therefore be host-only, `Secure`, `HttpOnly`, `SameSite=Lax`, with no `Domain` attribute. This does not depend on third-party cookies.
+A browser request to https://<worker-name>.etbrem3.workers.dev/ and its /api/* calls are same-origin. The cookie is host-only, Secure, HttpOnly, SameSite=Lax, Path=/, with no Domain attribute and a persistent Max-Age. This does not depend on third-party cookies.
+
+### Finalized session and logout policy
+
+- Idle expiry: 30 days from the last authenticated /api/* or /api/session activity. Static asset requests do not extend idle lifetime.
+- Absolute expiry: 180 days from session creation. Neither activity nor refresh extends it.
+- Effective absolute expiry: the earlier of the 180-day limit and GitHub refresh-token expiry.
+- The persistent __Host-dm_session cookie Max-Age is bounded by effective absolute expiry. Server-side checks are authoritative; Durable Object alarms clean up at idle/absolute expiry.
+- Normal logout revokes only the local BFF session, deletes its encrypted token envelopes and clears the cookie. It does not revoke the GitHub App grant or remove the installation. A future App disconnect is a separate explicit action.
 
 ### Why not Workers Static Assets now?
 
 Workers Static Assets remains a technically viable alternative, but it would move the static publishing path away from the existing Pages workflow. User explicitly prefers keeping GitHub Pages so normal Git pushes continue to publish the app. Revisit Static Assets only if the Pages reverse-proxy proves operationally problematic.
 
-### Implementation-time verification
+### Implementation status and remaining verification
 
-- Check that the chosen Worker script name is not already in use under `etbrem3.workers.dev`.
+- The implementation is in draft PR #23 on branch feat/cloudflare-bff-session-proxy; no Worker has been deployed. Check that the chosen Worker script name is not already in use under etbrem3.workers.dev before staging.
 - Verify OAuth callback URI uses the new Worker origin, not the old `github.io` callback.
 - Confirm the GitHub App callback URL can be updated safely or use an approved staging App.
-- Verify all frontend relative/absolute URLs, asset paths, service-worker scope (if any), redirects, downloads and error pages through the proxy.
+- The code maps / and nested assets to the fixed Pages project path, uses relative frontend bootstrap/style paths, rejects traversal, strips cookies/authorization/CSRF to Pages, drops Pages Set-Cookie, rewrites same-project redirects and uses bounded cache/timeouts. Verify all frontend relative/absolute URLs, asset paths, service-worker scope (if any), redirects, downloads and error pages through the proxy in staging.
 - Verify GitHub Pages deployment continues on pushes and the Worker fetches the current published content without needing a separate static build/deploy.
-- Test origin isolation and cache headers, especially that no auth/API response is cached.
+- Test origin isolation and cache headers, especially that no auth/API response is cached. Same-origin Fetch Metadata is checked for login/API calls; unsafe requests additionally require exact Origin and CSRF.
 
 ## 12. Staged migration and rollback
 
-1. **Freeze/record current baseline.** Keep current `gh-pages`, OAuth exchange Worker, GitHub App and Pages URL untouched. Record deployed SHA and a working sign-in/artifact/source smoke test.
-2. **Resolve remaining product decisions.** Persistent login, preservation of write features, and GitHub Pages behind the `workers.dev` Worker origin are selected. Confirm idle/absolute session lifetime, logout/disconnect semantics and staging-App strategy.
-3. **Prepare isolated staging.** Use a separate Worker script and DO namespace, separate encryption keys, and a staging hostname under the existing `etbrem3.workers.dev` namespace. Do not overwrite the exchange Worker. Staging OAuth callback configuration must be explicitly approved; if the existing GitHub App cannot safely support a second callback, use a separately approved test App.
-4. **Implement and unit-test server state first.** DO transaction consume, cookie parsing/rotation, AES-GCM envelope/key rotation, expiry, CSRF and idempotency. No GitHub token returned to test browser.
-5. **Implement GitHub API façade.** Read endpoints first; then separately reviewed write endpoints. Validate repository path, IDs, SHA refs, query parameters, bodies and permission errors. Implement ZIP redirect validation/streaming.
-6. **Staging browser acceptance.** Test login, reload, multiple tabs, chosen restart semantics, unauthorized repositories, artifact ZIP redirect, immutable Contents SHA, source rendering and logout.
-7. **Refresh/failure testing.** Test concurrent refresh, rotation, provider 401/403, invalid refresh token, crash window, DO outage and ambiguous network failure. Confirm reauthorization behavior.
-8. **Canary without replacing Pages.** Keep existing `github.io` viewer and exchange Worker fully operational. Test new hostname with a test user/repository and compare results.
-9. **Explicit cutover approval.** Only after security tests and UX acceptance, update the approved callback/hostname configuration and direct users to the new Worker origin. Static assets continue to be published by GitHub Pages; the Worker proxy serves the latest Pages deployment.
-10. **Rollback.** Keep `gh-pages` and the old exchange Worker intact. Disable or bypass the new BFF Worker path and direct users back to the existing `github.io` Pages site; keep the old exchange Worker operational. The new Worker hostname can remain isolated for diagnosis, but it must not be treated as the rollback dependency. Old-origin sessions are separate; users may need to sign in again. Revoke new BFF sessions and preserve sanitized diagnostics. Do not delete the old Worker or Pages assets until the rollback window is accepted.
+1. **Preserve the baseline.** Keep the existing production Pages viewer, gh-pages content and exchange Worker untouched. PR #23 is an isolated draft implementation branch against gh-pages.
+2. **Review implementation and CI.** Run the latest PR #23 syntax/security tests; inspect every API route against current viewer calls; verify the Worker code and Wrangler configuration. The first CI run passed on an earlier head; later hardening must be validated on the latest head.
+3. **Resolve staging authorization.** Before live OAuth, obtain approval to use a separate staging GitHub App (recommended) or another safe callback strategy. Do not change the production App callback/permissions. Verify the actual registered App permissions.
+4. **Prepare isolated staging only after approval.** Use a separate Worker script/DO namespace, staging secrets and a staging workers.dev hostname. No user-owned zone/custom domain is required. Check the proposed script name for collision.
+5. **Staging browser acceptance.** Test login, callback replay, browser restart, two tabs, 30-day idle expiry, 180-day absolute expiry, refresh rotation, local logout, unauthorized repositories, all existing write features, artifact ZIP streaming and source rendering.
+6. **Proxy acceptance.** Test root and nested asset mapping, relative/absolute URL assumptions, redirect rewriting, Pages 404/error behavior, cookie isolation, cache headers, request timeouts and Git-push publication propagation.
+7. **Refresh/failure testing.** Test concurrent refresh, invalid refresh token, crash after provider rotation, DO outage, idle/absolute alarms and ambiguous mutation outcomes. Confirm reauthorization behavior.
+8. **Canary without replacing Pages.** Keep existing github.io viewer and exchange Worker operational. Test the new Worker hostname with a test user/repository.
+9. **Explicit cutover approval.** Only after tests and UX acceptance, update the approved callback/hostname configuration and direct users to the new Worker origin. Static assets continue to publish through GitHub Pages.
+10. **Rollback.** Keep gh-pages and the old exchange Worker intact. Disable or bypass the new BFF Worker path and direct users back to the existing Pages/exchange flow. Revoke new BFF sessions and preserve sanitized diagnostics. Do not delete the old Worker or Pages assets until the rollback window is accepted.
 
-The current viewer remains the rollback path throughout. No stage above is authorized for execution by this research task.
+The user has authorized code implementation only. Staging provisioning, production settings and cutover still require separate approval.
 
-## 13. Remaining decisions and implementation gates
+## 13. Final decisions and remaining gates
 
-1. **Session lifetime:** confirm idle and absolute maximum lifetime. Suggested starting point is 30-day idle timeout and 180-day absolute lifetime, capped by GitHub refresh-token expiry. This is a proposal, not yet approved.
-2. **Logout:** confirm ordinary logout revokes only the local BFF session; GitHub App disconnect remains a separate explicit action (recommended).
-3. **Staging App:** confirm whether a separate test GitHub App is acceptable if the current App callback configuration cannot safely support a staging callback.
-4. **GitHub App permissions:** inspect the actual registered permissions. Preserve current write features in the initial BFF; future optional feature gating and permission reduction are explicitly out of scope for the initial migration.
-5. **Worker hostname and proxy details:** choose/check the exact Worker script name and verify path/base-URL rewriting, static asset paths, redirects, cache policy and Pages deployment propagation.
+### Finalized
 
-The following product directions are already selected: `workers.dev` under `etbrem3`, persistent login across browser restarts, retain current write features, and keep GitHub Pages as the static upstream.
+1. Worker-hosted origin under the existing etbrem3.workers.dev namespace; no custom domain/zone.
+2. GitHub Pages remains the static origin; Worker reverse-proxies it so Git pushes remain the publishing workflow.
+3. Preserve current read and write features, including workflow dispatch and repository setup/install.
+4. Persistent login across browser restarts with a host-only HttpOnly cookie.
+5. 30-day idle expiry and 180-day absolute expiry, capped by GitHub refresh-token expiry.
+6. Normal logout revokes only the local BFF session; App disconnect is separate.
 
+### Remaining gates
+
+1. Check availability of the candidate Worker script name diffmagic-gitflow under etbrem3.workers.dev.
+2. Approve a staging GitHub App/callback strategy before live OAuth; no staging App has been created or changed.
+3. Inspect actual registered GitHub App permissions.
+4. Run the latest PR #23 CI and full staging acceptance.
+5. Reconcile parent GITHUB_PAGES.md and SECURITY.md read-only claims with the current write-capable viewer.
+6. Obtain separate approval before merge, deployment or production cutover.
+
+## 14. Implementation status — PR #23
+
+Draft PR #23 (feat/cloudflare-bff-session-proxy) contains:
+
+- Worker OAuth login/callback with state, PKCE S256 and one-use Durable Object transaction.
+- AES-256-GCM encrypted token envelopes with fresh 96-bit IV and session/user/token-type AAD.
+- Persistent __Host-dm_session cookie; server-side 30-day idle and 180-day absolute checks; Durable Object alarms for cleanup.
+- Serialized GitHub refresh-token rotation with fail-closed handling of ambiguous provider/storage outcomes.
+- Local-session-only logout; no GitHub App grant revocation.
+- Typed GitHub API allowlist, same-origin Fetch Metadata/Origin validation, CSRF and durable idempotency for writes.
+- Server-side artifact ZIP redirect validation and bounded streaming.
+- Fixed GitHub Pages project reverse proxy with root/nested mapping, path validation, redirect rewriting, cookie/credential isolation, bounded caching and upstream timeouts.
+- Browser bootstrap that restores the session through /api/session; GitHub tokens are not exposed to browser JavaScript.
+- Wrangler template, setup documentation, Node syntax/security/route/path tests and GitHub Actions workflow.
+
+PR #23 is not deployed. The candidate Worker hostname and actual Pages/App settings remain unconfigured. CI must be checked against the latest PR head; live OAuth, Durable Object runtime and end-to-end proxy tests remain staging gates.
