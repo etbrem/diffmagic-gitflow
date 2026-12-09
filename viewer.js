@@ -822,7 +822,7 @@ export function startViewer(token, options = {}) {
     function openSelectedRun() {
       const fullName = repoInput.value.trim();
       const runId = runInput.value.trim();
-      if (!fullName || !/^\\d{1,20}$/.test(runId)) {
+      if (!fullName || !/^\d{1,20}$/.test(runId)) {
         setMessage('Select a repository and enter a numeric workflow run ID.', 'warning');
         return;
       }
