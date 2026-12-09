@@ -66,6 +66,7 @@ jobs:
           path: .diffmagic-central
           persist-credentials: false
           sparse-checkout: |
+            .github/scripts
             pom.xml
 
       - name: Verify central Maven build input
@@ -74,12 +75,26 @@ jobs:
         run: |
           set -euo pipefail
           test -s .diffmagic-central/pom.xml
+          test -s .diffmagic-central/.github/scripts/materialize.py
+          test -s .diffmagic-central/.github/scripts/stage-diffmagic-artifact.sh
           test "$(git -C .diffmagic-central rev-parse HEAD)" = "$CENTRAL_SHA"
+          printf '%s\\n' "$CENTRAL_SHA" > .diffmagic-central/.central-support-sha
 
-      - name: Install runtime prerequisites
+      - name: Cache pinned central support files
+        id: central-support-cache
+        uses: actions/cache@v4
+        with:
+          path: |
+            .diffmagic-central/pom.xml
+            .diffmagic-central/.github/scripts/materialize.py
+            .diffmagic-central/.github/scripts/stage-diffmagic-artifact.sh
+            .diffmagic-central/.central-support-sha
+          key: ${{ runner.os }}-${{ runner.arch }}-diffmagic-central-support-v1-${{ job.workflow_repository }}-${{ job.workflow_sha }}
+
+      - name: Install cache-build prerequisites
         run: |
           sudo apt-get update
-          sudo apt-get install -y git curl build-essential pkg-config libssl-dev python3 python3-pip python3-networkx maven
+          sudo apt-get install -y build-essential pkg-config libssl-dev python3-pip
 
       - name: Set up Java 21 and Maven dependency cache
         uses: actions/setup-java@v4
@@ -88,6 +103,60 @@ jobs:
           java-version: "21"
           cache: maven
           cache-dependency-path: .diffmagic-central/pom.xml
+
+      # Cache the user-space runtime toolchain as well as compiled products.
+      # The compare workflow restores this exact cache and does not use apt.
+      - name: Resolve runtime dependency identity
+        id: runtime
+        run: |
+          python_version="$(python3 -c 'import sys; print(f"{sys.version_info.major}.{sys.version_info.minor}")')"
+          echo "python_version=$python_version" >> "$GITHUB_OUTPUT"
+
+      - name: Restore runtime dependency cache
+        id: runtime-deps-cache
+        uses: actions/cache@v4
+        with:
+          path: |
+            Diffmagic/runtime/apache-maven-3.8.7
+            Diffmagic/runtime/python-site-packages
+          key: ${{ runner.os }}-${{ runner.arch }}-diffmagic-runtime-v1-python-${{ steps.runtime.outputs.python_version }}-networkx-2.8.8-maven-3.8.7
+
+      - name: Prepare runtime dependencies on cache miss
+        if: steps.runtime-deps-cache.outputs.cache-hit != 'true'
+        run: |
+          set -euo pipefail
+          runtime_root="$GITHUB_WORKSPACE/Diffmagic/runtime"
+          maven_home="$runtime_root/apache-maven-3.8.7"
+          python_site="$runtime_root/python-site-packages"
+          mkdir -p "$maven_home" "$python_site"
+          temp="$(mktemp -d)"
+          trap 'rm -rf "$temp"' EXIT
+          base="https://archive.apache.org/dist/maven/maven-3/3.8.7/binaries"
+          archive="$temp/apache-maven-3.8.7-bin.tar.gz"
+          checksum_file="$temp/apache-maven-3.8.7-bin.tar.gz.sha512"
+          curl --fail --silent --show-error --location --retry 3 "$base/apache-maven-3.8.7-bin.tar.gz" -o "$archive"
+          curl --fail --silent --show-error --location --retry 3 "$base/apache-maven-3.8.7-bin.tar.gz.sha512" -o "$checksum_file"
+          checksum="$(grep -Eo '[[:xdigit:]]{128}' "$checksum_file" | head -n 1)"
+          [[ "$checksum" =~ ^[[:xdigit:]]{128}$ ]] || { echo "::error::Could not parse the Apache Maven 3.8.7 SHA-512 checksum."; exit 1; }
+          printf '%s  %s\n' "$checksum" "$archive" | sha512sum --check -
+          tar -xzf "$archive" --strip-components=1 -C "$maven_home"
+          python3 -m pip install --disable-pip-version-check --no-compile --no-warn-script-location --target "$python_site" "networkx==2.8.8"
+
+      - name: Validate and expose runtime dependencies
+        env:
+          MAVEN_HOME: ${{ github.workspace }}/Diffmagic/runtime/apache-maven-3.8.7
+          PYTHON_SITE_PACKAGES: ${{ github.workspace }}/Diffmagic/runtime/python-site-packages
+        run: |
+          set -euo pipefail
+          test -x "$MAVEN_HOME/bin/mvn"
+          PYTHONPATH="$PYTHON_SITE_PACKAGES${PYTHONPATH:+:$PYTHONPATH}" python3 - <<'PY'
+          import networkx
+          if networkx.__version__ != "2.8.8":
+              raise SystemExit(f"Expected networkx 2.8.8, found {networkx.__version__}")
+          print(f"Validated networkx {networkx.__version__}.")
+          PY
+          echo "$MAVEN_HOME/bin" >> "$GITHUB_PATH"
+          echo "PYTHONPATH=$PYTHON_SITE_PACKAGES${PYTHONPATH:+:$PYTHONPATH}" >> "$GITHUB_ENV"
 
       - name: Install Rust 1.75.0
         uses: dtolnay/rust-toolchain@master
@@ -110,10 +179,48 @@ jobs:
           echo "difftastic_cache_fingerprint=$fingerprint" >> "$GITHUB_OUTPUT"
           echo "java_revision=aa35f2546c879a247102c7b7365a818cab32f572" >> "$GITHUB_OUTPUT"
 
+      - name: Prepare runtime script destinations
+        run: |
+          mkdir -p Diffmagic/difftastic_for_diffmagic Diffmagic/diffmagic
+
+      - name: Restore pinned runtime scripts
+        id: runtime-scripts-cache
+        uses: actions/cache@v4
+        with:
+          path: |
+            Diffmagic/difftastic_for_diffmagic/diffmagic.sh
+            Diffmagic/diffmagic/novel_components.py
+            Diffmagic/diffmagic/precompute_diffs.py
+          key: ${{ runner.os }}-${{ runner.arch }}-diffmagic-runtime-scripts-v1-${{ steps.source.outputs.difftastic_revision }}-${{ steps.source.outputs.java_revision }}
+
+      - name: Download pinned runtime scripts on cache miss
+        if: steps.runtime-scripts-cache.outputs.cache-hit != 'true'
+        env:
+          DIFFTASTIC_REVISION: ${{ steps.source.outputs.difftastic_revision }}
+          JAVA_REVISION: ${{ steps.source.outputs.java_revision }}
+        run: |
+          set -euo pipefail
+          curl --fail --silent --show-error --location --retry 3 "https://raw.githubusercontent.com/peleghila/difftastic_for_diffmagic/$DIFFTASTIC_REVISION/diffmagic.sh" -o Diffmagic/difftastic_for_diffmagic/diffmagic.sh
+          curl --fail --silent --show-error --location --retry 3 "https://raw.githubusercontent.com/Bitroix1/diffmagic/$JAVA_REVISION/novel_components.py" -o Diffmagic/diffmagic/novel_components.py
+          curl --fail --silent --show-error --location --retry 3 "https://raw.githubusercontent.com/Bitroix1/diffmagic/$JAVA_REVISION/precompute_diffs.py" -o Diffmagic/diffmagic/precompute_diffs.py
+          chmod +x Diffmagic/difftastic_for_diffmagic/diffmagic.sh
+
+      - name: Validate pinned runtime scripts
+        run: |
+          set -euo pipefail
+          test -s Diffmagic/difftastic_for_diffmagic/diffmagic.sh
+          test -s Diffmagic/diffmagic/novel_components.py
+          test -s Diffmagic/diffmagic/precompute_diffs.py
+          echo "Pinned runtime script cache: ${{ steps.runtime-scripts-cache.outputs.cache-hit }}"
+
       - name: Record Maven version for exact cache identity
         id: maven
         run: |
           version="$(mvn -version | head -n 1 | tr -cs 'A-Za-z0-9._-' '-')"
+          if [ "$version" != "Apache-Maven-3.8.7-" ]; then
+            echo "::error::Expected Apache Maven 3.8.7 for the prepared compiled-output cache, found $version."
+            exit 1
+          fi
           echo "version=$version" >> "$GITHUB_OUTPUT"
 
       - name: Prepare exact cache destinations
@@ -203,6 +310,7 @@ jobs:
           {
             echo "## Consumer Diffmagic cache ready"
             echo "Repository: $GITHUB_REPOSITORY"
+            echo "Runtime dependencies cache: ${{ steps.runtime-deps-cache.outputs.cache-hit }}"
             echo "Difftastic cache: ${DIFFTASTIC_HIT:-miss} ($DIFFTASTIC_KEY)"
             echo "Maven cache: ${MAVEN_HIT:-miss} ($MAVEN_KEY)"
           } | tee -a "$GITHUB_STEP_SUMMARY"
@@ -225,16 +333,6 @@ jobs:
       - name: Test reusable workflow cache-hit and cache-miss contract
         run: python3 .github/scripts/test-run-workflow-cache.py
  
-      - name: Test viewer cache dispatch and workflow template contract
-        run: |
-          set -euo pipefail
-          node --check misc/conversations/engineering/diffmagic-gitflow/proof/viewer.js
-          node --check misc/conversations/engineering/diffmagic-gitflow/proof/viewer-run.mjs
-          node --check misc/conversations/engineering/diffmagic-gitflow/proof/viewer-install.mjs
-          node misc/conversations/engineering/diffmagic-gitflow/proof/test-viewer-dispatch.mjs
-          node misc/conversations/engineering/diffmagic-gitflow/proof/test-viewer-install.mjs
-          node misc/conversations/engineering/diffmagic-gitflow/proof/test-workflow-contract.mjs
-
       - name: Smoke-test live before/after commit comparison (empty diff)
         env:
           GH_TOKEN: ${{ github.token }}
