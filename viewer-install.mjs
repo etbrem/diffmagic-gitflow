@@ -20,7 +20,7 @@ on:
   workflow_dispatch:
     inputs:
       mode:
-        description: Prepare the repository cache, or prepare it and compare commits
+        description: Prepare the repository cache, or compare commits using the existing cache
         required: true
         type: choice
         options:
@@ -45,15 +45,15 @@ permissions:
 
 jobs:
   prepare-cache:
+    if: inputs.mode == 'cache'
     permissions:
       contents: read
-    uses: etbrem/diffmagic-gitflow/.github/workflows/install-diffmagic.yml@7debca01b74ec93d75aaf62cf205b1d85bcdeaf8
+    uses: etbrem/diffmagic-gitflow/.github/workflows/install-diffmagic.yml@${CENTRAL_INSTALL_WORKFLOW_SHA}
     with:
       cache_only: true
 
   diffmagic:
     if: inputs.mode == 'compare'
-    needs: prepare-cache
     permissions:
       contents: read
     uses: etbrem/diffmagic-gitflow/.github/workflows/run-diffmagic.yml@e9dc4d8ac22ac07f058dc03d4ef2ca3a5cd0c5d2
