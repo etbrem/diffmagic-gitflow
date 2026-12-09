@@ -117,3 +117,26 @@ export function noStoreRedirect(location, cookies = []) {
   for (const cookie of cookies) headers.append("Set-Cookie", cookie);
   return new Response(null, { status: 303, headers });
 }
+
+
+export function mapPagesPath(pathname, basePath) {
+  if (typeof pathname !== "string" || !pathname.startsWith("/") ||
+      typeof basePath !== "string" || !basePath.startsWith("/") ||
+      basePath.endsWith("/") || basePath.includes("..") || /[?#\\\u0000-\u001f\u007f]/.test(basePath)) {
+    throw new Error("invalid_pages_path");
+  }
+  for (const part of pathname.split("/")) {
+    if (!part) continue;
+    let value;
+    try {
+      value = decodeURIComponent(part);
+    } catch {
+      throw new Error("invalid_static_path");
+    }
+    if (value === "." || value === ".." || value.includes("/") || value.includes("\\") ||
+        value.includes("\0") || /[\u0000-\u001f\u007f]/.test(value)) {
+      throw new Error("invalid_static_path");
+    }
+  }
+  return pathname === "/" ? basePath + "/" : basePath + pathname;
+}
