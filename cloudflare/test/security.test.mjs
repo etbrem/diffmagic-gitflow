@@ -7,6 +7,7 @@ import {
   clearSessionCookie,
   constantTimeEqual,
   jsonResponse,
+  mapPagesPath,
   openSecret,
   oauthBindingCookie,
   parseCookies,
@@ -82,4 +83,18 @@ test("JSON API responses are explicitly non-cacheable", async () => {
   assert.equal(response.headers.get("Cache-Control"), "no-store, max-age=0");
   assert.equal(response.headers.get("Pragma"), "no-cache");
   assert.deepEqual(await response.json(), { ok: true });
+});
+
+
+test("Pages proxy maps the project root and nested assets", () => {
+  assert.equal(mapPagesPath("/", "/diffmagic-gitflow"), "/diffmagic-gitflow/");
+  assert.equal(mapPagesPath("/viewer.js", "/diffmagic-gitflow"), "/diffmagic-gitflow/viewer.js");
+  assert.equal(mapPagesPath("/auth/bootstrap.mjs", "/diffmagic-gitflow"), "/diffmagic-gitflow/auth/bootstrap.mjs");
+});
+
+test("Pages proxy rejects traversal and encoded path separators", () => {
+  assert.throws(() => mapPagesPath("/%2e%2e/secret", "/diffmagic-gitflow"));
+  assert.throws(() => mapPagesPath("/%2Fetc/passwd", "/diffmagic-gitflow"));
+  assert.throws(() => mapPagesPath("/%5cwindows", "/diffmagic-gitflow"));
+  assert.throws(() => mapPagesPath("/safe", "/diffmagic-gitflow/../other"));
 });
