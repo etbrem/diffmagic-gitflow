@@ -98,7 +98,7 @@ Ordinary sign-out revokes only the current local BFF session, deletes its encryp
 
 ## User decisions recorded
 
-1. **Hosting namespace:** Use a dedicated hostname under the existing `etbrem3.workers.dev` namespace, following the existing `vps1` and `omb` Worker-host pattern. No user-owned domain/zone is required for this architecture. Exact Worker script name is not yet selected or checked for collision.
+1. **Hosting namespace:** Use a dedicated hostname under the existing `etbrem3.workers.dev` namespace, following the existing `vps1` and `omb` Worker-host pattern. No user-owned domain/zone is required for this architecture. Candidate Worker script name `diffmagic-gitflow` was checked against the current script list and is unused; account workers.dev subdomain is `etbrem3`. Candidate origin is `https://diffmagic-gitflow.etbrem3.workers.dev`; it is not deployed/reserved.
 2. **Browser restart:** Persistent login across browser restarts is selected, subject to server-side idle/absolute expiry and GitHub refresh-token validity. The cookie is persistent and HttpOnly.
 3. **Viewer features:** Preserve existing workflow dispatch and repository setup/install writes in the initial BFF. Making them optional and reducing permissions is future work.
 4. **Static hosting:** Keep GitHub Pages as the static origin and have the browser-facing Worker proxy static requests. Git pushes remain the deployment mechanism.
