@@ -374,4 +374,60 @@ export function startViewer(token, options = {}) {
       list.push(component);
       groups.set(component.kind, list);
     }
-    for (const [kind, components] of groups) {
+    for (const [kind, components] of groups) {      const group = el('div', 'component-group');
+      group.append(el('h3', '', `${CHANGE_LABEL(kind)} (${components.length})`));
+      for (const component of components) {
+        group.append(button(component.name, `component-choice ${selected === component.ref ? 'active' : ''}`, () => { selected = component.ref; renderReport(); }));
+      }
+      sidebar.append(group);
+    }
+    sidebar.append(button('Miscellaneous / unassigned changes', `component-choice ${selected === 'misc' ? 'active' : ''}`, () => { selected = 'misc'; renderReport(); }));
+
+    const detail = el('div', 'panel component-detail');
+    const component = data.components.find(item => item.ref === selected);
+    if (component) {
+      detail.append(el('h2', '', component.name));
+      detail.append(el('p', 'muted', `${component.changeLabel} · ${component.changeCount} semantic relationship(s)`));
+      const nodeList = el('ul', 'node-list');
+      for (const node of component.nodes) {
+        nodeList.append(el('li', '', `${node.kind}: ${node.type}${node.position ? ` · ${node.position}` : ''}${node.file ? ` · ${node.file}` : ''}`));
+      }
+      if (component.nodes.length) detail.append(nodeList);
+      const sourcePanel = el('div', 'source-panel');
+      detail.append(el('h3', '', 'Source context'));
+      detail.append(sourcePanel);
+      renderComponentSource(component, sourcePanel);
+    } else if (selected === 'misc') {
+      detail.append(el('h2', '', 'Miscellaneous / unassigned changes'));
+      detail.append(el('p', 'muted', 'Textual changes that are not covered by the semantic components.'));
+    } else {
+      detail.append(el('h2', '', 'All changes'));
+      detail.append(el('p', 'muted', 'Complete line-level diff from the verified artifact. Select a component to focus its semantic source locations.'));
+    }
+    const diffHeading = el('h3', '', selected === 'all' ? 'Complete diff' : selected === 'misc' ? 'Unassigned diff lines' : 'File diff and component highlighting');
+    detail.append(diffHeading);
+    for (const file of data.files) detail.append(renderDiff(file, component || selected));
+    workspace.append(sidebar, detail);
+
+    const raw = el('details', 'panel raw-details');
+    raw.append(el('summary', '', 'Underlying details'));
+    raw.append(el('h3', '', 'Toolchain provenance'));
+    raw.append(el('pre', 'raw-text', data.provenance || 'No provenance file.'));
+    raw.append(el('h3', '', 'Input patch'));
+    raw.append(el('pre', 'raw-text', (data.patch || 'No input patch.').slice(0, 100000)));
+
+    report.append(header, summary, workspace, raw);
+  }
+
+  function statCard(value, label) {
+    const card = el('div', 'stat-card');
+    card.append(el('strong', '', value), el('span', 'muted', label));
+    return card;
+  }
+
+  function CHANGE_LABEL(kind) {
+    return ({ add: 'Additions', delete: 'Deletions', rename: 'Renames', modify: 'Modifications', other: 'Other' })[kind] || 'Other';
+  }
+
+  return { loadRun, loadArtifact };
+}
