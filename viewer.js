@@ -184,7 +184,6 @@ export function startViewer(token, options = {}) {
       runTrackingController?.abort();
       runTrackingController = null;
       clearRunSession();
-      runActions.replaceChildren();
       setMessage('Cancelled run tracking and cleared the saved run session. The GitHub workflow itself is not cancelled.', 'info');
     });
     const fields = el('div', 'selector-fields');
@@ -197,10 +196,13 @@ export function startViewer(token, options = {}) {
     const actionRowPrimary = el('div', 'field-actions run-primary-actions');
     const actionRowSecondary = el('div', 'field-actions run-secondary-actions');
     actionRowPrimary.append(dispatchButton);
-    actionRowSecondary.append(refreshButton, cancelSessionButton);
-    const runActions = el('div', 'field-actions');
-    panel.append(fields, resolvedBox, actionRowPrimary, actionRowSecondary, runActions);
+    actionRowSecondary.append(cancelSessionButton, refreshButton);
+    panel.append(fields, resolvedBox, actionRowPrimary, actionRowSecondary);
     populateRepoSelect(repoSelect).then(() => {
+      const savedSession = validateRunSession(loadRunSession());
+      if (savedSession?.fullName && [...repoSelect.options].some(option => option.value === savedSession.fullName)) {
+        repoSelect.value = savedSession.fullName;
+      }
       refreshRevisionSuggestions(repoSelect.value);
       refreshRunSuggestionsForRepository?.();
     }).catch(e => setMessage(`Could not load branch/commit suggestions: ${e.message}`,'error'));
@@ -231,8 +233,7 @@ export function startViewer(token, options = {}) {
         dispatchButton.disabled = true;
         cancelSessionButton.disabled = true;
         report.classList.add('hidden');
-        runActions.replaceChildren();
-        const { fullName, base, head } = await resolvePair();
+          const { fullName, base, head } = await resolvePair();
         const requestId = createRequestId();
         setMessage('Preparing workflow dispatch…');
         const prepared = await prepareConsumerDispatch(client, fullName, {
@@ -318,11 +319,6 @@ export function startViewer(token, options = {}) {
           runInput.value = String(session.workflowRunId);
           const savedUrl = session.workflowRunUrl || `https://github.com/${encodeURIComponent(session.fullName.split('/')[0])}/${encodeURIComponent(session.fullName.split('/')[1])}/actions/runs/${session.workflowRunId}`;
           saveRunSession({ ...session, workflowRunUrl: savedUrl });
-          const openRun = el('a', 'button secondary', `Open run ${session.workflowRunId}`);
-          openRun.href = savedUrl;
-          openRun.target = '_blank';
-          openRun.rel = 'noopener noreferrer';
-          runActions.replaceChildren(openRun);
           if (!isRefresh) setMessage(`GitHub accepted workflow run ${session.workflowRunId}; waiting for run details to become available…`, 'info');
         }
         const { run, method } = await waitForTrackedRun(client, session, { signal: controller.signal });
@@ -337,13 +333,7 @@ export function startViewer(token, options = {}) {
         };
         saveRunSession(nextSession);
         runInput.value = String(run.id);
-        if (/^https:\/\/github\.com\//.test(runUrl)) {
-          const openRun = el('a', 'button secondary', `Open run ${run.id}`);
-          openRun.href = runUrl;
-          openRun.target = '_blank';
-          openRun.rel = 'noopener noreferrer';
-          runActions.replaceChildren(openRun);
-        }
+
         if (run.status === 'completed') {
           await handleCompletedRun(nextSession, run);
           return;
@@ -825,10 +815,24 @@ export function startViewer(token, options = {}) {
     const runField = runInput.parentElement;
     const runFieldNextSibling = runInput.nextSibling;
     const runAutocomplete = createAutocomplete(runInput, { getSuggestions: () => knownRuns });
-    // createAutocomplete moves the input into its wrapper, so replace it in
-    // the original field using the saved insertion point (not from inside
-    // the wrapper, which would attempt to insert an ancestor into a child).
+    // createAutocomplete moves the input into its wrapper; keep the Open
+    // action beside that wrapper inside the original label.
     runField.insertBefore(runAutocomplete.element, runFieldNextSibling);
+    const openRunButton = button('Open', 'button secondary run-open-button', openSelectedRun);
+    const runControl = el('div', 'run-id-control');
+    runField.insertBefore(runControl, runAutocomplete.element);
+    runControl.append(runAutocomplete.element, openRunButton);
+
+    function openSelectedRun() {
+      const fullName = repoInput.value.trim();
+      const runId = runInput.value.trim();
+      if (!fullName || !/^\d{1,20}$/.test(runId)) {
+        setMessage('Select a repository and enter a numeric workflow run ID.', 'warning');
+        return;
+      }
+      const [owner, name] = fullName.split('/');
+      window.open(`https://github.com/${encodeURIComponent(owner)}/${encodeURIComponent(name)}/actions/runs/${encodeURIComponent(runId)}`, '_blank', 'noopener,noreferrer');
+    }
     async function refreshRunSuggestions(fullName) {
       if (!fullName) return;
       const request=++runRequest;
@@ -852,8 +856,12 @@ export function startViewer(token, options = {}) {
     const loadArtifactButton = button('Load selected artifact', 'button primary', loadArtifact);
     artifactPanel.append(el('h2', '', 'Artifacts'), el('div', 'artifact-actions', artifactSelect, loadArtifactButton));
     const zipInput = Object.assign(el('input'), { type: 'file', accept: '.zip,application/zip' });
-    const zipRepoInput = el('select', 'repo-select');
-    const loadZipButton = button('Load local ZIP', 'button secondary', loadZip);
+    zipInput.className = 'hidden';
+    zipInput.setAttribute('aria-label', 'Artifact ZIP file');
+    const loadZipButton = button('Load from ZIP', 'button secondary', () => { zipInput.value = ''; zipInput.click(); });
+    zipInput.addEventListener('change', () => {
+      if (zipInput.files?.[0]) loadZip();
+    });
     const matchingRunsPanel = el('section', 'panel hidden');
     const matchingRunsSelect = el('select', 'artifact-select');
     const useMatchingRunButton = button('Use selected run', 'button secondary', useMatchingRun);
@@ -862,8 +870,8 @@ export function startViewer(token, options = {}) {
       artifactPanel,
       matchingRunsPanel,
       el('h2', '', 'From local ZIP'),
-      el('div', 'selector-fields', labeled('Artifact ZIP', zipInput), labeled('Repository (optional)', zipRepoInput)),
-      el('div', 'field-actions', loadZipButton)
+      zipInput,
+      el('div', 'field-actions zip-load-actions', loadZipButton)
     );
 
     let loadContext = null;
@@ -900,7 +908,6 @@ export function startViewer(token, options = {}) {
       artifactPanel.classList.remove('hidden');
       await loadArtifact({ throwOnError: true });
     };
-    populateRepoSelect(zipRepoInput, true, true);
     repoInput.addEventListener('change', () => {
       invalidateArtifactSearch();
       runsForRepo = '';
@@ -1068,11 +1075,9 @@ export function startViewer(token, options = {}) {
         if (file.size > 50 * 1024 * 1024) throw new Error('Artifact ZIP exceeds the 50 MiB download limit.');
         const zipBytes = new Uint8Array(await file.arrayBuffer());
         const { entries } = await parseZipBytes(zipBytes);
-        const repoHint = zipRepoInput.value.trim() ? parseRepo(zipRepoInput.value) : '';
-        const repository = repoHint
-          ? await client.apiJson(`/repos/${encodeRepoPath(repoHint)}`)
-          : { full_name: 'unknown/unknown', owner: { login: 'unknown' }, name: 'unknown' };
-        const reportData = await buildReportFromLocalZip({ zipBytes, entries, repositoryFullName: repoHint || null });
+        const fullName = parseRepo(repoInput.value);
+        const repository = await client.apiJson(`/repos/${encodeRepoPath(fullName)}`);
+        const reportData = await buildReportFromLocalZip({ zipBytes, entries, repositoryFullName: fullName });
         showReport(reportData, repository, null);
         setMessage('Local artifact ZIP validated (manifest checksums).', 'success');
       } catch (error) {
