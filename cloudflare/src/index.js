@@ -302,8 +302,13 @@ async function handleGitHubApi(request, env) {
       try {
         const renewedToken = await session.getAccessToken(Date.now());
         if (renewedToken !== accessToken) zipResponse = await fetchArtifactZip(request, upstreamUrl, renewedToken);
-      } catch {
-        zipResponse = jsonResponse({ error: "reauth_required" }, 401);
+      } catch (error) {
+        const message = String(error && error.message || "");
+        if (message === "reauth_required" || message === "session_expired") {
+          zipResponse = jsonResponse({ error: "reauth_required" }, 401);
+        } else {
+          return jsonResponse({ error: "session_store_unavailable" }, 503);
+        }
       }
     }
     if (zipResponse.status === 401) {
@@ -331,7 +336,12 @@ async function handleGitHubApi(request, env) {
       const renewedToken = await session.getAccessToken(Date.now());
       if (renewedToken !== accessToken) upstream = await fetchUpstream(renewedToken);
     }
-  } catch {
+  } catch (error) {
+    const message = String(error && error.message || "");
+    if (message === "reauth_required" || message === "session_expired") {
+      await session.revoke().catch(() => null);
+      return jsonResponse({ error: "reauth_required" }, 401, { "Set-Cookie": clearSessionCookie() });
+    }
     return jsonResponse({ error: isWrite ? "mutation_outcome_uncertain" : "github_unavailable" }, 503);
   }
 
