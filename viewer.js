@@ -34,6 +34,7 @@ import {
 } from './viewer-artifact.mjs';
 import { createReportRenderer } from './viewer-report.mjs';
 import { isArtifactSearchCurrent, loadGithubArtifactFromContext } from './viewer-load-flow.mjs';
+import { checkSetup, explainInstallError, isGithubHttpsUrl } from './viewer-setup.mjs';
 import { button, el } from './viewer-dom.mjs';
 
 export function startViewer(token, options = {}) {
@@ -49,6 +50,7 @@ export function startViewer(token, options = {}) {
   let current = null;
   const sourceCache = new Map();
   let activeMode = 'run';
+  let setupAutoCheck = null;
 
   root.replaceChildren();
   const shell = el('div', 'viewer-shell');
@@ -65,7 +67,12 @@ export function startViewer(token, options = {}) {
   top.append(brand, logout);
 
   const modeBar = el('nav', 'mode-bar');
-  const modePanels = { run: el('div', 'mode-panel'), install: el('div', 'mode-panel hidden'), load: el('div', 'mode-panel hidden') };
+  const modePanels = {
+    run: el('div', 'mode-panel'),
+    install: el('div', 'mode-panel hidden'),
+    load: el('div', 'mode-panel hidden'),
+    setup: el('div', 'mode-panel hidden')
+  };
   const message = el('div', 'message');
   message.setAttribute('role', 'status');
   const report = el('section', 'report hidden');
@@ -80,12 +87,14 @@ export function startViewer(token, options = {}) {
       child.classList.toggle('active', active);
       child.setAttribute('aria-pressed', String(active));
     }
+    if (mode === 'setup') setupAutoCheck?.();
   }
 
   for (const mode of [
     ['run', 'Run Diffmagic'],
     ['install', 'Install to repo'],
-    ['load', 'Load report']
+    ['load', 'Load report'],
+    ['setup', 'Setup']
   ]) {
     const tab = button(mode[1], `mode-tab ${mode[0] === 'run' ? 'active' : ''}`, () => setMode(mode[0]));
     tab.dataset.mode = mode[0];
@@ -93,7 +102,7 @@ export function startViewer(token, options = {}) {
     modeBar.append(tab);
   }
 
-  shell.append(top, modeBar, modePanels.run, modePanels.install, modePanels.load, message, report);
+  shell.append(top, modeBar, modePanels.run, modePanels.install, modePanels.load, modePanels.setup, message, report);
   root.append(shell);
 
   const reportRenderer = createReportRenderer({
@@ -120,6 +129,7 @@ export function startViewer(token, options = {}) {
   mountRunMode(modePanels.run);
   mountInstallMode(modePanels.install);
   mountLoadMode(modePanels.load);
+  mountSetupMode(modePanels.setup);
 
   const resumed = validateRunSession(loadRunSession());
   if (resumed?.dispatched && runResumePolling) {
@@ -295,6 +305,11 @@ export function startViewer(token, options = {}) {
     populateRepoSelect(repoSelect, true);
     let lastAssessment = null;
     let analysisSequence = 0;
+
+    function setupBlockMessage(setup) {
+      return `${setup.problems.map(problem => problem.message).join(' ')} Open the Setup tab to resolve app setup.`;
+    }
+
     repoSelect.addEventListener('change', () => {
       analysisSequence += 1;
       lastAssessment = null;
@@ -319,6 +334,16 @@ export function startViewer(token, options = {}) {
         setMessage('Nothing to install for the current repository state.', 'info');
         return;
       }
+      try {
+        const setup = await checkSetup(client, installRepo);
+        if (!setup.ok) {
+          setMessage(setupBlockMessage(setup), 'error');
+          return;
+        }
+      } catch (error) {
+        setMessage(error.message, 'error');
+        return;
+      }
       const confirmLines = [
         ...formatPreflightSummary(lastAssessment),
         '',
@@ -340,11 +365,11 @@ export function startViewer(token, options = {}) {
         setMessage(`Install ${result.status}.${detail}`, outcomeType);
       } catch (error) {
         if (String(error.message).includes('denied') || error.httpStatus === 403) {
-          setMessage('GitHub denied Contents write or pull request creation. The installer cannot bypass repository rules; confirm your token can create branches, commits, and PRs.', 'error');
+          setMessage(`${explainInstallError(error)} The installer cannot bypass repository rules; confirm your token can create branches, commits, and PRs.`, 'error');
         } else if (error.httpStatus === 422) {
-          setMessage(`${error.message} Repository policy or branch protection may require review before merge; the installer only opens a PR.`, 'error');
+          setMessage(`${explainInstallError(error)} Repository policy or branch protection may require review before merge; the installer only opens a PR.`, 'error');
         } else {
-          setMessage(error.message, 'error');
+          setMessage(explainInstallError(error), 'error');
         }
       } finally {
         repoSelect.disabled = false;
@@ -362,6 +387,12 @@ export function startViewer(token, options = {}) {
         installButton.disabled = true;
         results.replaceChildren();
         if (!fullName) throw new Error('Select a repository.');
+        const setup = await checkSetup(client, fullName);
+        if (sequence !== analysisSequence || repoSelect.value !== fullName) return;
+        if (!setup.ok) {
+          setMessage(setupBlockMessage(setup), 'error');
+          return;
+        }
         const assessment = await analyzeRepositoryInstall(client, fullName);
         if (sequence !== analysisSequence || repoSelect.value !== fullName) return;
         lastAssessment = assessment;
@@ -571,6 +602,66 @@ export function startViewer(token, options = {}) {
       } finally {
         loadZipButton.disabled = false;
       }
+    }
+  }
+
+  function mountSetupMode(panel) {
+    panel.append(el('h1', '', 'Setup'));
+    panel.append(el('p', 'muted', 'Checks the Diffmagic viewer GitHub App installation for your account and links to the right GitHub settings pages.'));
+    const repoSelect = el('select', 'repo-select');
+    const recheckButton = button('Re-check', 'button primary', runCheck);
+    const results = el('div', 'setup-results');
+    panel.append(labeled('Repository', repoSelect), el('div', 'field-actions', recheckButton), results);
+    populateRepoSelect(repoSelect, true);
+    let setupChecked = false;
+    setupAutoCheck = () => {
+      if (setupChecked) return;
+      setupChecked = true;
+      runCheck();
+    };
+
+    async function runCheck() {
+      try {
+        recheckButton.disabled = true;
+        results.replaceChildren();
+        results.append(el('p', 'muted', 'Checking GitHub App setup…'));
+        const result = await checkSetup(client, repoSelect.value || null);
+        renderResult(result);
+      } catch (error) {
+        results.replaceChildren();
+        setMessage(error.message, 'error');
+      } finally {
+        recheckButton.disabled = false;
+      }
+    }
+
+    function renderResult(result) {
+      results.replaceChildren();
+      if (result.ok) {
+        results.append(el('p', 'setup-success', 'Setup looks good.'));
+      } else {
+        for (const problem of result.problems) {
+          const card = el('div', 'panel setup-problem');
+          card.append(el('p', '', problem.message));
+          if (problem.code === 'permissions' && problem.missing?.length) {
+            card.append(el('p', 'muted', `Missing: ${problem.missing.map(item => `${item.name} (${item.required})`).join(', ')}`));
+          }
+          const links = problem.links || [{ url: problem.url, text: problem.linkText }];
+          for (const item of links) {
+            if (isGithubHttpsUrl(item.url)) card.append(setupLink(item.text || 'Open GitHub settings', item.url));
+          }
+          results.append(card);
+        }
+      }
+      results.append(el('p', 'muted', result.tokenHint));
+    }
+
+    function setupLink(text, href) {
+      const link = el('a', 'button secondary', text);
+      link.rel = 'noopener noreferrer';
+      link.target = '_blank';
+      link.href = href;
+      return link;
     }
   }
 
