@@ -73,6 +73,10 @@ function rejectCrossSiteFetch(request) {
   return site === "cross-site";
 }
 
+function boundedSignal(request, milliseconds) {
+  return AbortSignal.any([request.signal, AbortSignal.timeout(milliseconds)]);
+}
+
 async function readJsonBody(request) {
   const length = Number(request.headers.get("Content-Length") || 0);
   if (length > MAX_JSON_BYTES) throw new Error("body_too_large");
@@ -116,8 +120,9 @@ async function fetchArtifactZip(request, upstreamUrl, accessToken) {
     githubResponse = await fetch(upstreamUrl, {
       method: "GET",
       redirect: "manual",
-      signal: request.signal,
-      headers: { ...safeGitHubHeaders(), Authorization: "Bearer " + accessToken }
+      signal: boundedSignal(request, 120000),
+      headers: { ...safeGitHubHeaders(), Authorization: "Bearer " + accessToken },
+      signal: AbortSignal.timeout(15000)
     });
   } catch {
     return jsonResponse({ error: "github_unavailable" }, 502);
@@ -151,7 +156,7 @@ async function fetchArtifactZip(request, upstreamUrl, accessToken) {
     storageResponse = await fetch(storageUrl.toString(), {
       method: "GET",
       redirect: "manual",
-      signal: request.signal,
+      signal: boundedSignal(request, 120000),
       headers: { Accept: "application/zip" }
     });
   } catch {
@@ -306,7 +311,7 @@ async function handleGitHubApi(request, env) {
       headers,
       body: isWrite ? bodyText : undefined,
       redirect: "manual",
-      signal: request.signal
+      signal: boundedSignal(request, 30000)
     });
   } catch {
     return jsonResponse({ error: isWrite ? "mutation_outcome_uncertain" : "github_unavailable" }, 503);
@@ -414,7 +419,8 @@ async function handleCallback(request, env) {
         code,
         code_verifier: consumed.verifier,
         redirect_uri: env.GITHUB_REDIRECT_URI
-      })
+      }),
+      signal: AbortSignal.timeout(15000)
     });
   } catch {
     return noStoreRedirect("/?auth=failed", [clearOAuthBindingCookie()]);
@@ -566,7 +572,7 @@ async function proxyPages(request, env) {
       method: request.method,
       headers: requestHeaders,
       redirect: "manual",
-      signal: request.signal
+      signal: boundedSignal(request, 20000)
     });
   } catch {
     return jsonResponse({ error: "static_origin_unavailable" }, 502);
