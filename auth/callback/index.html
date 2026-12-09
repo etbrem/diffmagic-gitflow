@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width,initial-scale=1">
   <meta name="referrer" content="no-referrer">
-  <title>Diffmagic · Report viewer</title>
+  <title>Diffmagic · Completing sign-in</title>
   <link rel="stylesheet" href="../../viewer.css?v=4804b486c024c9bded8c691eb0cd84fc6eaa39da">
 </head>
 <body>
@@ -13,13 +13,13 @@
   </main>
   <script type="module">
     import * as Config from '../auth-config.js';
-    import { startViewer } from '../../viewer.js?v=f5c56a68d49ebce6f8b4c2a11a167d1fbd221819';
+    import { loadAuthSession, saveAuthSession } from '../session.mjs';
 
     const root = document.getElementById('app');
     const showError = message => {
       root.replaceChildren();
       const heading = document.createElement('h1');
-      heading.textContent = 'Unable to open Diffmagic';
+      heading.textContent = 'Unable to complete GitHub sign-in';
       const detail = document.createElement('p');
       detail.textContent = message;
       const link = document.createElement('a');
@@ -34,7 +34,14 @@
       const state = query.get('state');
       const oauthError = query.get('error');
       history.replaceState(null, '', location.pathname);
-      if (oauthError) return showError('GitHub authorization was not completed: ' + oauthError);
+
+      // A callback URL revisited after successful sign-in returns to the
+      // application entry point, which restores and validates the tab session.
+      if (!code && !oauthError && loadAuthSession()) {
+        location.replace('../../');
+        return;
+      }
+      if (oauthError) return showError('GitHub authorization was not completed. Return to sign-in and try again.');
 
       const expectedState = sessionStorage.getItem('dm_oauth_state');
       const verifier = sessionStorage.getItem('dm_oauth_verifier');
@@ -54,25 +61,23 @@
         return showError('The authorization exchange service could not be reached.');
       }
       const tokenData = await response.json().catch(() => ({}));
+      const expiresIn = Number(tokenData.expires_in);
       if (!response.ok || typeof tokenData.access_token !== 'string' || !tokenData.access_token) {
         return showError('GitHub authorization exchange failed (' + response.status + ').');
       }
+      if (!Number.isFinite(expiresIn) || expiresIn <= 60) {
+        return showError('GitHub did not return a valid access-token lifetime. Sign-in was not saved.');
+      }
 
-      const token = tokenData.access_token;
-      const userResponse = await fetch('https://api.github.com/user', {
-        headers: { Accept: 'application/vnd.github+json', 'X-GitHub-Api-Version': '2022-11-28', Authorization: `Bearer ${token}` }
-      });
-      if (!userResponse.ok) return showError('GitHub rejected the new user token (' + userResponse.status + ').');
-      const user = await userResponse.json();
-      startViewer(token, {
-        root,
-        userLogin: typeof user.login === 'string' ? user.login : '',
-        onSignOut: () => location.assign('../'),
-        onUnauthorized: () => location.assign('../')
-      });
+      try {
+        saveAuthSession(tokenData.access_token, expiresIn);
+      } catch {
+        return showError('The browser could not save this tab session. Check browser storage settings and try again.');
+      }
+      location.replace('../../');
     }
 
-    main().catch(error => showError(error && error.message ? error.message : 'Unexpected sign-in error.'));
+    main().catch(() => showError('An unexpected sign-in error occurred. No credentials were displayed.'));
   </script>
 </body>
 </html>
