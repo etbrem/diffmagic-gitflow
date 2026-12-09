@@ -1,4 +1,5 @@
 name: Cloudflare BFF checks
+# Runs syntax and security-helper tests for the current BFF branch.
 
 on:
   pull_request:
