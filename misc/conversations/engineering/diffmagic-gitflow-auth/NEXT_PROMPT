@@ -10,7 +10,7 @@ Interim browser-storage PR: #21 (open draft; leave untouched)
 
 The user explicitly authorized starting implementation and asked to finalize session expiry/logout and finish the reverse proxy.
 
-1. **Hosting:** use a Worker hostname under the existing etbrem3.workers.dev namespace. The candidate Worker script name is diffmagic-gitflow; check availability before deployment. No custom domain or zone is needed.
+1. **Hosting:** use a Worker hostname under the existing etbrem3.workers.dev namespace. The candidate Worker script name diffmagic-gitflow was checked against the connected Cloudflare account and is currently unused; the account workers.dev subdomain is etbrem3, giving candidate origin https://diffmagic-gitflow.etbrem3.workers.dev. It is not deployed or reserved; recheck before deployment. No custom domain or zone is needed.
 2. **Static hosting:** retain GitHub Pages as the static origin. The Worker is the browser origin and reverse-proxies the fixed Pages project path. Git pushes remain the static publishing mechanism.
 3. **Session expiry:** 30-day idle timeout and 180-day absolute lifetime. Authenticated API/session activity extends only idle expiry; static requests do not. Refresh does not extend absolute expiry. Effective expiry is the earlier of 180 days and GitHub refresh-token expiry.
 4. **Cookie:** persistent opaque host-only __Host-dm_session cookie, Secure, HttpOnly, SameSite=Lax, Path=/, no Domain. Browser restart restores a valid session; server-side idle/absolute expiry remains authoritative.
