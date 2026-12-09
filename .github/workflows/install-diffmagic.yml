@@ -165,6 +165,40 @@ jobs:
           echo "difftastic_cache_fingerprint=$fingerprint" >> "$GITHUB_OUTPUT"
           echo "java_revision=aa35f2546c879a247102c7b7365a818cab32f572" >> "$GITHUB_OUTPUT"
 
+      - name: Prepare runtime script destinations
+        run: |
+          mkdir -p Diffmagic/difftastic_for_diffmagic Diffmagic/diffmagic
+
+      - name: Restore pinned runtime scripts
+        id: runtime-scripts-cache
+        uses: actions/cache@v4
+        with:
+          path: |
+            Diffmagic/difftastic_for_diffmagic/diffmagic.sh
+            Diffmagic/diffmagic/novel_components.py
+            Diffmagic/diffmagic/precompute_diffs.py
+          key: ${{ runner.os }}-${{ runner.arch }}-diffmagic-runtime-scripts-v1-${{ steps.source.outputs.difftastic_revision }}-${{ steps.source.outputs.java_revision }}
+
+      - name: Download pinned runtime scripts on cache miss
+        if: steps.runtime-scripts-cache.outputs.cache-hit != 'true'
+        env:
+          DIFFTASTIC_REVISION: ${{ steps.source.outputs.difftastic_revision }}
+          JAVA_REVISION: ${{ steps.source.outputs.java_revision }}
+        run: |
+          set -euo pipefail
+          curl --fail --silent --show-error --location --retry 3 "https://raw.githubusercontent.com/peleghila/difftastic_for_diffmagic/$DIFFTASTIC_REVISION/diffmagic.sh" -o Diffmagic/difftastic_for_diffmagic/diffmagic.sh
+          curl --fail --silent --show-error --location --retry 3 "https://raw.githubusercontent.com/Bitroix1/diffmagic/$JAVA_REVISION/novel_components.py" -o Diffmagic/diffmagic/novel_components.py
+          curl --fail --silent --show-error --location --retry 3 "https://raw.githubusercontent.com/Bitroix1/diffmagic/$JAVA_REVISION/precompute_diffs.py" -o Diffmagic/diffmagic/precompute_diffs.py
+          chmod +x Diffmagic/difftastic_for_diffmagic/diffmagic.sh
+
+      - name: Validate pinned runtime scripts
+        run: |
+          set -euo pipefail
+          test -s Diffmagic/difftastic_for_diffmagic/diffmagic.sh
+          test -s Diffmagic/diffmagic/novel_components.py
+          test -s Diffmagic/diffmagic/precompute_diffs.py
+          echo "Pinned runtime script cache: ${{ steps.runtime-scripts-cache.outputs.cache-hit }}"
+
       - name: Record Maven version for exact cache identity
         id: maven
         run: |
