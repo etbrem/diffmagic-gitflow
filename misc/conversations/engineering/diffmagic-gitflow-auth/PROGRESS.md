@@ -1,6 +1,6 @@
 # Progress
 
-**As of 2026-12-09:** user authorized implementation. Session policy and logout behavior are finalized, and draft implementation PR #23 is open against `gh-pages`. The Worker BFF, Durable Object state, typed GitHub API façade, static Pages reverse proxy and browser bootstrap are implemented in code but not deployed. No Cloudflare or GitHub App settings have been changed.
+**As of 2026-12-09:** user authorized implementation. Session policy and logout behavior are finalized, and draft implementation PR #23 is open against `gh-pages`. The Worker BFF, Durable Object state, typed GitHub API façade, static Pages reverse proxy and browser bootstrap are implemented in code but not deployed. No Cloudflare or GitHub App settings have been changed. The candidate Worker script name was checked read-only: `diffmagic-gitflow` is not in the current script list, and the account workers.dev subdomain is `etbrem3`; candidate origin `https://diffmagic-gitflow.etbrem3.workers.dev` is not deployed/reserved.
 
 ## Repository and PR state
 
@@ -81,7 +81,7 @@ No code, Worker/DO, DNS, custom domain, route, Cloudflare Access, GitHub App reg
 - Normal logout revokes only the local BFF session and clears the cookie. It does not revoke the GitHub App grant or installation.
 - Static proxy maps the project root and nested assets to a fixed GitHub Pages origin/path, rejects path traversal and arbitrary upstreams, strips browser credentials and Pages cookies, rewrites same-project redirects, applies bounded caching, and uses bounded upstream timeouts.
 - GitHub API routes are allowlisted; writes require same-origin, CSRF and idempotency. Artifact ZIPs are streamed server-side after HTTPS Azure Blob hostname validation, with no GitHub Authorization forwarded and a 50 MiB cap.
-- Node syntax/security-helper tests and a GitHub Actions workflow are added. The first CI run passed on an earlier implementation commit; re-run/check the latest head after the final patches.
+- Node syntax/security-helper tests and a GitHub Actions workflow are added. GitHub Actions passed on PR head c4f3cbc (Worker/browser syntax, 17 security/route/path tests and Wrangler v4 dry-run build). A fresh run is in progress after the latest cleanup removing hard-coded account-specific consumer repositories.
 - No Worker deployment, DO provisioning, secrets, GitHub App callback/permission changes, DNS, Access policy changes, production Pages changes or cutover have occurred.
 
 ## Finalized user-facing policy
