@@ -68,3 +68,16 @@ Cleanup round 2: issue #7 closed; test PR #8 closed and branches test/live-sc, t
 | GitHub App creation, no-access-user denial, fork-PR/failed-publish Check Run cases | STILL UNPROVEN | App needs a browser; manifest prepared in /workspace/diffmagic/live-tests. |
 
 Cleanup: test issue #11 closed. Hung T3 job diffmagic-live-selfcheckout could not be stopped through acc-bg (stop is a no-op, status stays "running"); it shows $0 and 0 tokens, so it has not burned anything.
+
+## Round 4: GitHub App user-token sign-in (2026-12-09)
+
+| Item | Result | Evidence |
+| --- | --- | --- |
+| GitHub App `diffmagic-viewer-poc` (owned by Untimely3078; read-only actions, contents, metadata) | INSTALLED | Installation 190671240 on account etbrem, selected repositories (reported by I B). |
+| Exchange-only Worker | DEPLOYED | https://diffmagic-exchange-poc.etbrem3.workers.dev : accepts only POST {code, code_verifier} from https://etbrem.github.io, fixed redirect_uri, returns only token/expiry/refresh fields. Cloudflare Access bypass app "diffmagic-exchange-poc bypass" (id 96eadefc-eefb-42e0-80a7-c42c406690b9) is scoped to this one hostname; other Worker hostnames remain behind Access. |
+| Sign-in pages | LIVE | https://etbrem.github.io/diffmagic-gitflow/auth/ and https://etbrem.github.io/diffmagic-gitflow/auth/callback (gh-pages commit 1bcb201); state + PKCE S256 in sessionStorage. |
+| Browser sign-in as Untimely3078 | PASS (browser run by I B / parent) | state ok; token exchange ok, user token expires in 8 h and a refresh token is issued (15724800 s), so expiring user tokens are confirmed on; /user = Untimely3078; /user/installations has 1 installation (190671240); artifact metadata 200; zip 200 via redirect; zip-guard extracted hello.txt, sha256 ca13213d...5e42 matches; Contents API 200, sha256 62315cba...9798 matches; session cleared afterwards. |
+
+Still unproven:
+- Access-denied case for a user without access to the repository (needs a second GitHub account).
+- Check Run publisher: fork-PR skip and deliberate publish failure.
