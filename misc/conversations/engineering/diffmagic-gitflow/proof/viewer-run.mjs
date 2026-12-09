@@ -65,8 +65,7 @@ export function correlateDispatchedRun({
   }
 
   if (session.workflowRunId) {
-    const persisted = (runs || []).find(run => Number(run.id) === Number(session.workflowRunId));
-    if (persisted) return { run: persisted, method: 'persisted-run-id' };
+    throw new Error('correlateDispatchedRun is fallback-only and must not run when workflowRunId is set.');
   }
 
   const marker = expectedRunTitle(session.requestId);
@@ -139,20 +138,73 @@ export async function resolveDispatchRefHeadSha(client, fullName, ref) {
   return sha;
 }
 
-export async function dispatchConsumerWorkflow(client, fullName, { beforeSha, afterSha, requestId, dispatchRef = '' }) {
+export const DISPATCH_UNCERTAIN_RECOVERY_HINT =
+  'Use Refresh / resume polling to correlate this request, or Cancel run session before dispatching again.';
+
+export function isExplicitDispatchFailure(error) {
+  const message = String(error?.message || '');
+  return /Workflow dispatch failed|refused workflow dispatch|invalid workflow_run_id/i.test(message);
+}
+
+export function buildPendingDispatchSession({
+  fullName,
+  beforeSha,
+  afterSha,
+  requestId,
+  workflowId,
+  dispatchRef,
+  dispatchRefSha,
+  dispatchedAt = new Date().toISOString()
+}) {
+  return {
+    fullName,
+    beforeSha,
+    afterSha,
+    requestId,
+    dispatched: true,
+    dispatchPending: true,
+    dispatchedAt,
+    workflowRunId: null,
+    workflowId,
+    dispatchRef,
+    dispatchRefSha
+  };
+}
+
+export function finalizeDispatchSession(pendingSession, postResult) {
+  return {
+    ...pendingSession,
+    dispatchPending: false,
+    workflowRunId: postResult.workflowRunId || null
+  };
+}
+
+export async function prepareConsumerDispatch(client, fullName, { beforeSha, afterSha, requestId, dispatchRef = '' }) {
   const { repository, ref } = await resolveDispatchRef(client, fullName, dispatchRef);
   const dispatchRefSha = await resolveDispatchRefHeadSha(client, fullName, ref);
   const workflow = await findWorkflowByFilename(client, fullName, CONSUMER_WORKFLOW_FILENAME);
   const inputs = buildDispatchInputs({ beforeSha, afterSha, requestId });
-  const response = await client.api(`/repos/${encodeRepoPath(fullName)}/actions/workflows/${workflow.id}/dispatches`, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ ref, inputs })
-  });
+  return { repository, ref, dispatchRefSha, workflow, inputs };
+}
+
+export async function postConsumerDispatch(client, fullName, prepared) {
+  const response = await client.api(
+    `/repos/${encodeRepoPath(fullName)}/actions/workflows/${prepared.workflow.id}/dispatches`,
+    {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ ref: prepared.ref, inputs: prepared.inputs })
+    }
+  );
   let body = {};
   try {
     body = await response.json();
-  } catch {
+  } catch (error) {
+    if (response.status === 200 || response.status === 204) {
+      const lost = new Error(`Workflow dispatch response could not be read: ${error.message}`);
+      lost.dispatchAccepted = true;
+      throw lost;
+    }
     body = {};
   }
   if (response.status === 403) {
@@ -163,7 +215,13 @@ export async function dispatchConsumerWorkflow(client, fullName, { beforeSha, af
     const detail = body?.message ? `: ${body.message}` : '';
     throw new Error(`Workflow dispatch failed (${response.status})${detail}`);
   }
-  return { workflow, inputs, ref, dispatchRefSha, repository, ...parsed };
+  return parsed;
+}
+
+export async function dispatchConsumerWorkflow(client, fullName, options) {
+  const prepared = await prepareConsumerDispatch(client, fullName, options);
+  const posted = await postConsumerDispatch(client, fullName, prepared);
+  return { ...prepared, ...posted };
 }
 
 export async function fetchWorkflowRun(client, fullName, runId) {

@@ -5,8 +5,13 @@ import {
   CENTRAL_PIN_DISPLAY,
   clearRunSession,
   createRequestId,
-  dispatchConsumerWorkflow,
+  DISPATCH_UNCERTAIN_RECOVERY_HINT,
+  buildPendingDispatchSession,
+  finalizeDispatchSession,
+  isExplicitDispatchFailure,
   loadRunSession,
+  postConsumerDispatch,
+  prepareConsumerDispatch,
   resolveTrackedRun,
   saveRunSession,
   validateRunSession
@@ -117,7 +122,7 @@ export function startViewer(token, options = {}) {
 
   function mountRunMode(panel) {
     panel.append(el('h1', '', 'Run Diffmagic'));
-    panel.append(el('p', 'muted', `Dispatch uses the repository default branch as workflow ref (not the head commit). Refresh resumes the persisted workflow run and never dispatches twice.`));
+    panel.append(el('p', 'muted', `Dispatch uses the repository default branch as workflow ref (not the head commit). A run session is saved before the dispatch POST; refresh/resume correlates or polls that session and never dispatches twice.`));
     const repoSelect = el('select', 'repo-select');
     const baseInput = Object.assign(el('input'), { placeholder: 'Base branch or commit', autocomplete: 'off' });
     const headInput = Object.assign(el('input'), { placeholder: 'Head branch or commit', autocomplete: 'off' });
@@ -148,8 +153,12 @@ export function startViewer(token, options = {}) {
     }
 
     async function onDispatch() {
-      if (validateRunSession(loadRunSession())?.dispatched) {
-        setMessage('A run session is already active. Refresh to resume or cancel the session before dispatching again.', 'warning');
+      const active = validateRunSession(loadRunSession());
+      if (active?.dispatched) {
+        const hint = active.dispatchPending
+          ? `Dispatch may already be in flight for request ${active.requestId}. ${DISPATCH_UNCERTAIN_RECOVERY_HINT}`
+          : 'A run session is already active. Refresh to resume or cancel the session before dispatching again.';
+        setMessage(hint, 'warning');
         return;
       }
       try {
@@ -157,27 +166,42 @@ export function startViewer(token, options = {}) {
         report.classList.add('hidden');
         const { fullName, base, head } = await resolvePair();
         const requestId = createRequestId();
-        setMessage('Dispatching consumer workflow…');
-        const dispatchedAt = new Date().toISOString();
-        const result = await dispatchConsumerWorkflow(client, fullName, { beforeSha: base.sha, afterSha: head.sha, requestId });
-        const session = {
+        setMessage('Preparing workflow dispatch…');
+        const prepared = await prepareConsumerDispatch(client, fullName, {
+          beforeSha: base.sha,
+          afterSha: head.sha,
+          requestId
+        });
+        const pendingSession = buildPendingDispatchSession({
           fullName,
           beforeSha: base.sha,
           afterSha: head.sha,
           requestId,
-          dispatched: true,
-          dispatchedAt,
-          workflowRunId: result.workflowRunId || null,
-          workflowId: result.workflow.id,
-          dispatchRef: result.ref,
-          dispatchRefSha: result.dispatchRefSha
-        };
+          workflowId: prepared.workflow.id,
+          dispatchRef: prepared.ref,
+          dispatchRefSha: prepared.dispatchRefSha
+        });
+        saveRunSession(pendingSession);
+        setMessage('Dispatching consumer workflow…');
+        const posted = await postConsumerDispatch(client, fullName, prepared);
+        const session = finalizeDispatchSession(pendingSession, posted);
         saveRunSession(session);
-        const idNote = result.workflowRunId ? `workflow run ${result.workflowRunId}` : `request ID ${requestId}`;
-        setMessage(`Dispatched ${fullName} on ref ${result.ref}; tracking ${idNote}.`, 'success');
+        const idNote = session.workflowRunId ? `workflow run ${session.workflowRunId}` : `request ID ${requestId}`;
+        setMessage(`Dispatched ${fullName} on ref ${prepared.ref}; tracking ${idNote}.`, 'success');
         await resumePolling(session);
       } catch (error) {
-        setMessage(error.message || 'Dispatch failed.', 'error');
+        const pending = validateRunSession(loadRunSession());
+        if (pending?.dispatchPending && !isExplicitDispatchFailure(error)) {
+          setMessage(
+            `Dispatch outcome uncertain (${error.message}). ${DISPATCH_UNCERTAIN_RECOVERY_HINT}`,
+            'warning'
+          );
+        } else if (pending?.dispatchPending && isExplicitDispatchFailure(error)) {
+          clearRunSession();
+          setMessage(error.message || 'Dispatch failed.', 'error');
+        } else {
+          setMessage(error.message || 'Dispatch failed.', 'error');
+        }
       } finally {
         dispatchButton.disabled = false;
       }

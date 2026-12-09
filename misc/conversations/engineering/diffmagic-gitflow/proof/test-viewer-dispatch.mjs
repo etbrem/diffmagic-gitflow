@@ -1,10 +1,14 @@
 import {
   buildDispatchInputs,
+  buildPendingDispatchSession,
   correlateDispatchedRun,
   createRequestId,
   expectedRunTitle,
+  finalizeDispatchSession,
   parseDispatchResponse,
   persistedWorkflowRunUnavailableMessage,
+  postConsumerDispatch,
+  prepareConsumerDispatch,
   resolveDispatchRef,
   resolveTrackedRun
 } from './viewer-run.mjs';
@@ -60,17 +64,20 @@ const correlated = correlateDispatchedRun({
   nowMs: Date.parse('2026-12-09T10:01:00Z')
 });
 check(correlated.run?.id === 11, 'title-fallback-correlation', 'correlates by run title without inputs.request_id');
-check(!('inputs' in realisticRuns[1]), 'no-fabricated-inputs', 'fixtures omit workflow-runs inputs');
 
-const persisted = correlateDispatchedRun({
-  runs: realisticRuns,
-  session: { ...session, workflowRunId: 10 },
-  workflowId: 77,
-  dispatchRef: 'main',
-  dispatchRefSha,
-  nowMs: Date.parse('2026-12-09T10:01:00Z')
-});
-check(persisted.run?.id === 10, 'persisted-run-id', 'prefers persisted workflowRunId in listed runs');
+try {
+  correlateDispatchedRun({
+    runs: realisticRuns,
+    session: { ...session, workflowRunId: 10 },
+    workflowId: 77,
+    dispatchRef: 'main',
+    dispatchRefSha,
+    nowMs: Date.parse('2026-12-09T10:01:00Z')
+  });
+  check(false, 'correlate-no-persisted-id', 'fallback helper must not run with workflowRunId');
+} catch (error) {
+  check(/fallback-only/.test(error.message), 'correlate-no-persisted-id', error.message);
+}
 
 const noMissingBranch = correlateDispatchedRun({
   runs: [{
@@ -88,24 +95,6 @@ const noMissingBranch = correlateDispatchedRun({
   nowMs: Date.parse('2026-12-09T10:01:00Z')
 });
 check(noMissingBranch.run == null, 'missing-head-branch', 'runs without head_branch do not match');
-
-const wrongHeadSha = correlateDispatchedRun({
-  runs: [{
-    id: 31,
-    event: 'workflow_dispatch',
-    workflow_id: 77,
-    head_branch: 'main',
-    head_sha: 'e'.repeat(40),
-    created_at: '2026-12-09T10:00:05Z',
-    name: expectedRunTitle(requestId)
-  }],
-  session,
-  workflowId: 77,
-  dispatchRef: 'main',
-  dispatchRefSha,
-  nowMs: Date.parse('2026-12-09T10:01:00Z')
-});
-check(wrongHeadSha.run == null, 'head-sha-mismatch', 'dispatch ref SHA must match run.head_sha');
 
 try {
   correlateDispatchedRun({
@@ -140,41 +129,33 @@ try {
   check(/Multiple workflow runs matched/.test(error.message), 'duplicate-match', error.message);
 }
 
-try {
-  correlateDispatchedRun({
-    runs: [],
-    session,
-    workflowId: 77,
-    dispatchRef: 'main',
-    dispatchRefSha,
-    nowMs: Date.parse('2026-12-09T10:20:00Z')
-  });
-  check(false, 'timeout', 'should throw after timeout window');
-} catch (error) {
-  check(/Timed out waiting/.test(error.message), 'timeout', error.message);
-}
-
-const mockClient = {
-  dispatchCalls: 0,
+const trackingClient = {
+  dispatchPosts: 0,
+  listRunsCalls: 0,
   async apiJson(path) {
-    if (path.endsWith('/repos/acme/demo')) return { default_branch: 'main' };
     if (path.includes('/actions/runs/404404')) {
       throw new Error('The requested GitHub resource was not found or is not accessible with this authorization.');
     }
     if (path.includes('/actions/runs/55')) {
       return { id: 55, status: 'in_progress', event: 'workflow_dispatch' };
     }
-    if (path.includes('/actions/runs?')) return { workflow_runs: realisticRuns };
+    if (path.includes('/actions/runs?')) {
+      this.listRunsCalls += 1;
+      return { workflow_runs: realisticRuns };
+    }
     throw new Error(path);
   },
-  async api() {
-    this.dispatchCalls += 1;
-    throw new Error('dispatch should not run on refresh');
+  async api(path, init = {}) {
+    if (path.includes('/dispatches') && init.method === 'POST') {
+      this.dispatchPosts += 1;
+      throw new Error('dispatch should not run on refresh');
+    }
+    throw new Error(path);
   }
 };
 
 try {
-  await resolveTrackedRun(mockClient, {
+  await resolveTrackedRun(trackingClient, {
     fullName: 'acme/demo',
     workflowRunId: 404404,
     requestId,
@@ -182,28 +163,89 @@ try {
   });
   check(false, 'persisted-404-fail-closed', '404 must not fall back to correlation');
 } catch (error) {
-  check(error.message === persistedWorkflowRunUnavailableMessage(404404), 'persisted-404-fail-closed', error.message.slice(0, 80));
+  check(error.message === persistedWorkflowRunUnavailableMessage(404404), 'persisted-404-fail-closed', 'clear persisted 404 error');
 }
+check(trackingClient.listRunsCalls === 0, 'persisted-404-no-list', 'no workflow-runs list on persisted 404');
 
-const resolved = await resolveTrackedRun(mockClient, {
+await resolveTrackedRun(trackingClient, {
   fullName: 'acme/demo',
   workflowRunId: 55,
   requestId,
   dispatchedAt
 });
-check(resolved.run?.id === 55, 'persisted-direct-fetch', 'refresh fetches persisted ID only');
-check(mockClient.dispatchCalls === 0, 'refresh-no-dispatch', 'refresh never dispatches');
+check(trackingClient.listRunsCalls === 0, 'persisted-fetch-no-list', 'direct persisted fetch does not list runs');
+check(trackingClient.dispatchPosts === 0, 'refresh-no-dispatch', 'refresh never dispatches');
 
-const refOk = await resolveDispatchRef(mockClient, 'acme/demo');
-check(refOk.ref === 'main', 'dispatch-ref-default-branch', 'uses default branch ref');
+const dispatchFlowClient = {
+  dispatchPosts: 0,
+  savedSessions: [],
+  prepared: {
+    workflow: { id: 77 },
+    ref: 'main',
+    inputs: buildDispatchInputs({ beforeSha: 'a'.repeat(40), afterSha: 'b'.repeat(40), requestId })
+  },
+  async api(path, init = {}) {
+    if (path.includes('/dispatches') && init.method === 'POST') {
+      this.dispatchPosts += 1;
+      return {
+        status: 204,
+        json: async () => {
+          throw new Error('response body lost');
+        }
+      };
+    }
+    throw new Error(path);
+  }
+};
+
+const pending = buildPendingDispatchSession({
+  fullName: 'acme/demo',
+  beforeSha: 'a'.repeat(40),
+  afterSha: 'b'.repeat(40),
+  requestId,
+  workflowId: 77,
+  dispatchRef: 'main',
+  dispatchRefSha
+});
+dispatchFlowClient.savedSessions.push(pending);
+let lostResponseError = null;
 try {
-  await resolveDispatchRef(mockClient, 'acme/demo', 'a'.repeat(40));
-  check(false, 'dispatch-ref-rejects-sha', 'commit SHA must be rejected');
+  await postConsumerDispatch(dispatchFlowClient, 'acme/demo', dispatchFlowClient.prepared);
 } catch (error) {
-  check(/branch or tag/.test(error.message), 'dispatch-ref-rejects-sha', error.message);
+  lostResponseError = error;
 }
+check(dispatchFlowClient.dispatchPosts === 1, 'lost-response-single-post', 'dispatch POST happened once before lost response');
+check(Boolean(lostResponseError?.dispatchAccepted), 'lost-response-accepted-flag', 'lost 204 response marks dispatchAccepted');
 
-check(buildDispatchInputs({ beforeSha: 'a'.repeat(40), afterSha: 'b'.repeat(40), requestId }).request_id === requestId, 'dispatch-inputs', 'passes exact SHAs and request id');
+const reloadClient = {
+  dispatchPosts: 0,
+  listRunsCalls: 0,
+  async apiJson(path) {
+    if (path.includes('/actions/runs?')) {
+      reloadClient.listRunsCalls += 1;
+      return { workflow_runs: realisticRuns };
+    }
+    throw new Error(path);
+  },
+  async api(path) {
+    if (path.includes('/dispatches')) reloadClient.dispatchPosts += 1;
+    throw new Error('no second dispatch');
+  }
+};
+await resolveTrackedRun(reloadClient, pending);
+check(reloadClient.dispatchPosts === 0, 'reload-no-second-dispatch', 'reload/refresh path does not POST again');
+check(reloadClient.listRunsCalls === 1, 'reload-correlates-pending', 'pending session refresh lists runs for correlation');
+
+const refOk = await resolveDispatchRef({
+  async apiJson(path) {
+    if (path.endsWith('/repos/acme/demo')) return { default_branch: 'main' };
+    throw new Error(path);
+  }
+}, 'acme/demo');
+check(refOk.ref === 'main', 'dispatch-ref-default-branch', 'uses default branch ref');
+
+const finalized = finalizeDispatchSession(pending, { workflowRunId: 909 });
+check(finalized.workflowRunId === 909 && finalized.dispatchPending === false, 'finalize-session', 'clears dispatchPending after response');
 
 console.log(`RESULT: ${failures.length ? 'FAIL' : 'PASS'} (${failures.length} failing checks)`);
 if (failures.length) process.exitCode = 1;

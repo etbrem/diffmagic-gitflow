@@ -49,12 +49,41 @@ async function refExists(client, fullName, branch) {
   }
 }
 
+export const INSTALL_BRANCH_CANDIDATE_LIMIT = 8;
+
+export function installBranchCandidateNames(preferredBranch, { seed = Date.now() } = {}) {
+  const candidates = [preferredBranch];
+  for (let attempt = 1; attempt < INSTALL_BRANCH_CANDIDATE_LIMIT; attempt += 1) {
+    candidates.push(`${preferredBranch}-${String(seed + attempt).slice(-6)}`);
+  }
+  return candidates;
+}
+
+export function isReferenceAlreadyExistsError(error) {
+  const message = String(error?.message || '').toLowerCase();
+  return message.includes('reference already exists') || message.includes('already exists');
+}
+
 async function createBranch(client, fullName, branch, baseSha) {
-  await client.apiJson(`/repos/${encodeRepoPath(fullName)}/git/refs`, {
+  const response = await client.api(`/repos/${encodeRepoPath(fullName)}/git/refs`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ ref: `refs/heads/${branch}`, sha: baseSha })
   });
+  if (response.ok) return;
+  let payload = {};
+  try {
+    payload = await response.json();
+  } catch {
+    payload = {};
+  }
+  const detail = payload?.message ? String(payload.message) : '';
+  if (response.status === 422 && /already exists/i.test(detail)) {
+    const error = new Error(`Reference already exists for refs/heads/${branch}`);
+    error.referenceAlreadyExists = true;
+    throw error;
+  }
+  throw new Error(detail || `Failed to create branch ${branch} (${response.status}).`);
 }
 
 /**
@@ -114,20 +143,35 @@ async function openPullRequest(client, fullName, { head, base, title, body }) {
   });
 }
 
-export async function resolveInstallBranch(client, fullName, preferredBranch, baseSha) {
-  if (!(await refExists(client, fullName, preferredBranch))) {
-    await createBranch(client, fullName, preferredBranch, baseSha);
-    return { branch: preferredBranch, created: true };
+export async function resolveInstallBranch(client, fullName, preferredBranch, baseSha, options = {}) {
+  const candidates = installBranchCandidateNames(preferredBranch, options);
+  const occupied = [];
+  for (const candidate of candidates) {
+    if (await refExists(client, fullName, candidate)) {
+      occupied.push(candidate);
+      continue;
+    }
+    try {
+      await createBranch(client, fullName, candidate, baseSha);
+      return {
+        branch: candidate,
+        created: true,
+        branchCollision: occupied[0] || null,
+        message: occupied.length
+          ? `Install branch ${occupied.join(', ')} already existed; created ${candidate} instead.`
+          : null
+      };
+    } catch (error) {
+      if (error.referenceAlreadyExists || isReferenceAlreadyExistsError(error)) {
+        occupied.push(candidate);
+        continue;
+      }
+      throw error;
+    }
   }
-  const suffix = String(Date.now()).slice(-6);
-  const alt = `${preferredBranch}-${suffix}`;
-  await createBranch(client, fullName, alt, baseSha);
-  return {
-    branch: alt,
-    created: true,
-    branchCollision: preferredBranch,
-    message: `Install branch ${preferredBranch} already exists; used ${alt} instead.`
-  };
+  throw new Error(
+    `Could not create an install branch after ${INSTALL_BRANCH_CANDIDATE_LIMIT} attempts. Resolve or delete stale diffmagic/install-* branches and try again.`
+  );
 }
 
 /**
@@ -153,7 +197,7 @@ export async function executeRepositoryInstall(client, fullName, rows) {
       branch: boot.branch,
       commitSha: boot.commitSha,
       files: boot.files,
-      message: `Created initial commit ${boot.commitSha.slice(0, 7)} on ${defaultBranch} with ${plan.files.length} file(s). A pull request is not possible until a base branch exists; open one manually from the new branch if your policy requires review.`
+      message: `Created the initial commit ${boot.commitSha.slice(0, 7)} directly on ${defaultBranch} with ${plan.files.length} missing file(s) after your confirmation. This bootstrap path does not create a separate feature branch and does not open a pull request (there is no other base branch to target).`
     };
   }
 
@@ -178,7 +222,7 @@ export async function executeRepositoryInstall(client, fullName, rows) {
       base: defaultBranch,
       files: partial,
       branchCollision: branchResult.branchCollision || null,
-      message: `Wrote ${partial.length - failed.length}/${plan.files.length} file(s) on ${installBranch}; ${failed.length} failed.`
+      message: `Wrote ${partial.length - failed.length}/${plan.files.length} file(s) on ${installBranch}; ${failed.length} failed. No pull request was opened.`
     };
   }
 
