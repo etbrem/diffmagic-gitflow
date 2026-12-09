@@ -858,7 +858,7 @@ export function startViewer(token, options = {}) {
     const zipInput = Object.assign(el('input'), { type: 'file', accept: '.zip,application/zip' });
     zipInput.className = 'hidden';
     zipInput.setAttribute('aria-label', 'Artifact ZIP file');
-    const loadZipButton = button('Load from ZIP', 'button secondary', () => zipInput.click());
+    const loadZipButton = button('Load from ZIP', 'button secondary', () => { zipInput.value = ''; zipInput.click(); });
     zipInput.addEventListener('change', () => {
       if (zipInput.files?.[0]) loadZip();
     });
