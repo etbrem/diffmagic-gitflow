@@ -94,7 +94,7 @@ No code, Worker/DO, DNS, custom domain, route, Cloudflare Access, GitHub App reg
 
 ## Remaining implementation/staging gates
 
-- Check the candidate Worker script name `diffmagic-gitflow` is available under the account's workers.dev namespace.
+- The connected Cloudflare account was checked: `diffmagic-gitflow` is not in the current Worker script list and the account subdomain is `etbrem3`. Candidate origin is `https://diffmagic-gitflow.etbrem3.workers.dev`; it is not deployed or reserved.
 - Fill and validate the exact Worker origin and Pages project origin/path in local Wrangler configuration.
 - Use a dedicated staging GitHub App for OAuth verification unless the user separately approves changing the existing App callback. No staging App has been created.
 - Verify actual GitHub App permissions, including all existing write features.
