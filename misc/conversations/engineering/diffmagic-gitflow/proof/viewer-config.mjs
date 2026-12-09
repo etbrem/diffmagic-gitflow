@@ -16,7 +16,7 @@ export const CONSUMER_WORKFLOW_FILENAME = 'diffmagic.yml';
  */
 export const CONFIGURED_CONSUMER_REPOS = [
   { fullName: 'etbrem/tmptest', notes: 'Populated Java consumer test repository.' },
-  { fullName: 'etbrem/tmptest2', notes: 'Empty repository for bootstrap install tests.', emptyBootstrap: true }
+  { fullName: 'etbrem/tmptest2', notes: 'Initialized Java consumer repository for the manual-dispatch POC.' }
 ];
 
 export const RUN_SESSION_STORAGE_KEY = 'dm_viewer_run_session_v1';
