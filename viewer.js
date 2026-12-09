@@ -123,6 +123,7 @@ export function startViewer(token, options = {}) {
   // --- Run Diffmagic ---
   let runResumePolling = null;
   let runTrackingController = null;
+  let loadArtifactsForRunFromUnifiedView = null;
   let refreshRevisionSuggestionsForMode = null;
   let refreshRunSuggestionsForMode = null;
 
@@ -298,7 +299,8 @@ export function startViewer(token, options = {}) {
       }
       setMessage(`Run ${run.id} succeeded. Loading artifacts…`, 'success');
       try {
-        await loadArtifactsForRun(session.fullName, run, session.requestId);
+        if (!loadArtifactsForRunFromUnifiedView) throw new Error('Report loading is not initialized.');
+        await loadArtifactsForRunFromUnifiedView(session.fullName, run, session.requestId);
         clearRunSession();
       } catch (error) {
         runInput.value = String(run.id);
@@ -374,26 +376,7 @@ export function startViewer(token, options = {}) {
 
     runResumePolling = resumePolling;
 
-    async function loadArtifactsForRun(fullName, run, requestId) {
-      const repository = await client.apiJson(`/repos/${encodeRepoPath(fullName)}`);
-      const artifactList = await client.apiJson(`/repos/${encodeRepoPath(fullName)}/actions/runs/${run.id}/artifacts?per_page=100`);
-      const artifacts = (artifactList.artifacts || []).filter(item => item.expired !== true);
-      if (!artifacts.length) throw new Error('The workflow run completed but no unexpired artifacts were found.');
-      const prefix = `req-${requestId}`.toLowerCase();
-      const preferred = artifacts.filter(a => String(a.name || '').toLowerCase().startsWith(prefix));
-      if (preferred.length !== 1) {
-        throw new Error(preferred.length > 1
-          ? 'Multiple artifacts matched the request ID prefix.'
-          : `No artifact name starts with ${prefix}. Expected artifact_prefix req-<request_id> in the consumer workflow.`);
-      }
-      const chosen = preferred[0];
-      const metadata = await client.apiJson(`/repos/${encodeRepoPath(fullName)}/actions/artifacts/${chosen.id}`);
-      const zipBytes = await downloadArtifactZip(client, repository.owner.login, repository.name, chosen.id);
-      const { entries } = await parseZipBytes(zipBytes);
-      const reportData = await buildReportFromGithubArtifact({ zipBytes, entries, metadata, repository, run });
-      showReport(reportData, repository, run);
-      setMessage(`Verified artifact ${metadata.name} from run ${run.id}.`, 'success');
-    }
+
     return { repoSelect, runInput, actionRowPrimary, beforeInput: baseInput, afterInput: headInput };
   }
 
@@ -879,6 +862,38 @@ export function startViewer(token, options = {}) {
 
     let loadContext = null;
     let artifactSearchSequence = 0;
+    loadArtifactsForRunFromUnifiedView = async (fullName, run, requestId) => {
+      repoInput.value = fullName;
+      runInput.value = String(run.id);
+      invalidateArtifactSearch();
+      const sequence = ++artifactSearchSequence;
+      const [repository, artifactList] = await Promise.all([
+        client.apiJson(`/repos/${encodeRepoPath(fullName)}`),
+        client.apiJson(`/repos/${encodeRepoPath(fullName)}/actions/runs/${run.id}/artifacts?per_page=100`)
+      ]);
+      if (sequence !== artifactSearchSequence) return;
+      const artifacts = (artifactList.artifacts || []).filter(item => item.expired !== true);
+      const prefix = `req-${requestId}`.toLowerCase();
+      const preferred = artifacts.filter(item => String(item.name || '').toLowerCase().startsWith(prefix));
+      if (preferred.length !== 1) {
+        throw new Error(preferred.length > 1
+          ? 'Multiple artifacts matched the request ID prefix.'
+          : `No artifact name starts with ${prefix}. Expected artifact_prefix req-<request_id> in the consumer workflow.`);
+      }
+      const ctx = { repository, run, artifacts, sequence };
+      loadContext = ctx;
+      artifactSelect.replaceChildren();
+      for (const artifact of artifacts) {
+        const option = el('option');
+        option.value = String(artifact.id);
+        option.textContent = `${artifact.name} · ${artifact.size_in_bytes} bytes`;
+        artifactSelect.append(option);
+      }
+      artifactSelect.value = String(preferred[0].id);
+      matchingRunsPanel.classList.add('hidden');
+      artifactPanel.classList.remove('hidden');
+      await loadArtifact();
+    };
     populateRepoSelect(zipRepoInput, true, true);
     repoInput.addEventListener('change', () => {
       invalidateArtifactSearch();
@@ -911,8 +926,8 @@ export function startViewer(token, options = {}) {
         matchingRunsPanel.classList.add('hidden');
         loadArtifactButton.disabled = true;
         const fullName = parseRepo(requestedRepo);
-        if (runsForRepo !== fullName) await refreshRunSuggestions(fullName);
         let runId = requestedRunId;
+        if (!runId && runsForRepo !== fullName) await refreshRunSuggestions(fullName);
         if (!runId) {
           const beforeSha = String(beforeInput.value || '').trim().toLowerCase();
           const afterSha = String(afterInput.value || '').trim().toLowerCase();
