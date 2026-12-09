@@ -32,8 +32,9 @@ check(canAutoInstall(current), 'allow-current-install-action', 'current installa
 
 
 const conflict = classifyInstallation({ [target]: 'different: true\n' });
-check(!buildMatureInstallPlan({ rows: conflict }).allowed, 'plan-conflict-blocked', 'conflict blocks install');
-check(!canAutoInstall(conflict), 'block-conflict', 'auto install blocked on conflict');
+const conflictPlan = buildMatureInstallPlan({ rows: conflict });
+check(conflictPlan.allowed && conflictPlan.action === 'replace', 'plan-conflict-confirmed-replace', 'existing differing workflow is replaceable only through the confirmation path');
+check(canAutoInstall(conflict), 'allow-confirmed-replace', 'existing differing workflow remains install-eligible for explicit confirmation');
 check(canAutoInstall(missing), 'allow-missing', 'auto install allowed when missing');
 
 const listingWarning = 'Open PR listing stopped after 200 results; an existing install PR may have been missed.';
