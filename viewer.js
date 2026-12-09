@@ -928,7 +928,6 @@ export function startViewer(token, options = {}) {
         loadArtifactButton.disabled = true;
         const fullName = parseRepo(requestedRepo);
         let runId = requestedRunId;
-        if (!runId && runsForRepo !== fullName) await refreshRunSuggestions(fullName);
         if (!runId) {
           const [beforeRevision, afterRevision] = await Promise.all([
             resolveRevisionSelector(client, fullName, beforeInput.value, 'Before'),
