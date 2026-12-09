@@ -63,7 +63,9 @@ async function main() {
     const reason = new URLSearchParams(location.search).get('auth');
     const detail = reason === 'failed'
       ? 'GitHub sign-in could not be completed. Start a new sign-in attempt.'
-      : 'Sign in with GitHub to inspect workflow artifacts and manage repository setup.';
+      : reason === 'expired'
+        ? 'Your session expired or GitHub authorization needs to be renewed. Sign in again.'
+        : 'Sign in with GitHub to inspect workflow artifacts and manage repository setup.';
     renderMessage('Diffmagic report viewer', detail, 'Sign in with GitHub', '/auth/login');
     return;
   }
