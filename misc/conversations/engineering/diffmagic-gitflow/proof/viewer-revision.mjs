@@ -41,6 +41,6 @@ function summarizeCommit(commit, sha, kind, refName = '') {
 
 export function assertDistinctRevisions(base, head) {
   if (base.sha === head.sha) {
-    throw new Error('Base and head resolve to the same commit. Choose two different revisions.');
+    throw new Error('Before and after resolve to the same commit. Choose two different revisions.');
   }
 }
