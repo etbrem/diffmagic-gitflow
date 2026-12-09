@@ -563,7 +563,8 @@ export function startViewer(token, options = {}) {
       }
 
       const previous = validateCacheSession(loadCacheSession());
-      const alreadyPrepared = previous?.fullName === fullName && previous.status === 'completed' && previous.conclusion === 'success';
+      let alreadyPrepared = previous?.fullName === fullName && previous.status === 'completed' && previous.conclusion === 'success';
+      if (!alreadyPrepared) alreadyPrepared = await refreshLatestCacheStatus(fullName);
       const confirmationLines = [
         alreadyPrepared
           ? `The runtime image/cache preparation previously succeeded for ${fullName}. Build it again to refresh the prepared image and caches?`
@@ -661,13 +662,15 @@ export function startViewer(token, options = {}) {
               (completed ? `Latest image preparation did not succeed for ${fullName}.` : `Image preparation is ${run.status || 'in progress'} for ${fullName}.`),
             succeeded ? 'success' : (completed ? 'warning' : 'info')
           );
-          return;
+          return succeeded;
         }
         cacheResults.replaceChildren(el('p', 'muted', 'No cache-preparation run was found in the latest 100 workflow-dispatch runs.'));
         setMessage('No previous image-preparation run was found. Use Prepare Image to start one.', 'warning');
+        return false;
       } catch (error) {
         cacheResults.replaceChildren(el('p', 'warning', error.message));
         setMessage(`Could not check image preparation status: ${error.message}`, 'error');
+        return false;
       } finally {
         refreshCacheButton.disabled = false;
       }
