@@ -109,10 +109,15 @@ Live testing has run on `etbrem/diffmagic-gitflow`. Evidence (runs, artifacts, c
 2. Browser re-verification of the updated auth callback/harness after the security fixes: DONE, PASSED 2026-12-09 ~03:00 Israel time (LIVE_TESTS.md Round 5).
 3. Run the deferred negative tests: access denial for a second account, revocation, fork-PR skip, deliberate Check Run failure, expired-artifact handling.
 4. Publish a Check Run with a real viewer URL to close the INCOMPLETE publisher status.
-5. Implement the report projection mapper, schema and canary/limits tests from the refined REPORT_SCHEMA.md contract (DESIGN-ONLY today).
-6. Build the report viewer rendering the projected `report.json` (DESIGN-ONLY today).
+5. Deploy the minimal viewer from `viewer/minimal-report` to Pages after review, then exercise GitHub App OAuth against a real consumer-repository artifact (the old central fixture browser test does not prove this).
+6. If the POC demonstrates value, consider a separate producer-side `report.json` projection/schema and canary/limits work later; it is not required by the current viewer.
 7. Finalize retention, rerun, missing-artifact and stale-link UX.
 
 ## Scope boundary
 
 The self-checkout fix (PR #9), slash-ref fix (PR #10) and issue-comment bootstrap (PR #2) were merged in earlier rounds; this documentation round did not modify `materialize.py`, the staging script or the semantic pipeline. Local tests run this round: `proof/test-zip-guard.mjs` (27 checks) and `proof/test-auth-static.mjs` (18 checks), both PASS; they are not browser or live GitHub tests. The updated callback/harness browser re-run after the security fixes PASSED (2026-12-09 ~03:00 Israel time, after the gh-pages 6168831 deploy; see LIVE_TESTS.md Round 5). See [LIVE_TESTS.md](LIVE_TESTS.md) for the full evidence and the deferred-test list.
+
+
+## Minimal report viewer (2026-12-09)
+
+The browser-only viewer implementation is on branch `viewer/minimal-report`. It adapts the existing schema-v2 artifact in memory and preserves the current consumer workflow and GitHub App exchange architecture. It is not deployed to `gh-pages`. The real `tmptest` artifact has been validated offline against its manifest, ZIP digest and all nine payload checksums, and the semantic mapping has been tested. Consumer-repository OAuth/artifact access in a browser remains unverified until the branch is deployed and exercised from the Pages origin. See [VIEWER_IMPLEMENTATION.md](VIEWER_IMPLEMENTATION.md).
