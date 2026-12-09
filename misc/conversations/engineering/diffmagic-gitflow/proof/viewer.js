@@ -283,7 +283,8 @@ export function startViewer(token, options = {}) {
   async function renderComponentSource(component, sourcePanel) {
     sourcePanel.replaceChildren();
     const ranges = mergeRanges(component.locations || []);
-    if (!ranges.length) {      sourcePanel.append(el('p', 'muted', 'No unambiguous source location was available for this component. The semantic node metadata remains available above.'));
+    if (!ranges.length) {
+      sourcePanel.append(el('p', 'muted', 'No unambiguous source location was available for this component. The semantic node metadata remains available above.'));
       return;
     }
     const beforeSha = current.report.manifest.input_references.before_sha;
@@ -364,7 +365,8 @@ export function startViewer(token, options = {}) {
       list.push(component);
       groups.set(component.kind, list);
     }
-    for (const [kind, components] of groups) {      const group = el('div', 'component-group');
+    for (const [kind, components] of groups) {
+      const group = el('div', 'component-group');
       group.append(el('h3', '', `${CHANGE_LABEL(kind)} (${components.length})`));
       for (const component of components) {
         group.append(button(component.name, `component-choice ${selected === component.ref ? 'active' : ''}`, () => { selected = component.ref; renderReport(); }));
