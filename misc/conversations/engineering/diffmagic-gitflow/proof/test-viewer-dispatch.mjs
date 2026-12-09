@@ -400,6 +400,28 @@ const transientResult = await waitForTrackedRun({
 });
 check(transientResult.run?.id === 88 && transientCalls === 2, 'transient-api-error-retried', 'retries temporary server errors instead of failing discovery');
 
+const dispatchIdSession = finalizeDispatchSession(pending, { workflowRunId: 66 });
+let dispatchIdLookupCalls = 0;
+let dispatchIdNow = Date.parse('2026-12-09T10:00:10Z');
+const dispatchIdResult = await waitForTrackedRun({
+  async apiJson(path) {
+    if (!path.includes('/actions/runs/66')) throw new Error(path);
+    dispatchIdLookupCalls += 1;
+    if (dispatchIdLookupCalls === 1) {
+      const error = new Error('The requested GitHub resource was not found or is not accessible with this authorization.');
+      error.status = 404;
+      throw error;
+    }
+    return { ...delayedRun, id: 66 };
+  }
+}, dispatchIdSession, {
+  now: () => dispatchIdNow,
+  sleep: async ms => { dispatchIdNow += ms; },
+  initialIntervalMs: 100,
+  maxIntervalMs: 250
+});
+check(dispatchIdResult.run?.id === 66 && dispatchIdLookupCalls === 2, 'dispatch-response-id-indexing-delay', 'retains the dispatch-returned run ID and retries its temporary 404 without searching for another run');
+
 const refOk = await resolveDispatchRef({
   async apiJson(path) {
     if (path.endsWith('/repos/acme/demo')) return { default_branch: 'main' };
