@@ -3,7 +3,7 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "check": "node --check src/index.js && node --check src/durable-objects.js && node --check src/security.js",
+    "check": "node --check src/index.js && node --check src/durable-objects.js && node --check src/github-routes.js && node --check src/security.js",
     "test": "node --test test/*.test.mjs"
   }
 }
