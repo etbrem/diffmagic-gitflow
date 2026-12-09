@@ -1,4 +1,4 @@
-import { API_DEFAULT, CONFIGURED_CONSUMER_REPOS } from './viewer-config.mjs?v=22d84a0417aa8adf1b68e976587194b430af2d80';
+import { API_DEFAULT } from './viewer-config.mjs?v=22d84a0417aa8adf1b68e976587194b430af2d80';
 import { createGitHubClient, encodeRepoPath, parseRepo } from './viewer-github.mjs';
 import { assertDistinctRevisions, resolveRevisionSelector } from './viewer-revision.mjs';
 import {
@@ -408,7 +408,7 @@ export function startViewer(token, options = {}) {
     appInstallLink.rel = 'noopener noreferrer';
     const appCheckButton = button('Check installation', 'button secondary', runAppCheck);
     const appResults = el('div', 'setup-results');
-    installButton.disabled = true;
+    installButton.disabled = false;
 
     const results = el('div', 'install-results');
     const cacheResults = el('div', 'install-results');
@@ -458,7 +458,9 @@ export function startViewer(token, options = {}) {
       el('section', 'panel setup-action', el('h2', '', 'Workflow'), el('p', 'muted', 'Check the selected repository, then install or update the workflow through a reviewable pull request.'), el('div', 'field-actions', installButton, analyzeButton), results),
       el('section', 'panel setup-action', el('h2', '', 'Prepare Image'), el('p', 'muted', 'Build or refresh the runtime image and caches required by the comparison pipeline.'), el('div', 'field-actions', cacheButton, refreshCacheButton), cacheResults)
     );
-    populateRepoSelect(repoSelect, true);
+    populateRepoSelect(repoSelect, true).then(() => {
+      if (repoSelect.value) runAppCheck();
+    }).catch(error => setMessage(`Could not load repositories: ${error.message}`, 'error'));
     let lastAssessment = null;
     let analysisSequence = 0;
     let cacheDispatchInFlight = false;
@@ -470,7 +472,7 @@ export function startViewer(token, options = {}) {
     repoSelect.addEventListener('change', () => {
       analysisSequence += 1;
       lastAssessment = null;
-      installButton.disabled = true;
+      installButton.disabled = false;
 
       results.replaceChildren();
       cacheResults.replaceChildren();
@@ -829,7 +831,10 @@ export function startViewer(token, options = {}) {
         if (sequence === analysisSequence) setMessage(error.message, 'error');
         return null;
       } finally {
-        if (sequence === analysisSequence) analyzeButton.disabled = false;
+        if (sequence === analysisSequence) {
+          analyzeButton.disabled = false;
+          installButton.disabled = !canOfferInstall(lastAssessment?.plan);
+        }
       }
     }
   }
