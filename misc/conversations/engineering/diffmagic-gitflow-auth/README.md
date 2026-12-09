@@ -6,13 +6,14 @@ Produce an implementation-ready security and hosting specification for the Diffm
 
 ## Current status
 
-**Research/specification complete to the point of user decisions.** The BFF remains PROPOSED, not approved or implemented.
+**Core architecture direction selected; implementation details and authorization remain pending.** The BFF remains PROPOSED, not approved or implemented.
 
 - PR #22 is the open draft documentation PR for this workspace.
 - PR #21 remains an open draft proposing tab-scoped `sessionStorage` persistence. It has not been merged or deployed.
 - The live exchange Worker has now been inspected through the connected Cloudflare account. It is exchange-only, returns access and refresh token fields to browser JavaScript, and has no session store or API proxy.
 - The deployed frontend API inventory is complete enough to define a concrete BFF contract. It includes workflow dispatch and repository-install write operations, contrary to the parent documentation's read-only description.
-- User direction: use the existing `etbrem3.workers.dev` namespace (as with `vps1.etbrem3.workers.dev` and `omb.etbrem3.workers.dev`) as the viewer/BFF origin; no user-owned custom domain is required for this approach. The Worker will proxy static requests to the existing GitHub Pages site.
+- User direction: use the existing `etbrem3.workers.dev` namespace (as with `vps1.etbrem3.workers.dev` and `omb.etbrem3.workers.dev`) as the viewer/BFF origin; no user-owned custom domain is required. The Worker will proxy static requests to GitHub Pages.
+- User prefers persistent login across browser restarts, wants all existing write features retained initially, and prefers GitHub Pages as the static publishing origin. Exact session lifetimes and logout/staging decisions remain open.
 
 ## Leading direction
 
