@@ -113,20 +113,28 @@ def main() -> None:
         "Diffmagic/difftastic_for_diffmagic/target/release/difft",
         "Diffmagic/diffmagic/diffmagicmaven/target/classes",
         "Diffmagic/diffmagic/diffmagicmaven/cp.txt",
+        "Diffmagic/runtime/apache-maven-3.8.7",
+        "Diffmagic/runtime/python-site-packages",
+        "Diffmagic/difftastic_for_diffmagic/diffmagic.sh",
+        "Diffmagic/diffmagic/novel_components.py",
+        "Diffmagic/diffmagic/precompute_diffs.py",
     ):
         assert path in run_workflow and path in install_workflow, f"cache path mismatch: {path}"
 
     run_keys = [line.strip().split("key: ", 1)[1] for line in run_workflow.splitlines()
                 if line.strip().startswith("key:")]
-    install_keys = [line.strip().split("key: ", 1)[1] for line in install_workflow.splitlines()
+    cache_job_start = install_workflow.index("  build-consumer-cache:")
+    cache_job_end = install_workflow.index("  build-and-smoke-test:", cache_job_start)
+    install_cache_job = install_workflow[cache_job_start:cache_job_end]
+    install_keys = [line.strip().split("key: ", 1)[1] for line in install_cache_job.splitlines()
                     if line.strip().startswith("key:")]
-    normalize = lambda value: (value.replace("steps.source.outputs.difftastic_revision", "steps.source-revisions.outputs.difftastic_revision")
-        .replace("steps.source.outputs.difftastic_cache_fingerprint", "steps.source-revisions.outputs.difftastic_cache_fingerprint")
-        .replace("steps.source.outputs.java_revision", "steps.source-revisions.outputs.java_revision")
-        .replace("steps.maven.outputs.version", "steps.maven-version.outputs.version")
-        .replace(".diffmagic-central/pom.xml", "pom.xml"))
+    normalize = lambda value: (value
+        .replace("steps.source.outputs.", "steps.SOURCE.outputs.")
+        .replace("steps.source-revisions.outputs.", "steps.SOURCE.outputs.")
+        .replace("steps.maven.outputs.", "steps.MAVEN.outputs.")
+        .replace("steps.maven-version.outputs.", "steps.MAVEN.outputs."))
     assert len(run_keys) == 4 and len(install_keys) == 4
-    assert [normalize(x) for x in run_keys] == install_keys, "runtime/script/compiled cache key formulas differ from install workflow"
+    assert [normalize(x) for x in run_keys] == [normalize(x) for x in install_keys], "runtime/script/compiled cache key formulas differ from install workflow"
 
     guard = extract_cache_guard(run_workflow)
     with tempfile.TemporaryDirectory() as tmp:
@@ -152,6 +160,27 @@ def main() -> None:
         assert hit.returncode == 0, hit.stdout
         assert str(root / "Diffmagic/runtime/apache-maven-3.8.7/bin") in (root / "github-path").read_text()
         assert "PYTHONPATH=" in (root / "github-env").read_text()
+    scripts_guard = extract_step_script(run_workflow, "Fail clearly if pinned runtime scripts are unavailable")
+    with tempfile.TemporaryDirectory() as tmp:
+        root = Path(tmp)
+        env = os.environ.copy()
+        env["SCRIPTS_HIT"] = "false"
+        miss = subprocess.run(["bash", "-c", scripts_guard], cwd=root, env=env,
+                              text=True, stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
+        assert miss.returncode != 0 and "runtime scripts cache miss" in miss.stdout
+        for relative in (
+            "Diffmagic/difftastic_for_diffmagic/diffmagic.sh",
+            "Diffmagic/diffmagic/novel_components.py",
+            "Diffmagic/diffmagic/precompute_diffs.py",
+        ):
+            target = root / relative
+            target.parent.mkdir(parents=True, exist_ok=True)
+            target.write_text("# pinned test script\\n", encoding="utf-8")
+        env["SCRIPTS_HIT"] = "true"
+        env["GITHUB_WORKSPACE"] = str(root)
+        hit = subprocess.run(["bash", "-c", scripts_guard], cwd=root, env=env,
+                             text=True, stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
+        assert hit.returncode == 0, hit.stdout
     gate = extract_identity_gate(run_workflow)
     good_sha = "0123456789abcdef0123456789abcdef01234567"
     good_repo = "etbrem/diffmagic-gitflow"
