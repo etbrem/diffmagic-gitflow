@@ -2,7 +2,8 @@
 export const API_DEFAULT = 'https://api.github.com';
 
 /** Immutable pin for the central reusable workflow (main head at audit time). */
-export const CENTRAL_WORKFLOW_SHA = '542e5f204b819a44c5e47e5ba9749fe50f6fde13';
+export const CENTRAL_WORKFLOW_SHA = 'e9dc4d8ac22ac07f058dc03d4ef2ca3a5cd0c5d2';
+export const CENTRAL_INSTALL_WORKFLOW_SHA = '7debca01b74ec93d75aaf62cf205b1d85bcdeaf8';
 
 export const CENTRAL_SLUG = 'etbrem/diffmagic-gitflow';
 export const REUSABLE_WORKFLOW_PATH = '.github/workflows/run-diffmagic.yml';
@@ -20,6 +21,7 @@ export const CONFIGURED_CONSUMER_REPOS = [
 ];
 
 export const RUN_SESSION_STORAGE_KEY = 'dm_viewer_run_session_v1';
+export const CACHE_SESSION_STORAGE_KEY = 'dm_viewer_cache_session_v1';
 
 export const SHA40 = /^[0-9a-f]{40}$/i;
 export const ARTIFACT_PREFIX_RE = /^[a-z0-9][a-z0-9-]{0,31}$/;
