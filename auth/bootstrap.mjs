@@ -19,14 +19,19 @@ function renderMessage(title, detail, actionLabel, actionHref) {
 
 async function signOut(csrfToken) {
   try {
-    await fetch('/api/logout', {
+    const response = await fetch('/api/logout', {
       method: 'POST',
       credentials: 'same-origin',
       cache: 'no-store',
       headers: { 'X-CSRF-Token': csrfToken }
     });
-  } finally {
+    if (!response.ok && response.status !== 401) {
+      renderMessage('Sign out was not confirmed', 'The server did not confirm local session revocation. Reload and retry sign out.', 'Reload viewer', '/');
+      return;
+    }
     location.assign('/');
+  } catch {
+    renderMessage('Unable to contact the sign-out service', 'Your session may still be active. Check your connection, reload, and retry sign out.', 'Reload viewer', '/');
   }
 }
 
