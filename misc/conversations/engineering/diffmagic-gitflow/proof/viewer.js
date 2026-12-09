@@ -410,7 +410,7 @@ export function startViewer(token, options = {}) {
     const cacheButton = button('Build / refresh Diffmagic cache', 'button primary', buildCache);
     const refreshCacheButton = button('Refresh cache status', 'button secondary', refreshCacheStatus);
     installButton.disabled = true;
-    cacheButton.disabled = true;
+
     refreshCacheButton.disabled = true;
     const results = el('div', 'install-results');
     const cacheResults = el('div', 'install-results');
@@ -425,6 +425,7 @@ export function startViewer(token, options = {}) {
     populateRepoSelect(repoSelect, true);
     let lastAssessment = null;
     let analysisSequence = 0;
+    let cacheDispatchInFlight = false;
 
     function setupBlockMessage(setup) {
       return `${setup.problems.map(problem => problem.message).join(' ')} Open the Setup tab to resolve app setup.`;
@@ -434,7 +435,7 @@ export function startViewer(token, options = {}) {
       analysisSequence += 1;
       lastAssessment = null;
       installButton.disabled = true;
-      cacheButton.disabled = true;
+
       refreshCacheButton.disabled = true;
       results.replaceChildren();
       cacheResults.replaceChildren();
@@ -512,18 +513,33 @@ export function startViewer(token, options = {}) {
 
     async function buildCache() {
       const fullName = repoSelect.value;
-      if (!lastAssessment || lastAssessment.rows[0]?.file?.status !== 'current') {
-        setMessage('Install and merge the consumer workflow, then analyze again before building the cache.', 'warning');
+      if (!fullName) {
+        setMessage('Select a repository before requesting a cache refresh.', 'warning');
         return;
       }
+
       const previous = validateCacheSession(loadCacheSession());
-      if (previous?.fullName === fullName && previous.status !== 'completed') {
-        setMessage('A cache build is already pending or running. Refresh its status instead of dispatching another build.', 'warning');
-        refreshCacheButton.disabled = false;
+      const workflowStatus = lastAssessment?.rows[0]?.file?.status || 'not analyzed';
+      const confirmationLines = [
+        `Build or refresh the Diffmagic runtime cache for ${fullName}?`,
+        '',
+        'This will dispatch the repository\'s Diffmagic cache-preparation workflow. It builds or refreshes the runtime cache; it does not run a comparison.',
+        `Consumer workflow status: ${workflowStatus}.`,
+        previous?.fullName === fullName && previous.status !== 'completed'
+          ? 'A previous cache build is still pending or running. Confirming will dispatch another refresh.'
+          : ''
+      ].filter(Boolean);
+      if (!globalThis.confirm(confirmationLines.join('\\n'))) {
+        setMessage(`Cache refresh cancelled for ${fullName}; no workflow was dispatched.`, 'info');
         return;
       }
+      if (cacheDispatchInFlight) {
+        setMessage(`A cache refresh dispatch is already being submitted for ${fullName}. No second dispatch was sent.`, 'warning');
+        return;
+      }
+
+      cacheDispatchInFlight = true;
       try {
-        cacheButton.disabled = true;
         refreshCacheButton.disabled = true;
         const requestId = createRequestId();
         setMessage(`Preparing cache-only workflow dispatch for ${fullName}…`);
@@ -536,11 +552,13 @@ export function startViewer(token, options = {}) {
           dispatchRefSha: prepared.dispatchRefSha
         });
         saveCacheSession(pending);
-        setMessage('Dispatching cache-only build in the consumer repository…');
+        setMessage(`Dispatching cache-only build for ${fullName}…`);
         const posted = await postConsumerDispatch(client, fullName, prepared);
         const session = finalizeDispatchSession(pending, posted);
         saveCacheSession(session);
+        cacheDispatchInFlight = false;
         refreshCacheButton.disabled = false;
+        setMessage(`Cache-preparation workflow dispatched for ${fullName}; tracking request ${requestId}.`, 'success');
         await refreshCacheStatus();
       } catch (error) {
         const pending = validateCacheSession(loadCacheSession());
@@ -550,11 +568,11 @@ export function startViewer(token, options = {}) {
         } else if (pending?.dispatchPending && isExplicitDispatchFailure(error)) {
           clearCacheSession();
           setMessage(error.message || 'Cache build dispatch failed.', 'error');
-          cacheButton.disabled = false;
         } else {
           setMessage(error.message || 'Cache build dispatch failed.', 'error');
-          cacheButton.disabled = false;
         }
+      } finally {
+        cacheDispatchInFlight = false;
       }
     }
 
@@ -599,10 +617,10 @@ export function startViewer(token, options = {}) {
         }
         if (run.status === 'completed' && run.conclusion === 'success') {
           setMessage(`Diffmagic cache build succeeded in ${session.fullName}. The comparison workflow can now restore these cache entries.`, 'success');
-          cacheButton.disabled = false;
+
         } else if (run.status === 'completed') {
           setMessage(`Diffmagic cache build finished with conclusion: ${run.conclusion || 'unknown'}.`, 'warning');
-          cacheButton.disabled = false;
+
         } else {
           setMessage(detail, 'info');
         }
@@ -634,8 +652,7 @@ export function startViewer(token, options = {}) {
         installButton.disabled = !canOfferInstall(assessment.plan);
         const target = assessment.rows[0];
         const cacheSession = validateCacheSession(loadCacheSession());
-        cacheButton.disabled = target.file.status !== 'current'
-          || (cacheSession?.fullName === fullName && cacheSession.status !== 'completed');
+
         refreshCacheButton.disabled = !cacheSession || cacheSession.fullName !== fullName;
         setMessage(
           `Install analysis for ${fullName}: target ${target.file.status}; ${assessment.inventory.length} workflow file(s) inventoried.`,
