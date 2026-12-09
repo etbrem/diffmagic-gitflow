@@ -168,7 +168,6 @@ jobs:
             exit 1
           fi
           test -x "$MAVEN_HOME/bin/mvn"
-          "$MAVEN_HOME/bin/mvn" -version | grep -F "Apache Maven 3.8.7"
           PYTHONPATH="$PYTHON_SITE_PACKAGES${PYTHONPATH:+:$PYTHONPATH}" python3 - <<'PY'
           import networkx
           if networkx.__version__ != "2.8.8":
@@ -229,6 +228,10 @@ jobs:
         id: maven
         run: |
           version="$(mvn -version | head -n 1 | tr -cs 'A-Za-z0-9._-' '-')"
+          if [ "$version" != "Apache-Maven-3.8.7-" ]; then
+            echo "::error::Expected Apache Maven 3.8.7 for the prepared compiled-output cache, found $version."
+            exit 1
+          fi
           echo "version=$version" >> "$GITHUB_OUTPUT"
 
       - name: Prepare exact cache destinations
