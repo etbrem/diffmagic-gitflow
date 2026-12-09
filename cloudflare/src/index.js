@@ -592,7 +592,7 @@ async function proxyPages(request, env) {
   const basePath = env.PAGES_BASE_PATH;
   const upstreamUrl = new URL(path + url.search, env.PAGES_ORIGIN);
   const requestHeaders = new Headers();
-  for (const name of ["accept", "accept-language", "if-none-match", "if-modified-since", "range"]) {
+  for (const name of ["accept", "if-none-match", "if-modified-since", "range"]) {
     const value = request.headers.get(name);
     if (value) requestHeaders.set(name, value);
   }
