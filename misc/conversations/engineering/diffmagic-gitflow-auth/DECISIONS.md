@@ -78,17 +78,17 @@ Use separate transaction and session DO identities. Use transactional state chan
 
 If GitHub may have consumed the old refresh token but the new pair was not durably committed, mark reauth_required and require fresh authorization. Do not retry the old token.
 
-### P-007 — Same-origin hosting
+### P-007 — `workers.dev` origin with GitHub Pages reverse-proxy
 
-**Status:** PROPOSED.
+**Status:** USER-SELECTED DIRECTION; implementation details remain to verify.
 
-A custom hostname in a Cloudflare-managed zone is required. Worker route preserves Pages as origin; Workers Static Assets provides a cleaner single-origin deployment. Choose only after domain and hosting preference are known.
+Use a dedicated Worker hostname under the existing `etbrem3.workers.dev` namespace, following the existing `vps1.etbrem3.workers.dev` and `omb.etbrem3.workers.dev` pattern. The Worker itself is the browser-facing origin: it handles `/auth/*` and `/api/*`, and proxies all static-site requests to the existing GitHub Pages project URL. This makes the cookie first-party/same-origin without a user-owned custom domain or Cloudflare zone. Continue publishing static assets by pushing to GitHub Pages. This is a Worker-hosted reverse proxy/origin facade, not a custom-domain Cloudflare Route; verify path/base-URL rewriting, caching and redirects before cutover.
 
-### P-008 — Support or explicitly remove existing write features
+### P-008 — Preserve existing write features in the initial BFF
 
-**Status:** PROPOSED.
+**Status:** USER-DECIDED.
 
-The current frontend contains write operations. Either keep them behind typed BFF endpoints, CSRF and idempotency with the same user's GitHub permissions, or explicitly remove/split them and retain a read-only BFF. Do not silently change product behavior.
+Keep workflow dispatch and repository setup/install write features in the initial BFF migration. Implement them as typed allowlisted operations with CSRF, validation, idempotency and the same user's GitHub authorization. Future product work may make these capabilities optional and reduce requested permissions, but do not remove or redesign them as part of this migration.
 
 ### P-009 — Normal logout revokes only local BFF session
 
@@ -110,7 +110,7 @@ Do not automatically delete the user's entire GitHub App authorization on ordina
 ## Explicitly not decided
 
 - BFF implementation or production migration.
-- Domain, DNS, Worker route or custom domain.
+- Exact Worker script name and any deployment configuration.
 - Durable Object namespace or encryption key creation.
 - GitHub App callback/permission changes.
 - PR #21 acceptance or merge.
