@@ -358,7 +358,7 @@ export function startViewer(token, options = {}) {
           `The Diffmagic consumer workflow is already installed on the default branch and exactly matches the recommended template.`,
           `No file needs to be replaced. Continue to verify the installation state?`
         ];
-        if (!globalThis.confirm(alreadyInstalled.join('\\n'))) return;
+        if (!globalThis.confirm(alreadyInstalled.join('\n'))) return;
         setMessage(`The Diffmagic workflow is already installed and current in ${installRepo}; no repository changes are necessary.`, 'success');
         return;
       }
