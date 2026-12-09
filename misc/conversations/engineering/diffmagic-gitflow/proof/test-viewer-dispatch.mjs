@@ -14,7 +14,8 @@ import {
   resolveDispatchRef,
   resolveTrackedRun,
   validateCacheSession,
-  waitForTrackedRun
+  waitForTrackedRun,
+  waitForRunCompletion
 } from './viewer-run.mjs';
 
 const failures = [];
@@ -421,6 +422,45 @@ const dispatchIdResult = await waitForTrackedRun({
   maxIntervalMs: 250
 });
 check(dispatchIdResult.run?.id === 66 && dispatchIdLookupCalls === 2, 'dispatch-response-id-indexing-delay', 'retains the dispatch-returned run ID and retries its temporary 404 without searching for another run');
+
+const abortController = new AbortController();
+try {
+  await waitForTrackedRun({
+    async apiJson(path) {
+      if (!path.includes('/actions/workflows/77/runs?')) throw new Error(path);
+      return { workflow_runs: [] };
+    }
+  }, {
+    fullName: 'acme/demo',
+    requestId,
+    dispatchedAt,
+    workflowId: 77,
+    dispatchRef: 'main',
+    dispatchRefSha
+  }, {
+    signal: abortController.signal,
+    now: () => Date.parse('2026-12-09T10:00:10Z'),
+    sleep: async () => { abortController.abort(); }
+  });
+  check(false, 'run-discovery-cancelled', 'cancel signal must stop polling');
+} catch (error) {
+  check(error.name === 'AbortError', 'run-discovery-cancelled', 'cancellation exits the discovery loop without another dispatch');
+}
+
+let statusCalls = 0;
+const completedRun = await waitForRunCompletion({
+  async apiJson(path) {
+    if (!path.endsWith('/actions/runs/88')) throw new Error(path);
+    statusCalls += 1;
+    return statusCalls === 1
+      ? { ...delayedRun, status: 'in_progress' }
+      : { ...delayedRun, status: 'completed', conclusion: 'success' };
+  }
+}, {
+  fullName: 'acme/demo',
+  workflowRunId: 88
+}, delayedRun, { sleep: async () => {}, pollIntervalMs: 10 });
+check(completedRun.status === 'completed' && completedRun.conclusion === 'success' && statusCalls === 2, 'run-status-tracking', 'continues polling the persisted run ID independently through completion');
 
 const refOk = await resolveDispatchRef({
   async apiJson(path) {
