@@ -822,8 +822,13 @@ export function startViewer(token, options = {}) {
     let knownRuns = [];
     let runsForRepo = '';
     let runRequest = 0;
+    const runField = runInput.parentElement;
+    const runFieldNextSibling = runInput.nextSibling;
     const runAutocomplete = createAutocomplete(runInput, { getSuggestions: () => knownRuns });
-    runInput.parentElement.replaceChild(runAutocomplete.element, runInput);
+    // createAutocomplete moves the input into its wrapper, so replace it in
+    // the original field using the saved insertion point (not from inside
+    // the wrapper, which would attempt to insert an ancestor into a child).
+    runField.insertBefore(runAutocomplete.element, runFieldNextSibling);
     async function refreshRunSuggestions(fullName) {
       if (!fullName) return;
       const request=++runRequest;
