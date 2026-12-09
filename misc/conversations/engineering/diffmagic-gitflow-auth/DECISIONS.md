@@ -96,16 +96,20 @@ Keep workflow dispatch and repository setup/install write features in the initia
 
 Do not automatically delete the user's entire GitHub App authorization on ordinary sign-out. GitHub grant deletion revokes all tokens for the app/user and can affect other sessions. A separate explicit disconnect action may be added after product approval.
 
-## Open user decisions
+## User decisions recorded
 
-1. **Domain ownership:** Which domain and Cloudflare DNS zone does the user control and want to use? The connected account currently has no zones.
-2. **Browser restart:** Should authentication survive full browser restarts, or only page reloads/new tabs during the current browser session? This decides persistent cookie Max-Age and whether the BFF retains/uses the refresh token already returned by the current expiring-token App. `offline_access` is only needed if the App is otherwise configured for non-expiring tokens.
-3. **Viewer features:** Should workflow dispatch and repository-install/setup write features remain? They are present in deployed frontend and require write permissions.
-4. **Session lifetime:** What idle timeout and absolute maximum lifetime are acceptable?
-5. **Hosting:** Keep GitHub Pages behind a Worker route, or move static assets to Workers Static Assets?
-6. **Logout:** Is local BFF-session logout sufficient, with GitHub App disconnect as a separate explicit action?
-7. **Staging:** Is a separate test GitHub App acceptable if staging needs a different callback URI?
-8. **App permission audit:** Can the current GitHub App's actual registered permissions be confirmed before deciding the final read/write scope?
+1. **Hosting namespace:** Use a dedicated hostname under the existing `etbrem3.workers.dev` namespace, following the existing `vps1` and `omb` Worker-host pattern. No user-owned domain/zone is required for this architecture. Exact Worker script name is not yet selected or checked for collision.
+2. **Browser restart:** Persistent login across browser restarts is the preferred behavior. The BFF should retain and rotate the refresh token server-side and issue a persistent HttpOnly cookie. Exact idle and absolute lifetimes remain open.
+3. **Viewer features:** Preserve existing workflow dispatch and repository setup/install writes in the initial BFF. Making them optional and reducing permissions is future work.
+4. **Static hosting:** Keep GitHub Pages as the static origin and have the browser-facing Worker proxy static requests. Git pushes remain the deployment mechanism.
+
+## Remaining decisions and implementation gates
+
+1. **Session lifetime:** Confirm idle and absolute maximum lifetime. Suggested starting point is 30-day idle timeout and 180-day absolute lifetime, capped by GitHub refresh-token expiry. This is a proposal, not yet approved.
+2. **Logout:** Confirm ordinary logout revokes only the local BFF session; GitHub App disconnect remains a separate explicit action (recommended).
+3. **Staging App:** Confirm whether a separate test GitHub App is acceptable if the current App callback configuration cannot support a safe staging callback.
+4. **GitHub App permissions:** Inspect the actual registered permissions before implementation. Preserve current write capabilities; do not assume UI-declared permissions equal registered App permissions.
+5. **Worker hostname and proxy details:** Choose/check the exact Worker script name and verify path/base-URL rewriting, static asset paths, redirects, cache policy and Pages deployment propagation.
 
 ## Explicitly not decided
 
