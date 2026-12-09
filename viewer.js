@@ -379,7 +379,9 @@ export function startViewer(token, options = {}) {
         INSTALL_POLICY_NOTE,
         '',
         assessment.initialized
-          ? `Proceed to install ${plan.files.length} missing file(s) on a dedicated branch for ${repoSelect.value}?`
+          ? (plan.action === 'replace'
+            ? `The workflow already exists but differs from the recommended template. Replace it on a dedicated branch for ${repoSelect.value} and open a pull request for review?`
+            : `Proceed to install ${plan.files.length} missing file(s) on a dedicated branch for ${repoSelect.value}?`)
           : `Proceed to bootstrap ${plan.files.length} missing file(s) directly on the empty repository default branch (${repoSelect.value})? No pull request will be created.`
       ];
       if (!globalThis.confirm(confirmLines.join('\n'))) return;
@@ -573,7 +575,9 @@ export function startViewer(token, options = {}) {
         if (!plan.allowed) {
           actions.append(el('p', 'warning', plan.message || 'Install is blocked until the repository state is resolved manually.'));
         } else if (plan.action === 'reinstall') {
-          actions.append(el('p', 'muted', 'The workflow is already installed and matches the recommended template. You can still select Install / reinstall; the viewer will ask for confirmation and verify that no replacement is needed.'));
+          actions.append(el('p', 'muted', 'The workflow is already installed and matches the recommended template. Select Install / reinstall to confirm the current installation; no repository change will be made.'));
+        } else if (plan.action === 'replace') {
+          actions.append(el('p', 'warning', 'A workflow already exists at the installation path but differs from the template. Install / reinstall will ask before replacing it on a dedicated branch and opening a pull request.'));
         } else if (assessment.initialized) {
           actions.append(el('p', 'muted', `Install will add ${plan.files.length} missing file(s) on a dedicated branch from ${assessment.defaultBranch} HEAD and open or reuse a pull request. The default branch is not written directly.`));
         } else {
