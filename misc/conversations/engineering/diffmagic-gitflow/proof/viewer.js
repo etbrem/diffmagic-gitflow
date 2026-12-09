@@ -387,8 +387,8 @@ export function startViewer(token, options = {}) {
         } else if (assessment.existingPull?.ambiguous) {
           actions.append(el('p', 'warning', 'Multiple or incomplete open install PR matches were detected; a new install branch may be created.'));
         }
-        if (assessment.listingNote) {
-          actions.append(el('p', 'warning', assessment.listingNote));
+        if (assessment.pullListingNote) {
+          actions.append(el('p', 'warning', assessment.pullListingNote));
         }
         results.append(actions);
       } catch (error) {

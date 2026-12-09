@@ -1,4 +1,10 @@
-import { buildMatureInstallPlan, canAutoInstall, classifyInstallation, consumerWorkflowTemplate } from './viewer-install.mjs';
+import {
+  buildMatureInstallPlan,
+  canAutoInstall,
+  classifyInstallation,
+  consumerWorkflowTemplate,
+  formatPreflightSummary
+} from './viewer-install.mjs';
 import { CENTRAL_WORKFLOW_SHA, CONSUMER_WORKFLOW_FILENAME } from './viewer-config.mjs';
 
 const failures = [];
@@ -24,6 +30,17 @@ const conflict = classifyInstallation({ [target]: 'different: true\n' });
 check(!buildMatureInstallPlan({ rows: conflict }).allowed, 'plan-conflict-blocked', 'conflict blocks install');
 check(!canAutoInstall(conflict), 'block-conflict', 'auto install blocked on conflict');
 check(canAutoInstall(missing), 'allow-missing', 'auto install allowed when missing');
+
+const listingWarning = 'Open PR listing stopped after 200 results; an existing install PR may have been missed.';
+const preflightLines = formatPreflightSummary({
+  defaultBranch: 'main',
+  initialized: true,
+  rows: missing,
+  inventory: ['.github/workflows/ci.yml'],
+  pullListingNote: listingWarning,
+  reusablePull: null
+});
+check(preflightLines.includes(listingWarning), 'pull-listing-preflight', 'formatPreflightSummary surfaces pullListingNote');
 
 console.log(`RESULT: ${failures.length ? 'FAIL' : 'PASS'} (${failures.length} failing checks)`);
 if (failures.length) process.exitCode = 1;

@@ -1,4 +1,10 @@
-import { buildMatureInstallPlan, classifyInstallation, consumerWorkflowTemplate, installBranchName } from './viewer-install.mjs';
+import {
+  TARGET_WORKFLOW_PATH,
+  buildMatureInstallPlan,
+  classifyInstallation,
+  consumerWorkflowTemplate,
+  installBranchName
+} from './viewer-install.mjs';
 import {
   bootstrapEmptyRepository,
   executeRepositoryInstall,
@@ -13,16 +19,39 @@ const check = (ok, name, detail) => {
 
 const preferredInstallBranch = installBranchName();
 const seed = 1_700_000_000_000;
+const template = consumerWorkflowTemplate();
+const reuseInstallBranch = 'diffmagic/install-reuse-test';
+const reusableInstallPull = reusablePullFor(reuseInstallBranch);
 
-function makeAssessment({ hasHead, existingPull = null, remoteFiles = {} }) {
+function makeAssessment({
+  hasHead,
+  existingPull = null,
+  reusablePull = null,
+  remoteFiles = {},
+  planOverride = null
+}) {
   const rows = classifyInstallation(remoteFiles);
-  const plan = buildMatureInstallPlan({ rows, integrations: [] });
+  const plan = planOverride || buildMatureInstallPlan({ rows, integrations: [] });
   return {
     defaultBranch: 'main',
     initialized: hasHead,
     existingPull,
+    reusablePull,
     plan,
     rows
+  };
+}
+
+function contentsMeta({ content, sha = 'sha-file' }) {
+  return { encoding: 'base64', content: btoa(content), sha };
+}
+
+function reusablePullFor(branch) {
+  return {
+    number: 12,
+    html_url: `https://github.com/acme/populated/pull/12`,
+    head: { ref: branch, repo: { full_name: 'acme/populated' } },
+    base: { ref: 'main' }
   };
 }
 
@@ -61,18 +90,22 @@ function mockClient(state) {
         state.refsCreated.push(body);
         return {};
       }
-      if (path.includes('/contents/.github/workflows/diffmagic.yml')) {
+      if (path.includes('/contents/')) {
+        const filePath = decodeURIComponent(path.split('/contents/')[1].split('?')[0]);
         if (method === 'GET') {
           const refMatch = path.match(/ref=([^&]+)/);
           const ref = refMatch ? decodeURIComponent(refMatch[1]) : '';
-          const branchMeta = state.branchFiles?.[ref];
-          if (!branchMeta) throw new Error('not found');
-          return branchMeta;
+          const raw = state.branchFiles?.[ref]?.[filePath];
+          if (!raw) throw new Error('not found');
+          return raw.encoding ? raw : contentsMeta(raw);
         }
         if (method === 'PUT') {
           if (state.failPut) throw new Error('simulated write failure');
-          state.lastPut = JSON.parse(init.body);
-          return { content: { path: '.github/workflows/diffmagic.yml' } };
+          const body = JSON.parse(init.body);
+          state.puts = state.puts || [];
+          state.puts.push({ path: filePath, body });
+          state.lastPut = body;
+          return { content: { path: filePath } };
         }
       }
       throw new Error(`unexpected apiJson ${path} ${method}`);
@@ -143,6 +176,101 @@ const partialClient = mockClient({ hasHead: true, failPut: true });
 const partialResult = await executeRepositoryInstall(partialClient, 'acme/populated', makeAssessment({ hasHead: true }));
 check(partialResult.status === 'partial', 'partial-write', `status=${partialResult.status}`);
 check(!partialClient.state.pullOpened, 'partial-no-pr', 'partial failure does not open PR');
+
+const reuseCurrentClient = mockClient({
+  hasHead: true,
+  existingRefs: new Set([reuseInstallBranch]),
+  branchFiles: {
+    [reuseInstallBranch]: {
+      [TARGET_WORKFLOW_PATH]: { content: template, sha: 'sha-branch-current' }
+    }
+  }
+});
+const reuseCurrentResult = await executeRepositoryInstall(
+  reuseCurrentClient,
+  'acme/populated',
+  makeAssessment({ hasHead: true, reusablePull: reusableInstallPull, remoteFiles: {} })
+);
+check(reuseCurrentResult.status === 'pull-request' && reuseCurrentResult.reused === true, 'reuse-exec-branch-current-status', `status=${reuseCurrentResult.status}`);
+check(!reuseCurrentClient.state.puts?.length, 'reuse-exec-branch-current-no-put', 'no Contents PUT when branch file is current');
+check(!reuseCurrentClient.state.pullOpened, 'reuse-exec-branch-current-no-new-pr', 'does not open a new PR');
+check(
+  !reuseCurrentClient.calls.some(call => call.kind === 'api' && call.path.endsWith('/git/refs') && call.init?.method === 'POST'),
+  'reuse-exec-branch-current-no-ref',
+  'does not create a new install branch ref'
+);
+
+const reuseConflictClient = mockClient({
+  hasHead: true,
+  existingRefs: new Set([reuseInstallBranch]),
+  branchFiles: {
+    [reuseInstallBranch]: {
+      [TARGET_WORKFLOW_PATH]: { content: 'stale-on-branch: true\n', sha: 'sha-branch-stale' }
+    }
+  }
+});
+let reuseConflictThrown = false;
+try {
+  await executeRepositoryInstall(
+    reuseConflictClient,
+    'acme/populated',
+    makeAssessment({ hasHead: true, reusablePull: reusableInstallPull, remoteFiles: {} })
+  );
+} catch (error) {
+  reuseConflictThrown = true;
+  check(/conflicting/i.test(error.message), 'reuse-exec-branch-conflict', error.message);
+}
+check(reuseConflictThrown, 'reuse-exec-branch-conflict-throws', 'conflict on reuse branch aborts before overwrite');
+check(!reuseConflictClient.state.puts?.length, 'reuse-exec-branch-conflict-no-put', 'no Contents PUT on conflict');
+check(!reuseConflictClient.state.pullOpened, 'reuse-exec-branch-conflict-no-pr', 'does not open a new PR');
+
+const extraWorkflowPath = '.github/workflows/extra-consumer.yml';
+const extraWorkflowContent = 'name: Extra consumer\non: push\n';
+const reusePartialClient = mockClient({
+  hasHead: true,
+  existingRefs: new Set([reuseInstallBranch]),
+  branchFiles: {
+    [reuseInstallBranch]: {
+      [extraWorkflowPath]: { content: extraWorkflowContent, sha: 'sha-extra-current' }
+    }
+  }
+});
+const reusePartialResult = await executeRepositoryInstall(
+  reusePartialClient,
+  'acme/populated',
+  makeAssessment({
+    hasHead: true,
+    reusablePull: reusableInstallPull,
+    remoteFiles: {},
+    planOverride: {
+      allowed: true,
+      action: 'install',
+      files: [
+        { path: TARGET_WORKFLOW_PATH, content: template },
+        { path: extraWorkflowPath, content: extraWorkflowContent }
+      ]
+    }
+  })
+);
+check(reusePartialResult.status === 'pull-request' && reusePartialResult.reused === true, 'reuse-exec-partial-status', `status=${reusePartialResult.status}`);
+check(reusePartialClient.state.puts?.length === 1, 'reuse-exec-partial-single-put', 'writes only missing branch files');
+check(reusePartialClient.state.puts[0].path === TARGET_WORKFLOW_PATH, 'reuse-exec-partial-target-put', 'missing target workflow is the only PUT');
+check(!reusePartialClient.state.pullOpened, 'reuse-exec-partial-no-new-pr', 'reuses existing open PR');
+const contentGetIndexes = reusePartialClient.calls
+  .map((call, index) => ({ call, index }))
+  .filter(({ call }) => call.kind === 'apiJson' && call.path.includes('/contents/') && (call.init?.method || 'GET') === 'GET')
+  .map(({ index }) => index);
+const contentPutIndexes = reusePartialClient.calls
+  .map((call, index) => ({ call, index }))
+  .filter(({ call }) => call.kind === 'apiJson' && call.path.includes('/contents/') && call.init?.method === 'PUT')
+  .map(({ index }) => index);
+check(
+  contentGetIndexes.length === 2
+    && contentPutIndexes.length === 1
+    && contentPutIndexes[0] > Math.max(...contentGetIndexes),
+  'reuse-exec-partial-get-before-put',
+  'branch file GETs precede the single PUT'
+);
 
 const empty = mockClient({ hasHead: false });
 const emptyResult = await executeRepositoryInstall(empty, 'acme/empty', makeAssessment({ hasHead: false }));

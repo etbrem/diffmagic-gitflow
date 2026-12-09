@@ -179,5 +179,29 @@ const pullPager = {
 const found = await findOpenInstallPullRequest(pullPager, 'acme/mature', 'main');
 check(found?.head?.ref === 'diffmagic/install-20261209', 'pr-page-scan', 'finds install PR on second page');
 
+const saturatedListingClient = {
+  async apiJson(path) {
+    if (path.endsWith('/repos/acme/mature')) return { default_branch: 'main', full_name: 'acme/mature' };
+    if (path.endsWith('/git/ref/heads/main')) return { object: { sha: 'c'.repeat(40) } };
+    if (path.includes('/pulls?')) {
+      const filler = (_, i) => ({
+        number: i + 1,
+        head: { ref: `feature-${i}`, repo: { full_name: 'acme/mature' } },
+        base: { ref: 'main' }
+      });
+      if (path.includes('page=2')) return Array.from({ length: 100 }, filler);
+      return Array.from({ length: 100 }, filler);
+    }
+    if (path.endsWith('/contents/.github/workflows')) return [];
+    throw new Error(`unexpected listing path ${path}`);
+  }
+};
+const saturatedAnalysis = await analyzeRepositoryInstall(saturatedListingClient, 'acme/mature');
+check(
+  saturatedAnalysis.pullListingNote?.includes('200 results'),
+  'analysis-pull-listing-note',
+  'analyzeRepositoryInstall exposes pullListingNote when PR scan is incomplete'
+);
+
 console.log(`RESULT: ${failures.length ? 'FAIL' : 'PASS'} (${failures.length} failing checks)`);
 if (failures.length) process.exitCode = 1;
