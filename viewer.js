@@ -856,7 +856,12 @@ export function startViewer(token, options = {}) {
     const loadArtifactButton = button('Load selected artifact', 'button primary', loadArtifact);
     artifactPanel.append(el('h2', '', 'Artifacts'), el('div', 'artifact-actions', artifactSelect, loadArtifactButton));
     const zipInput = Object.assign(el('input'), { type: 'file', accept: '.zip,application/zip' });
-    const loadZipButton = button('Load from ZIP', 'button secondary', loadZip);
+    zipInput.className = 'hidden';
+    zipInput.setAttribute('aria-label', 'Artifact ZIP file');
+    const loadZipButton = button('Load from ZIP', 'button secondary', () => zipInput.click());
+    zipInput.addEventListener('change', () => {
+      if (zipInput.files?.[0]) loadZip();
+    });
     const matchingRunsPanel = el('section', 'panel hidden');
     const matchingRunsSelect = el('select', 'artifact-select');
     const useMatchingRunButton = button('Use selected run', 'button secondary', useMatchingRun);
@@ -865,7 +870,7 @@ export function startViewer(token, options = {}) {
       artifactPanel,
       matchingRunsPanel,
       el('h2', '', 'From local ZIP'),
-      el('div', 'selector-fields zip-load-fields', labeled('Artifact ZIP', zipInput)),
+      zipInput,
       el('div', 'field-actions zip-load-actions', loadZipButton)
     );
 
