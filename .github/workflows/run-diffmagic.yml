@@ -70,32 +70,35 @@ jobs:
             exit 1
           fi
 
-      - name: Checkout central support files at the pinned workflow commit
-        uses: actions/checkout@v4
+      - name: Restore pinned central support files
+        id: central-support-cache
+        uses: actions/cache@v4
         with:
-          repository: ${{ job.workflow_repository }}
-          ref: ${{ job.workflow_sha }}
-          path: .diffmagic-central
-          persist-credentials: false
-          sparse-checkout: |
-            .github/scripts
-            pom.xml
+          path: |
+            .diffmagic-central/pom.xml
+            .diffmagic-central/.github/scripts/materialize.py
+            .diffmagic-central/.github/scripts/stage-diffmagic-artifact.sh
+            .diffmagic-central/.central-support-sha
+          key: ${{ runner.os }}-${{ runner.arch }}-diffmagic-central-support-v1-${{ job.workflow_repository }}-${{ job.workflow_sha }}
 
-      - name: Verify central support files
+      - name: Fail clearly if pinned central support files are unavailable
         env:
-          CENTRAL_REPOSITORY: ${{ job.workflow_repository }}
+          CENTRAL_SUPPORT_HIT: ${{ steps.central-support-cache.outputs.cache-hit }}
           CENTRAL_SHA: ${{ job.workflow_sha }}
         run: |
           set -euo pipefail
-          test -s .diffmagic-central/.github/scripts/materialize.py
-          test -s .diffmagic-central/.github/scripts/stage-diffmagic-artifact.sh
-          test -s .diffmagic-central/pom.xml
-          actual="$(git -C .diffmagic-central rev-parse HEAD)"
-          if [ "$actual" != "$CENTRAL_SHA" ]; then
-            echo "::error::Central checkout is at $actual, expected $CENTRAL_SHA."
+          if [ "$CENTRAL_SUPPORT_HIT" != true ]; then
+            echo "::error::Pinned central support cache miss. Run the explicit cache-preparation workflow for this repository; comparison will not check out or fetch central support files."
             exit 1
           fi
-          echo "Central support: ${CENTRAL_REPOSITORY}@${CENTRAL_SHA}"
+          test -s .diffmagic-central/pom.xml
+          test -s .diffmagic-central/.github/scripts/materialize.py
+          test -s .diffmagic-central/.github/scripts/stage-diffmagic-artifact.sh
+          actual="$(cat .diffmagic-central/.central-support-sha)"
+          if [ "$actual" != "$CENTRAL_SHA" ]; then
+            echo "::error::Central support cache contains $actual, expected $CENTRAL_SHA."
+            exit 1
+          fi
 
       - name: Validate independent side selectors
         env:
