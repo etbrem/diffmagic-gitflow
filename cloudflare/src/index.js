@@ -68,9 +68,12 @@ function requireAppOrigin(request, env) {
   return request.headers.get("Origin") === env.APP_ORIGIN;
 }
 
-function rejectCrossSiteFetch(request) {
+function sameOriginFetch(request, env, allowDirectNavigation = false) {
+  const origin = request.headers.get("Origin");
+  if (origin && origin !== env.APP_ORIGIN) return false;
   const site = request.headers.get("Sec-Fetch-Site");
-  return site === "cross-site";
+  if (!site) return true;
+  return site === "same-origin" || (allowDirectNavigation && site === "none");
 }
 
 function boundedSignal(request, milliseconds) {
@@ -209,6 +212,7 @@ async function fetchArtifactZip(request, upstreamUrl, accessToken) {
 }
 
 async function handleGitHubApi(request, env) {
+  if (!sameOriginFetch(request, env)) return jsonResponse({ error: "origin_rejected" }, 403);
   let route;
   let query;
   let body = null;
@@ -219,7 +223,7 @@ async function handleGitHubApi(request, env) {
     query = validateQuery(url, route);
     if (route.method !== request.method.toUpperCase()) throw new Error("method_not_allowed");
     if (route.method !== "GET") {
-      if (!requireAppOrigin(request, env) || rejectCrossSiteFetch(request)) return jsonResponse({ error: "origin_rejected" }, 403);
+      if (!requireAppOrigin(request, env) || !sameOriginFetch(request, env)) return jsonResponse({ error: "origin_rejected" }, 403);
       const parsed = await readJsonBody(request);
       body = parsed.body;
       bodyText = parsed.text;
@@ -351,6 +355,7 @@ async function handleGitHubApi(request, env) {
 
 async function handleLogin(request, env) {
   if (request.method !== "GET") return jsonResponse({ error: "method_not_allowed" }, 405);
+  if (!sameOriginFetch(request, env, true)) return jsonResponse({ error: "origin_rejected" }, 403);
   const state = randomToken(32);
   const verifier = randomToken(64);
   const challenge = base64Url(new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(verifier))));
@@ -481,6 +486,7 @@ async function handleCallback(request, env) {
 
 async function handleSession(request, env) {
   if (request.method !== "GET") return jsonResponse({ error: "method_not_allowed" }, 405);
+  if (!sameOriginFetch(request, env)) return jsonResponse({ error: "origin_rejected" }, 403);
   const handle = cookieValue(request, SESSION_COOKIE);
   if (!validOpaque(handle)) {
     return jsonResponse({ authenticated: false }, 401, { "Set-Cookie": clearSessionCookie() });
@@ -500,7 +506,7 @@ async function handleSession(request, env) {
 
 async function handleLogout(request, env) {
   if (request.method !== "POST") return jsonResponse({ error: "method_not_allowed" }, 405);
-  if (!requireAppOrigin(request, env) || rejectCrossSiteFetch(request)) {
+  if (!requireAppOrigin(request, env) || !sameOriginFetch(request, env)) {
     return jsonResponse({ error: "origin_rejected" }, 403);
   }
   const handle = cookieValue(request, SESSION_COOKIE);
