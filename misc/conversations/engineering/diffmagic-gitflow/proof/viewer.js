@@ -30,7 +30,7 @@ import {
   canOfferInstall,
   consumerWorkflowTemplate,
   formatPreflightSummary
-} from './viewer-install.mjs?v=76c793035314b6eee19285c45d370de56cd7e308';
+} from './viewer-install.mjs?v=817cb9651b9158a085fb942616326385bab140fe';
 import { executeRepositoryInstall } from './viewer-install-apply.mjs';
 import { analyzeRepositoryInstall } from './viewer-install-inventory.mjs';
 import {
