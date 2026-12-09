@@ -194,7 +194,7 @@ export function buildInstallPlan(rows) {
 
 export function canAutoInstall(rows) {
   const plan = buildMatureInstallPlan({ rows });
-  return plan.allowed && plan.action === 'install';
+  return plan.allowed && ['install', 'reinstall'].includes(plan.action);
 }
 
 export function canOfferInstall(plan) {
