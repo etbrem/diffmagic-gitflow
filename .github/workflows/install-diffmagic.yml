@@ -91,11 +91,6 @@ jobs:
             .diffmagic-central/.central-support-sha
           key: ${{ runner.os }}-${{ runner.arch }}-diffmagic-central-support-v1-${{ job.workflow_repository }}-${{ job.workflow_sha }}
 
-      - name: Install cache-build prerequisites
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y build-essential pkg-config libssl-dev python3-pip
-
       - name: Set up Java 21 and Maven dependency cache
         uses: actions/setup-java@v4
         with:
@@ -120,6 +115,13 @@ jobs:
             Diffmagic/runtime/apache-maven-3.8.7
             Diffmagic/runtime/python-site-packages
           key: ${{ runner.os }}-${{ runner.arch }}-diffmagic-runtime-v1-python-${{ steps.runtime.outputs.python_version }}-networkx-2.8.8-maven-3.8.7
+
+      - name: Install Python package prerequisites on cache miss
+        if: steps.runtime-deps-cache.outputs.cache-hit != 'true'
+        run: |
+          set -euo pipefail
+          sudo apt-get update
+          sudo apt-get install -y python3-pip
 
       - name: Prepare runtime dependencies on cache miss
         if: steps.runtime-deps-cache.outputs.cache-hit != 'true'
@@ -158,7 +160,8 @@ jobs:
           echo "$MAVEN_HOME/bin" >> "$GITHUB_PATH"
           echo "PYTHONPATH=$PYTHON_SITE_PACKAGES${PYTHONPATH:+:$PYTHONPATH}" >> "$GITHUB_ENV"
 
-      - name: Install Rust 1.75.0
+      - name: Install Rust 1.75.0 when Difftastic needs building
+        if: steps.difftastic-cache.outputs.cache-hit != 'true'
         uses: dtolnay/rust-toolchain@master
         with:
           toolchain: "1.75.0"
@@ -238,6 +241,13 @@ jobs:
         with:
           path: Diffmagic/difftastic_for_diffmagic/target/release/difft
           key: ${{ runner.os }}-${{ runner.arch }}-difftastic-release-v1-rust-1.75.0-${{ steps.source.outputs.difftastic_revision }}-${{ steps.source.outputs.difftastic_cache_fingerprint }}
+
+      - name: Install Difftastic build prerequisites on cache miss
+        if: steps.difftastic-cache.outputs.cache-hit != 'true'
+        run: |
+          set -euo pipefail
+          sudo apt-get update
+          sudo apt-get install -y build-essential pkg-config libssl-dev
 
       - name: Build customized Difftastic on cache miss
         if: steps.difftastic-cache.outputs.cache-hit != 'true'
