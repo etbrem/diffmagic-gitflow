@@ -225,6 +225,10 @@ export class SessionState extends DurableObject {
         return current;
       });
       if (!record) throw new Error("reauth_required");
+      // A crash after the provider rotates the token must not leave the old
+      // encrypted pair available for weeks. The alarm is earlier than the
+      // bounded 15-second provider request timeout.
+      await this.ctx.storage.setAlarm(Date.now() + 20000);
 
       const refreshToken = await openSecret(
         record.encryptedRefreshToken,
@@ -400,9 +404,13 @@ export class SessionState extends DurableObject {
       }
       const now = Date.now();
       if (now >= record.absoluteExpiresAt || now >= record.refreshTokenExpiresAt ||
-          now - record.lastActivityAt >= this.idleMilliseconds()) {
+          now - record.lastActivityAt >= this.idleMilliseconds() ||
+          (record.refreshState === "refreshing" && !this.refreshPromise)) {
         await txn.delete("session");
         return null;
+      }
+      if (record.refreshState === "refreshing" && this.refreshPromise) {
+        return { retryAt: now + 5000 };
       }
       return {
         absoluteExpiresAt: record.absoluteExpiresAt,
@@ -411,10 +419,14 @@ export class SessionState extends DurableObject {
     });
     if (result) {
       const now = Date.now();
-      await this.ctx.storage.setAlarm(Math.max(
-        now + 1000,
-        Math.min(result.absoluteExpiresAt, result.lastActivityAt + this.idleMilliseconds())
-      ));
+      if (result.retryAt) {
+        await this.ctx.storage.setAlarm(result.retryAt);
+      } else {
+        await this.ctx.storage.setAlarm(Math.max(
+          now + 1000,
+          Math.min(result.absoluteExpiresAt, result.lastActivityAt + this.idleMilliseconds())
+        ));
+      }
     }
   }
 }
