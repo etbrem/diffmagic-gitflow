@@ -243,6 +243,10 @@ export class SessionState extends DurableObject {
         nextRefreshToken, this.env, "session:" + record.sessionId + ":user:" + String(record.user.id) + ":refresh"
       );
       const refreshedAt = Date.now();
+      if (refreshedAt >= record.absoluteExpiresAt || refreshedAt >= record.refreshTokenExpiresAt) {
+        await this.ctx.storage.deleteAll();
+        throw new Error("reauth_required");
+      }
       record.encryptedAccessToken = encryptedAccessToken;
       record.encryptedRefreshToken = encryptedRefreshToken;
       record.accessTokenExpiresAt = refreshedAt + expiresIn * 1000;
