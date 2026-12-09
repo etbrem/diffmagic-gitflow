@@ -36,8 +36,7 @@ body { margin: 0; background: Canvas; color: CanvasText; font: 14px/1.5 system-u
 button, input, select { font: inherit; }
 .viewer-shell { max-width: 1440px; margin: 0 auto; padding: 20px; display: grid; gap: 14px; }
 .mode-bar { display: flex; flex-wrap: wrap; gap: 8px; }
-.mode-tab { border: 1px solid #cbd5e1; background: #f8fafc; border-radius: 999px; padding: 6px 14px; cursor: pointer; font: inherit; }
-.mode-tab.active { background: #1d4ed8; border-color: #1d4ed8; color: #fff; }
+.mode-tab { border-radius: 999px; padding: 6px 14px; cursor: pointer; font: inherit; }
 .mode-panel.hidden { display: none; }
 .resolved-box { font-size: 13px; line-height: 1.45; padding: 8px 10px; border-radius: 8px; background: #f1f5f9; }
 .install-card { margin-top: 10px; }
@@ -61,6 +60,7 @@ h3 { font-size: 13px; margin-bottom: 8px; }
 .artifact-actions { justify-content: flex-start; }
 .artifact-select { flex: 1; }
 .message { border: 1px solid var(--dm-border); border-radius: 8px; padding: 10px 12px; color: var(--dm-muted); }
+.message:empty { display: none; border: none; padding: 0; }
 .message.success { border-color: #16a34a88; color: #15803d; }
 .message.warning { border-color: #d9770688; color: #b45309; }
 .message.error { border-color: #dc262688; color: #dc2626; }

@@ -114,16 +114,17 @@ export function startViewer(token, options = {}) {
   }
 
   // --- Run Diffmagic ---
+  let runResumePolling = null;
+
   mountRunMode(modePanels.run);
   mountInstallMode(modePanels.install);
   mountLoadMode(modePanels.load);
 
-  let resumePollingCurrent = null;
   const resumed = validateRunSession(loadRunSession());
-  if (resumed?.dispatched && resumePollingCurrent) {
+  if (resumed?.dispatched && runResumePolling) {
     setMode('run');
     setMessage('Resuming workflow polling from the previous session…', 'info');
-    resumePollingCurrent(resumed).catch(error => setMessage(error.message, 'error'));
+    runResumePolling(resumed).catch(error => setMessage(error.message, 'error'));
   }
 
   function mountRunMode(panel) {
@@ -169,6 +170,7 @@ export function startViewer(token, options = {}) {
       }
       try {
         dispatchButton.disabled = true;
+        cancelSessionButton.disabled = true;
         report.classList.add('hidden');
         const { fullName, base, head } = await resolvePair();
         const requestId = createRequestId();
@@ -188,7 +190,6 @@ export function startViewer(token, options = {}) {
           dispatchRefSha: prepared.dispatchRefSha
         });
         saveRunSession(pendingSession);
-        cancelSessionButton.disabled = true;
         setMessage('Dispatching consumer workflow…');
         const posted = await postConsumerDispatch(client, fullName, prepared);
         const session = finalizeDispatchSession(pendingSession, posted);
@@ -256,7 +257,7 @@ export function startViewer(token, options = {}) {
       clearRunSession();
     }
 
-    resumePollingCurrent = resumePolling;
+    runResumePolling = resumePolling;
 
     async function loadArtifactsForRun(fullName, run, requestId) {
       const repository = await client.apiJson(`/repos/${encodeRepoPath(fullName)}`);
@@ -452,8 +453,23 @@ export function startViewer(token, options = {}) {
     );
 
     let loadContext = null;
+    let artifactSearchSequence = 0;
+
+    function invalidateArtifactSearch() {
+      artifactSearchSequence += 1;
+      loadContext = null;
+      artifactSelect.replaceChildren();
+      artifactPanel.classList.add('hidden');
+      loadArtifactButton.disabled = true;
+    }
+
+    repoInput.addEventListener('input', invalidateArtifactSearch);
+    runInput.addEventListener('input', invalidateArtifactSearch);
 
     async function findArtifacts() {
+      const sequence = ++artifactSearchSequence;
+      const requestedRepo = repoInput.value.trim();
+      const requestedRunId = runInput.value.trim();
       try {
         findButton.disabled = true;
         report.classList.add('hidden');
@@ -461,16 +477,18 @@ export function startViewer(token, options = {}) {
         artifactSelect.replaceChildren();
         artifactPanel.classList.add('hidden');
         loadArtifactButton.disabled = true;
-        const fullName = parseRepo(repoInput.value);
-        const runId = runInput.value.trim();
+        const fullName = parseRepo(requestedRepo);
+        const runId = requestedRunId;
         if (!/^\d{1,20}$/.test(runId)) throw new Error('Enter a numeric workflow run ID.');
         const [repository, run, artifactList] = await Promise.all([
           client.apiJson(`/repos/${encodeRepoPath(fullName)}`),
           client.apiJson(`/repos/${encodeRepoPath(fullName)}/actions/runs/${encodeURIComponent(runId)}`),
           client.apiJson(`/repos/${encodeRepoPath(fullName)}/actions/runs/${encodeURIComponent(runId)}/artifacts?per_page=100`)
         ]);
+        if (sequence !== artifactSearchSequence) return;
+        if (repoInput.value.trim() !== requestedRepo || runInput.value.trim() !== requestedRunId) return;
         const artifacts = (artifactList.artifacts || []).filter(item => item.expired !== true);
-        loadContext = { repository, run, artifacts };
+        loadContext = { repository, run, artifacts, sequence };
         artifactSelect.replaceChildren();
         for (const artifact of artifacts) {
           const option = el('option');
@@ -493,19 +511,31 @@ export function startViewer(token, options = {}) {
         setMessage('Find artifacts for a workflow run before loading one.', 'warning');
         return;
       }
+      const ctx = loadContext;
       try {
         loadArtifactButton.disabled = true;
+        const fullName = parseRepo(repoInput.value);
+        const runId = runInput.value.trim();
+        if (!/^\d{1,20}$/.test(runId)) throw new Error('Enter a numeric workflow run ID.');
+        if (loadContext !== ctx || ctx.sequence !== artifactSearchSequence) {
+          throw new Error('Repository or run changed. Find artifacts again before loading.');
+        }
+        if (ctx.repository.full_name !== fullName || String(ctx.run.id) !== runId) {
+          throw new Error('Repository or run changed. Find artifacts again before loading.');
+        }
         const artifactId = Number(artifactSelect.value);
-        const listed = loadContext.artifacts.find(item => Number(item.id) === artifactId);
+        const listed = ctx.artifacts.find(item => Number(item.id) === artifactId);
         if (!listed) throw new Error('Select an artifact from the current workflow run.');
-        const owner = loadContext.repository.owner.login;
-        const repoName = loadContext.repository.name;
-        const metadata = await client.apiJson(`/repos/${encodeRepoPath(loadContext.repository.full_name)}/actions/artifacts/${artifactId}`);
-        if (Number(metadata.workflow_run?.id) !== Number(loadContext.run.id)) throw new Error('Artifact belongs to a different workflow run.');
+        const owner = ctx.repository.owner.login;
+        const repoName = ctx.repository.name;
+        const metadata = await client.apiJson(`/repos/${encodeRepoPath(ctx.repository.full_name)}/actions/artifacts/${artifactId}`);
+        if (loadContext !== ctx || ctx.sequence !== artifactSearchSequence) return;
+        if (Number(metadata.workflow_run?.id) !== Number(ctx.run.id)) throw new Error('Artifact belongs to a different workflow run.');
         const zipBytes = await downloadArtifactZip(client, owner, repoName, artifactId);
         const { entries } = await parseZipBytes(zipBytes);
-        const reportData = await buildReportFromGithubArtifact({ zipBytes, entries, metadata, repository: loadContext.repository, run: loadContext.run });
-        showReport(reportData, loadContext.repository, loadContext.run);
+        if (loadContext !== ctx || ctx.sequence !== artifactSearchSequence) return;
+        const reportData = await buildReportFromGithubArtifact({ zipBytes, entries, metadata, repository: ctx.repository, run: ctx.run });
+        showReport(reportData, ctx.repository, ctx.run);
         setMessage(`Verified artifact ${listed.name}.`, 'success');
       } catch (error) {
         setMessage(error.message, 'error');

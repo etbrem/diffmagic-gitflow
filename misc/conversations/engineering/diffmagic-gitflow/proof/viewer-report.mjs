@@ -56,8 +56,10 @@ function statCard(value, label) {
 
 export function createReportRenderer({ reportEl, getContext, sourceCache, client }) {
   let selected = 'all';
+  let componentSourceSequence = 0;
 
   async function renderComponentSource(component, sourcePanel) {
+    const sequence = ++componentSourceSequence;
     const { current } = getContext();
     sourcePanel.replaceChildren();
     const ranges = mergeRanges(component.locations || []);
@@ -68,15 +70,18 @@ export function createReportRenderer({ reportEl, getContext, sourceCache, client
     const beforeSha = current.report.manifest.input_references.before_sha;
     const afterSha = current.report.manifest.input_references.after_sha;
     for (const range of ranges.slice(0, 20)) {
+      if (sequence !== componentSourceSequence) return;
       const sha = range.side === 'before' ? beforeSha : afterSha;
       try {
         const source = await fetchSourceFile(client, current.repository, range.file, sha, sourceCache);
+        if (sequence !== componentSourceSequence) return;
         if (source === null) {
           sourcePanel.append(el('p', 'muted', `${range.file} is absent at the ${range.side} revision.`));
         } else {
           sourcePanel.append(makeCodeBlock(range.side === 'before' ? 'Before' : 'After', range.file, range.side, source, range.start, range.end));
         }
       } catch (error) {
+        if (sequence !== componentSourceSequence) return;
         sourcePanel.append(el('p', 'muted', `Source context unavailable: ${error.message}`));
       }
     }
@@ -173,6 +178,7 @@ export function createReportRenderer({ reportEl, getContext, sourceCache, client
         nodeList.append(el('li', '', `${node.kind}: ${node.type}${node.position ? ` · ${node.position}` : ''}${node.file ? ` · ${node.file}` : ''}`));
       }
       if (nodes.length) detail.append(nodeList);
+      else detail.append(el('p', 'muted', 'No AST node metadata was included for this component.'));
       const sourcePanel = el('div', 'source-panel');
       detail.append(el('h3', '', 'Source context'));
       detail.append(sourcePanel);

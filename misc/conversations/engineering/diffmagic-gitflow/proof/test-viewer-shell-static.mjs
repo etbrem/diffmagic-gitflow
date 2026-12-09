@@ -1,0 +1,28 @@
+import fs from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+const here = path.dirname(fileURLToPath(import.meta.url));
+const viewer = fs.readFileSync(path.join(here, 'viewer.js'), 'utf8');
+const report = fs.readFileSync(path.join(here, 'viewer-report.mjs'), 'utf8');
+const failures = [];
+const check = (ok, name, detail) => {
+  console.log(`${ok ? 'PASS' : 'FAIL'} ${name}: ${detail}`);
+  if (!ok) failures.push(name);
+};
+
+check(!viewer.includes('Choose a mode to begin'), 'no-placeholder-mode-message', 'shell does not seed a mode placeholder message');
+check(viewer.includes('runResumePolling = resumePolling'), 'resume-handler-assigned', 'run mode exports resume polling handler');
+check(viewer.includes('if (resumed?.dispatched && runResumePolling)'), 'resume-guard', 'page reload resume requires a wired handler');
+const mountRunAt = viewer.indexOf('mountRunMode(modePanels.run);');
+const resumeAt = viewer.indexOf('runResumePolling(resumed)');
+check(mountRunAt > -1 && resumeAt > mountRunAt, 'resume-after-mount-call', 'resume block runs after mountRunMode is invoked');
+check(!viewer.includes('resumePollingCurrent'), 'no-stale-resume-variable', 'legacy resumePollingCurrent wiring removed');
+check(viewer.includes('artifactSearchSequence'), 'load-search-sequence', 'load mode tracks artifact search generations');
+check(viewer.includes('invalidateArtifactSearch'), 'load-search-invalidate', 'load mode invalidates stale artifact context on input changes');
+check(viewer.includes('Repository or run changed. Find artifacts again'), 'load-artifact-stale-guard', 'artifact load rejects stale repo/run context');
+check(report.includes('componentSourceSequence'), 'report-source-sequence', 'component source panel ignores stale async fetches');
+check(report.includes('No AST node metadata was included'), 'report-empty-nodes', 'components without nodes show an explicit empty state');
+
+console.log(`RESULT: ${failures.length ? 'FAIL' : 'PASS'} (${failures.length} failing checks)`);
+if (failures.length) process.exitCode = 1;
