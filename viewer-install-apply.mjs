@@ -218,7 +218,8 @@ export async function resolveInstallBranch(client, fullName, preferredBranch, ba
 }
 
 /**
- * User-initiated install: missing files only, never overwrites conflicts or current files.
+ * User-initiated install: adds missing files; replacement is permitted only after
+ * the caller's explicit confirmation and only on the dedicated install branch.
  */
 export async function executeRepositoryInstall(client, fullName, assessment) {
   const plan = assessment.plan;
@@ -336,11 +337,14 @@ export async function executeRepositoryInstall(client, fullName, assessment) {
 
   let pull = null;
   try {
+    const replacingExisting = plan.action === 'replace';
     pull = await openPullRequest(client, fullName, {
       head: installBranch,
       base: defaultBranch,
-      title: 'Add Diffmagic consumer workflow',
-      body: 'Installs the recommended Diffmagic workflow_dispatch + push + pull_request caller workflow. Current files were left unchanged; only missing paths were added on this branch.'
+      title: replacingExisting ? 'Update Diffmagic consumer workflow' : 'Add Diffmagic consumer workflow',
+      body: replacingExisting
+        ? `Replaces the existing ${TARGET_WORKFLOW_PATH} with the recommended Diffmagic consumer workflow after explicit user confirmation. The default branch is unchanged until this pull request is reviewed and merged.`
+        : 'Installs the recommended Diffmagic workflow_dispatch caller workflow. Existing files were left unchanged; only missing paths were added on this branch.'
     });
   } catch (error) {
     return {
