@@ -45,7 +45,7 @@ The configured allowed origin is `https://etbrem.github.io`; the fixed callback 
 - Exchanges with fixed `https://github.com/login/oauth/access_token`, fixed client ID/secret bindings and fixed redirect URI binding.
 - Successful JSON includes `access_token`, `expires_in`, `refresh_token`, `refresh_token_expires_in`; response includes `Cache-Control: no-store`.
 - It does not accept/validate state, persist the verifier, consume OAuth transactions, establish a session, refresh tokens, proxy GitHub REST or apply a server-side rate limit.
-- CORS Origin check is not authentication. A non-browser client can send an Origin header; security of the exchange still relies on one-time GitHub code and PKCE verifier.
+- CORS Origin check is not authentication. A non-browser client can send an Origin header; security of the exchange still relies on one-time GitHub code and PKCE verifier. The configured Origin is a scheme/host origin, not a path restriction, so it permits browser code served from any path on `etbrem.github.io`.
 
 ### Cloudflare Access and logging metadata
 
