@@ -72,7 +72,9 @@ async function createBranch(client, fullName, branch, baseSha) {
     error.referenceAlreadyExists = true;
     throw error;
   }
-  throw new Error(detail || `Failed to create branch ${branch} (${response.status}).`);
+  const failure = new Error(detail || `Failed to create branch ${branch} (${response.status}).`);
+  failure.httpStatus = response.status;
+  throw failure;
 }
 
 /**

@@ -100,7 +100,7 @@ function findAll(node, predicate) {
 }
 
 const tabs = findAll(root, node => node.tagName === 'BUTTON' && String(node.className || '').includes('mode-tab'));
-assert.equal(tabs.length, 3, 'shell exposes three mode tabs');
+assert.equal(tabs.length, 4, 'shell exposes four mode tabs');
 
 const panels = findAll(root, node => String(node.className || '').includes('mode-panel'));
 assert.ok(panels.length >= 3, 'shell renders mode panels');

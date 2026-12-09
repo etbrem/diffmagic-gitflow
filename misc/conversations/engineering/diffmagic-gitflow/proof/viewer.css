@@ -40,6 +40,8 @@ button, input, select { font: inherit; }
 .mode-panel.hidden { display: none; }
 .resolved-box { font-size: 13px; line-height: 1.45; padding: 8px 10px; border-radius: 8px; background: #f1f5f9; }
 .install-card { margin-top: 10px; }
+.setup-results { display: grid; gap: 10px; margin-top: 12px; }
+.setup-success { color: var(--dm-success); font-weight: 600; }
 .viewer-topbar { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
 .viewer-brand { display: flex; flex-direction: column; line-height: 1.25; }
 .viewer-brand strong { font-size: 19px; }

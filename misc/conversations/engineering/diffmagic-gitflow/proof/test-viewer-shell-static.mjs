@@ -24,6 +24,8 @@ check(viewer.includes('invalidateArtifactSearch'), 'load-search-invalidate', 'lo
 check(viewer.includes('Repository or run changed. Find artifacts again'), 'load-artifact-stale-guard', 'artifact load rejects stale repo/run context');
 check(report.includes('componentSourceSequence'), 'report-source-sequence', 'component source panel ignores stale async fetches');
 check(report.includes('No AST node metadata was included'), 'report-empty-nodes', 'components without nodes show an explicit empty state');
+check(viewer.includes('mountSetupMode'), 'setup-mode-mounted', 'shell mounts a Setup mode panel');
+check(viewer.includes('checkSetup'), 'setup-check-wired', 'setup mode runs the GitHub App setup check');
 
 console.log(`RESULT: ${failures.length ? 'FAIL' : 'PASS'} (${failures.length} failing checks)`);
 if (failures.length) process.exitCode = 1;
