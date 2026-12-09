@@ -320,13 +320,24 @@ export function startViewer(token, options = {}) {
       runTrackingController = controller;
       let statusTrackingStarted = false;
       try {
+        if (session.workflowRunId) {
+          const savedUrl = session.workflowRunUrl || `https://github.com/${encodeURIComponent(session.fullName.split('/')[0])}/${encodeURIComponent(session.fullName.split('/')[1])}/actions/runs/${session.workflowRunId}`;
+          saveRunSession({ ...session, workflowRunUrl: savedUrl });
+          const openRun = el('a', 'button secondary', `Open run ${session.workflowRunId}`);
+          openRun.href = savedUrl;
+          openRun.target = '_blank';
+          openRun.rel = 'noopener noreferrer';
+          runActions.replaceChildren(openRun);
+          setMessage(`GitHub accepted workflow run ${session.workflowRunId}; waiting for run details to become available…`, 'info');
+        }
         const { run, method } = await waitForTrackedRun(client, session, { signal: controller.signal });
         if (controller.signal.aborted) return;
-        const runUrl = run.html_url || `https://github.com/${encodeURIComponent(session.fullName.split('/')[0])}/${encodeURIComponent(session.fullName.split('/')[1])}/actions/runs/${run.id}`;
+        const runUrl = run.html_url || session.workflowRunUrl || `https://github.com/${encodeURIComponent(session.fullName.split('/')[0])}/${encodeURIComponent(session.fullName.split('/')[1])}/actions/runs/${run.id}`;
         const nextSession = {
           ...session,
           workflowRunId: session.workflowRunId || run.id,
           workflowRunUrl: runUrl,
+          workflowRunIdSource: session.workflowRunId ? session.workflowRunIdSource : 'run-list',
           correlationMethod: method
         };
         saveRunSession(nextSession);
