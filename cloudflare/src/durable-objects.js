@@ -218,7 +218,8 @@ export class SessionState extends DurableObject {
           client_secret: this.env.GITHUB_CLIENT_SECRET,
           grant_type: "refresh_token",
           refresh_token: refreshToken
-        })
+        }),
+        signal: AbortSignal.timeout(15000)
       });
     } catch {
       await this.invalidate(record, "reauth_required");
