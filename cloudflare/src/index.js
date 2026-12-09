@@ -2,7 +2,7 @@ import { OAuthTransaction, SessionState } from "./durable-objects.js";
 import {
   base64Url, clearOAuthBindingCookie, clearSessionCookie, jsonResponse,
   noStoreRedirect, oauthBindingCookie, parseCookies, randomToken,
-  sealSecret, sha256Hex, sessionCookie
+  sha256Hex, sessionCookie
 } from "./security.js";
 
 const SESSION_COOKIE = "__Host-dm_session";
@@ -12,7 +12,7 @@ const GITHUB_API = "https://api.github.com";
 const GITHUB_TOKEN_URL = "https://github.com/login/oauth/access_token";
 const GITHUB_AUTHORIZE_URL = "https://github.com/login/oauth/authorize";
 const MAX_JSON_BYTES = 2 * 1024 * 1024;
-const MAX_JSON_RESPONSE_BYTES = 2 * 1024 * 1024;
+const MAX_JSON_RESPONSE_BYTES = 5 * 1024 * 1024;
 const MAX_ARTIFACT_BYTES = 50 * 1024 * 1024;
 const DAY = 86400000;
 
@@ -495,10 +495,15 @@ async function handleGitHubApi(request, env) {
   const session = sessionStubFromHandle(sessionId, env);
 
   if (route.method !== "GET") {
-    const authorization = await session.authorizeMutation({
-      csrfToken: request.headers.get("X-CSRF-Token") || "",
-      now: Date.now()
-    });
+    let authorization;
+    try {
+      authorization = await session.authorizeMutation({
+        csrfToken: request.headers.get("X-CSRF-Token") || "",
+        now: Date.now()
+      });
+    } catch {
+      return jsonResponse({ error: "session_store_unavailable" }, 503);
+    }
     if (!authorization.ok) {
       const status = authorization.reason === "csrf_invalid" ? 403 : 401;
       return jsonResponse({ error: authorization.reason }, status, status === 401 ? { "Set-Cookie": clearSessionCookie() } : {});
@@ -524,7 +529,12 @@ async function handleGitHubApi(request, env) {
     idempotencyKey = request.headers.get("Idempotency-Key") || "";
     if (!/^[A-Za-z0-9_-]{20,128}$/.test(idempotencyKey)) return jsonResponse({ error: "idempotency_key_required" }, 400);
     bodyHash = await sha256Hex(route.method + "\n" + route.upstreamPath + "\n" + query + "\n" + bodyText);
-    const begin = await session.beginMutation({ key: idempotencyKey, bodyHash, now: Date.now() });
+    let begin;
+    try {
+      begin = await session.beginMutation({ key: idempotencyKey, bodyHash, now: Date.now() });
+    } catch {
+      return jsonResponse({ error: "session_store_unavailable" }, 503);
+    }
     if (begin.state === "conflict") return jsonResponse({ error: "idempotency_conflict" }, 409);
     if (begin.state === "pending") return jsonResponse({ error: "mutation_pending", idempotencyKey }, 202);
     if (begin.state === "capacity") return jsonResponse({ error: "idempotency_capacity" }, 503);
@@ -727,10 +737,15 @@ async function handleLogout(request, env) {
   if (!validOpaque(handle)) return new Response(null, { status: 204, headers: { "Set-Cookie": clearSessionCookie(), "Cache-Control": "no-store" } });
   const sessionId = await sha256Hex(handle);
   const session = sessionStubFromHandle(sessionId, env);
-  const authorization = await session.authorizeMutation({
-    csrfToken: request.headers.get("X-CSRF-Token") || "",
-    now: Date.now()
-  });
+  let authorization;
+  try {
+    authorization = await session.authorizeMutation({
+      csrfToken: request.headers.get("X-CSRF-Token") || "",
+      now: Date.now()
+    });
+  } catch {
+    return jsonResponse({ error: "session_store_unavailable" }, 503);
+  }
   if (!authorization.ok && authorization.reason === "csrf_invalid") {
     return jsonResponse({ error: "csrf_invalid" }, 403);
   }
@@ -746,7 +761,7 @@ function staticPathIsSafe(pathname) {
     if (!part) return true;
     try {
       const value = decodeURIComponent(part);
-      return value !== "." && value !== ".." && !value.includes("\\") &&
+      return value !== "." && value !== ".." && !value.includes("/") && !value.includes("\\") &&
         !value.includes("\0") && !/[\u0000-\u001f\u007f]/.test(value);
     } catch {
       return false;
