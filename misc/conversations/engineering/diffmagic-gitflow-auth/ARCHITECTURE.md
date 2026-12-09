@@ -91,7 +91,7 @@ No GitHub access token, refresh token, AES key, private key or shared HMAC secre
    - PKCE verifier (43–128 URL-safe characters) and S256 challenge;
    - short-lived browser-binding cookie `__Host-dm_oauth_bind` if one does not already exist.
 3. Worker creates a transaction DO identified by a one-way hash of state. It stores state hash, encrypted verifier, browser-binding-cookie hash, fixed callback URI, creation time and expiry (suggested 10 minutes).
-4. Worker redirects to the fixed GitHub App authorization URL with fixed client ID/redirect URI, state and PKCE S256 challenge. Request `offline_access` only if the user chooses browser-restart persistence.
+4. Worker redirects to the fixed GitHub App authorization URL with fixed client ID/redirect URI, state and PKCE S256 challenge. The current App's expiring-token response already includes a refresh token. Whether the BFF retains and uses it is the persistence choice. Request `offline_access` only if needed to force expiring tokens for an App that is otherwise configured to issue non-expiring tokens.
 5. The browser-binding cookie is `Secure; HttpOnly; SameSite=Lax; Path=/; Max-Age=600`, with no Domain attribute. Reuse its value for concurrent tabs while valid so starting a second tab does not invalidate the first tab's transaction.
 
 The transaction is server-side. Browser JavaScript does not own the verifier or callback validation.
@@ -207,7 +207,7 @@ A salt is not an AES-GCM IV and does not prevent replay. No password-derived key
 
 ## 8. Refresh-token rotation and crash recovery
 
-GitHub App user access tokens expire after eight hours by default; refresh tokens expire after six months. A successful refresh returns a new access/refresh pair and invalidates the previous pair. Request `offline_access` only when the user has explicitly selected browser-restart persistence. See [GitHub refresh-token documentation](https://docs.github.com/en/apps/creating-github-apps/authenticating-with-a-github-app/refreshing-user-access-tokens).
+GitHub App user access tokens expire after eight hours by default; refresh tokens expire after six months. A successful refresh returns a new access/refresh pair and invalidates the previous pair. When expiring user tokens are enabled for the GitHub App, GitHub issues refresh tokens without requiring `offline_access`. If the App is configured for non-expiring tokens, `offline_access` can force an expiring pair. Retain/use the refresh token only when persistent login is selected; otherwise discard it server-side after the initial exchange. See [GitHub refresh-token documentation](https://docs.github.com/en/apps/creating-github-apps/authenticating-with-a-github-app/refreshing-user-access-tokens).
 
 Per-session refresh state machine:
 
