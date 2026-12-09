@@ -2,6 +2,12 @@ name: Validate public Diffmagic installation
 
 on:
   workflow_call:
+    inputs:
+      cache_only:
+        description: Build/restore consumer-repository caches without running the Kafka validation fixture
+        required: false
+        type: boolean
+        default: true
   workflow_dispatch:
     inputs:
       run_kafka:
@@ -37,7 +43,7 @@ jobs:
   # Reusable cache-preparation path. Because this job runs in the caller's
   # repository context, actions/cache writes entries visible to that consumer.
   build-consumer-cache:
-    if: github.event_name == 'workflow_call'
+    if: inputs.cache_only == true
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     steps:
@@ -200,7 +206,7 @@ jobs:
           } | tee -a "$GITHUB_STEP_SUMMARY"
 
   build-and-smoke-test:
-    if: github.event_name != 'workflow_call'
+    if: inputs.cache_only != true
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     outputs:
