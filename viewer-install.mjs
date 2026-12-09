@@ -14,7 +14,7 @@ export function consumerWorkflowTemplate() {
 # Both reusable workflows are pinned to immutable full commit SHAs.
 name: Diffmagic
 
-run-name: diffmagic-req-\${{ inputs.request_id }}
+run-name: diffmagic-req-\${{ inputs.request_id }}-before-\${{ inputs.before || 'none' }}-after-\${{ inputs.after || 'none' }}
 
 on:
   workflow_dispatch:
