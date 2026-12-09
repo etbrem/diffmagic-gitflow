@@ -330,6 +330,7 @@ export function startViewer(token, options = {}) {
       if (!globalThis.confirm(confirmLines.join('\n'))) return;
       try {
         installButton.disabled = true;
+        analyzeButton.disabled = true;
         repoSelect.disabled = true;
         const result = await executeRepositoryInstall(client, installRepo, assessment);
         const detail = result.pullUrl ? ` Pull request: ${result.pullUrl}` : (result.message ? ` ${result.message}` : '');
@@ -345,6 +346,7 @@ export function startViewer(token, options = {}) {
         }
       } finally {
         repoSelect.disabled = false;
+        analyzeButton.disabled = false;
         installButton.disabled = !canOfferInstall(lastAssessment?.plan);
       }
     }
