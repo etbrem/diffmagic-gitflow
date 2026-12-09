@@ -57,6 +57,7 @@ def run_runtime_guard(script: str, root: Path, cache_hit: str) -> subprocess.Com
 
 
 def run_maven_version_guard(script: str, root: Path, version_line: str) -> subprocess.CompletedProcess:
+    # The workflow invokes $MAVEN_HOME/bin/mvn explicitly; a PATH-only fake is insufficient.
     maven_home = root / "Diffmagic/runtime/apache-maven-3.8.7"
     fake_bin = maven_home / "bin"
     fake_bin.mkdir(parents=True, exist_ok=True)
