@@ -21,7 +21,7 @@ The proposed script name is diffmagic-gitflow, giving the candidate host diffmag
 - Static asset requests do not extend the idle lifetime. Authenticated /api/* calls do.
 - The session Durable Object schedules cleanup at the earlier of the idle and absolute expiry deadlines; authenticated activity moves the idle alarm, and the alarm deletes the encrypted token envelopes when the session expires.
 - GitHub App user access tokens normally last eight hours; refresh tokens last six months and rotate when used. The Worker refreshes server-side before access-token expiry and commits the new encrypted pair before using it.
-- If the refresh request may have consumed the old refresh token but the replacement pair cannot be durably committed, the session is marked reauth_required. A short watchdog alarm is installed before the in-flight marker; if the DO isolate dies during rotation, the next request or alarm deletes the session. The old refresh token is never retried.
+- If the refresh request may have consumed the old refresh token but the replacement pair cannot be durably committed, the session record is deleted and the browser must reauthorize. A short watchdog alarm is installed before the in-flight marker; if the DO isolate dies during rotation, the next request or alarm deletes the session. The old refresh token is never retried.
 
 The Worker requests GitHub App offline_access so it receives expiring user access and refresh tokens even if the App has not enabled expiring tokens globally. Confirm that the App registration and callback configuration support the web application flow.
 
