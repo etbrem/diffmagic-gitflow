@@ -33,6 +33,7 @@ import {
   parseZipBytes
 } from './viewer-artifact.mjs';
 import { createReportRenderer } from './viewer-report.mjs';
+import { isArtifactSearchCurrent, loadGithubArtifactFromContext } from './viewer-load-flow.mjs';
 import { button, el } from './viewer-dom.mjs';
 
 export function startViewer(token, options = {}) {
@@ -65,7 +66,7 @@ export function startViewer(token, options = {}) {
 
   const modeBar = el('nav', 'mode-bar');
   const modePanels = { run: el('div', 'mode-panel'), install: el('div', 'mode-panel hidden'), load: el('div', 'mode-panel hidden') };
-  const message = el('div', 'message', 'Choose a mode to begin.');
+  const message = el('div', 'message');
   message.setAttribute('role', 'status');
   const report = el('section', 'report hidden');
 
@@ -75,7 +76,9 @@ export function startViewer(token, options = {}) {
       panel.classList.toggle('hidden', key !== mode);
     }
     for (const child of modeBar.children) {
-      child.classList.toggle('active', child.dataset.mode === mode);
+      const active = child.dataset.mode === mode;
+      child.classList.toggle('active', active);
+      child.setAttribute('aria-pressed', String(active));
     }
   }
 
@@ -86,6 +89,7 @@ export function startViewer(token, options = {}) {
   ]) {
     const tab = button(mode[1], `mode-tab ${mode[0] === 'run' ? 'active' : ''}`, () => setMode(mode[0]));
     tab.dataset.mode = mode[0];
+    tab.setAttribute('aria-pressed', String(mode[0] === 'run'));
     modeBar.append(tab);
   }
 
@@ -111,15 +115,17 @@ export function startViewer(token, options = {}) {
   }
 
   // --- Run Diffmagic ---
+  let runResumePolling = null;
+
   mountRunMode(modePanels.run);
   mountInstallMode(modePanels.install);
   mountLoadMode(modePanels.load);
 
   const resumed = validateRunSession(loadRunSession());
-  if (resumed?.dispatched) {
+  if (resumed?.dispatched && runResumePolling) {
     setMode('run');
     setMessage('Resuming workflow polling from the previous session…', 'info');
-    resumePolling(resumed).catch(error => setMessage(error.message, 'error'));
+    runResumePolling(resumed).catch(error => setMessage(error.message, 'error'));
   }
 
   function mountRunMode(panel) {
@@ -165,6 +171,7 @@ export function startViewer(token, options = {}) {
       }
       try {
         dispatchButton.disabled = true;
+        cancelSessionButton.disabled = true;
         report.classList.add('hidden');
         const { fullName, base, head } = await resolvePair();
         const requestId = createRequestId();
@@ -206,6 +213,7 @@ export function startViewer(token, options = {}) {
         }
       } finally {
         dispatchButton.disabled = false;
+        cancelSessionButton.disabled = false;
       }
     }
 
@@ -250,6 +258,8 @@ export function startViewer(token, options = {}) {
       clearRunSession();
     }
 
+    runResumePolling = resumePolling;
+
     async function loadArtifactsForRun(fullName, run, requestId) {
       const repository = await client.apiJson(`/repos/${encodeRepoPath(fullName)}`);
       const artifactList = await client.apiJson(`/repos/${encodeRepoPath(fullName)}/actions/runs/${run.id}/artifacts?per_page=100`);
@@ -284,13 +294,23 @@ export function startViewer(token, options = {}) {
     panel.append(labeled('Repository', repoSelect), el('div', 'field-actions', analyzeButton, installButton), results);
     populateRepoSelect(repoSelect, true);
     let lastAssessment = null;
+    let analysisSequence = 0;
+    repoSelect.addEventListener('change', () => {
+      analysisSequence += 1;
+      lastAssessment = null;
+      installButton.disabled = true;
+      results.replaceChildren();
+      setMessage('Repository changed. Analyze again before installing.', 'info');
+    });
 
     async function install() {
       if (!lastAssessment) {
         setMessage('Analyze the repository before installing.', 'warning');
         return;
       }
-      const plan = lastAssessment.plan;
+      const assessment = lastAssessment;
+      const installRepo = repoSelect.value;
+      const plan = assessment.plan;
       if (!plan.allowed) {
         setMessage(plan.message || 'Installation is blocked by the current repository state.', 'error');
         return;
@@ -305,14 +325,19 @@ export function startViewer(token, options = {}) {
         INSTALL_PERMISSIONS_NOTE,
         INSTALL_POLICY_NOTE,
         '',
-        `Proceed to install ${plan.files.length} missing file(s) on a dedicated branch for ${repoSelect.value}?`
+        assessment.initialized
+          ? `Proceed to install ${plan.files.length} missing file(s) on a dedicated branch for ${repoSelect.value}?`
+          : `Proceed to bootstrap ${plan.files.length} missing file(s) directly on the empty repository default branch (${repoSelect.value})? No pull request will be created.`
       ];
       if (!globalThis.confirm(confirmLines.join('\n'))) return;
       try {
         installButton.disabled = true;
-        const result = await executeRepositoryInstall(client, repoSelect.value, lastAssessment);
+        analyzeButton.disabled = true;
+        repoSelect.disabled = true;
+        const result = await executeRepositoryInstall(client, installRepo, assessment);
         const detail = result.pullUrl ? ` Pull request: ${result.pullUrl}` : (result.message ? ` ${result.message}` : '');
-        setMessage(`Install ${result.status}.${detail}`, result.status === 'partial' ? 'warning' : 'success');
+        const outcomeType = ['partial', 'branch-only'].includes(result.status) ? 'warning' : 'success';
+        setMessage(`Install ${result.status}.${detail}`, outcomeType);
       } catch (error) {
         if (String(error.message).includes('denied') || error.httpStatus === 403) {
           setMessage('GitHub denied Contents write or pull request creation. The installer cannot bypass repository rules; confirm your token can create branches, commits, and PRs.', 'error');
@@ -322,17 +347,23 @@ export function startViewer(token, options = {}) {
           setMessage(error.message, 'error');
         }
       } finally {
+        repoSelect.disabled = false;
+        analyzeButton.disabled = false;
         installButton.disabled = !canOfferInstall(lastAssessment?.plan);
       }
     }
 
     async function analyze() {
+      const sequence = ++analysisSequence;
+      const fullName = repoSelect.value;
       try {
         analyzeButton.disabled = true;
+        lastAssessment = null;
+        installButton.disabled = true;
         results.replaceChildren();
-        const fullName = repoSelect.value;
         if (!fullName) throw new Error('Select a repository.');
         const assessment = await analyzeRepositoryInstall(client, fullName);
+        if (sequence !== analysisSequence || repoSelect.value !== fullName) return;
         lastAssessment = assessment;
         installButton.disabled = !canOfferInstall(assessment.plan);
         const target = assessment.rows[0];
@@ -392,9 +423,9 @@ export function startViewer(token, options = {}) {
         }
         results.append(actions);
       } catch (error) {
-        setMessage(error.message, 'error');
+        if (sequence === analysisSequence) setMessage(error.message, 'error');
       } finally {
-        analyzeButton.disabled = false;
+        if (sequence === analysisSequence) analyzeButton.disabled = false;
       }
     }
   }
@@ -423,21 +454,42 @@ export function startViewer(token, options = {}) {
     );
 
     let loadContext = null;
+    let artifactSearchSequence = 0;
+
+    function invalidateArtifactSearch() {
+      artifactSearchSequence += 1;
+      loadContext = null;
+      artifactSelect.replaceChildren();
+      artifactPanel.classList.add('hidden');
+      loadArtifactButton.disabled = true;
+    }
+
+    repoInput.addEventListener('input', invalidateArtifactSearch);
+    runInput.addEventListener('input', invalidateArtifactSearch);
 
     async function findArtifacts() {
+      const sequence = ++artifactSearchSequence;
+      const requestedRepo = repoInput.value.trim();
+      const requestedRunId = runInput.value.trim();
       try {
         findButton.disabled = true;
         report.classList.add('hidden');
-        const fullName = parseRepo(repoInput.value);
-        const runId = runInput.value.trim();
+        loadContext = null;
+        artifactSelect.replaceChildren();
+        artifactPanel.classList.add('hidden');
+        loadArtifactButton.disabled = true;
+        const fullName = parseRepo(requestedRepo);
+        const runId = requestedRunId;
         if (!/^\d{1,20}$/.test(runId)) throw new Error('Enter a numeric workflow run ID.');
         const [repository, run, artifactList] = await Promise.all([
           client.apiJson(`/repos/${encodeRepoPath(fullName)}`),
           client.apiJson(`/repos/${encodeRepoPath(fullName)}/actions/runs/${encodeURIComponent(runId)}`),
           client.apiJson(`/repos/${encodeRepoPath(fullName)}/actions/runs/${encodeURIComponent(runId)}/artifacts?per_page=100`)
         ]);
+        if (sequence !== artifactSearchSequence) return;
+        if (repoInput.value.trim() !== requestedRepo || runInput.value.trim() !== requestedRunId) return;
         const artifacts = (artifactList.artifacts || []).filter(item => item.expired !== true);
-        loadContext = { repository, run, artifacts };
+        loadContext = { repository, run, artifacts, sequence };
         artifactSelect.replaceChildren();
         for (const artifact of artifacts) {
           const option = el('option');
@@ -446,33 +498,55 @@ export function startViewer(token, options = {}) {
           artifactSelect.append(option);
         }
         artifactPanel.classList.toggle('hidden', !artifacts.length);
+        loadArtifactButton.disabled = !artifacts.length;
         setMessage(artifacts.length ? `Found ${artifacts.length} artifact(s).` : 'No unexpired artifacts.', artifacts.length ? 'success' : 'warning');
       } catch (error) {
+        if (sequence !== artifactSearchSequence) return;
+        if (repoInput.value.trim() !== requestedRepo || runInput.value.trim() !== requestedRunId) return;
         setMessage(error.message, 'error');
       } finally {
-        findButton.disabled = false;
+        if (sequence === artifactSearchSequence) findButton.disabled = false;
       }
     }
 
     async function loadArtifact() {
-      if (!loadContext) return;
+      if (!loadContext) {
+        setMessage('Find artifacts for a workflow run before loading one.', 'warning');
+        return;
+      }
+      const ctx = loadContext;
       try {
         loadArtifactButton.disabled = true;
+        const fullName = parseRepo(repoInput.value);
+        const runId = runInput.value.trim();
+        if (!/^\d{1,20}$/.test(runId)) throw new Error('Enter a numeric workflow run ID.');
+        if (loadContext !== ctx || ctx.sequence !== artifactSearchSequence) {
+          throw new Error('Repository or run changed. Find artifacts again before loading.');
+        }
+        if (ctx.repository.full_name !== fullName || String(ctx.run.id) !== runId) {
+          throw new Error('Repository or run changed. Find artifacts again before loading.');
+        }
         const artifactId = Number(artifactSelect.value);
-        const listed = loadContext.artifacts.find(item => Number(item.id) === artifactId);
-        const owner = loadContext.repository.owner.login;
-        const repoName = loadContext.repository.name;
-        const metadata = await client.apiJson(`/repos/${encodeRepoPath(loadContext.repository.full_name)}/actions/artifacts/${artifactId}`);
-        if (Number(metadata.workflow_run?.id) !== Number(loadContext.run.id)) throw new Error('Artifact belongs to a different workflow run.');
-        const zipBytes = await downloadArtifactZip(client, owner, repoName, artifactId);
-        const { entries } = await parseZipBytes(zipBytes);
-        const reportData = await buildReportFromGithubArtifact({ zipBytes, entries, metadata, repository: loadContext.repository, run: loadContext.run });
-        showReport(reportData, loadContext.repository, loadContext.run);
-        setMessage(`Verified artifact ${listed.name}.`, 'success');
+        const loaded = await loadGithubArtifactFromContext({
+          client,
+          ctx,
+          artifactId,
+          getLoadContext: () => loadContext,
+          getArtifactSearchSequence: () => artifactSearchSequence,
+          buildReportFromGithubArtifact,
+          downloadArtifactZip,
+          parseZipBytes
+        });
+        if (loaded.outcome === 'stale') return;
+        showReport(loaded.reportData, ctx.repository, ctx.run);
+        setMessage(`Verified artifact ${loaded.listed.name}.`, 'success');
       } catch (error) {
+        if (!isArtifactSearchCurrent({ loadContext, ctx, artifactSearchSequence })) return;
         setMessage(error.message, 'error');
       } finally {
-        loadArtifactButton.disabled = false;
+        if (isArtifactSearchCurrent({ loadContext, ctx, artifactSearchSequence })) {
+          loadArtifactButton.disabled = false;
+        }
       }
     }
 
@@ -482,6 +556,7 @@ export function startViewer(token, options = {}) {
         report.classList.add('hidden');
         const file = zipInput.files?.[0];
         if (!file) throw new Error('Choose an artifact ZIP file.');
+        if (file.size > 50 * 1024 * 1024) throw new Error('Artifact ZIP exceeds the 50 MiB download limit.');
         const zipBytes = new Uint8Array(await file.arrayBuffer());
         const { entries } = await parseZipBytes(zipBytes);
         const repoHint = zipRepoInput.value.trim() ? parseRepo(zipRepoInput.value) : '';

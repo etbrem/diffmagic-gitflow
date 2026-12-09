@@ -56,8 +56,10 @@ function statCard(value, label) {
 
 export function createReportRenderer({ reportEl, getContext, sourceCache, client }) {
   let selected = 'all';
+  let componentSourceSequence = 0;
 
   async function renderComponentSource(component, sourcePanel) {
+    const sequence = ++componentSourceSequence;
     const { current } = getContext();
     sourcePanel.replaceChildren();
     const ranges = mergeRanges(component.locations || []);
@@ -68,15 +70,18 @@ export function createReportRenderer({ reportEl, getContext, sourceCache, client
     const beforeSha = current.report.manifest.input_references.before_sha;
     const afterSha = current.report.manifest.input_references.after_sha;
     for (const range of ranges.slice(0, 20)) {
+      if (sequence !== componentSourceSequence) return;
       const sha = range.side === 'before' ? beforeSha : afterSha;
       try {
         const source = await fetchSourceFile(client, current.repository, range.file, sha, sourceCache);
+        if (sequence !== componentSourceSequence) return;
         if (source === null) {
           sourcePanel.append(el('p', 'muted', `${range.file} is absent at the ${range.side} revision.`));
         } else {
           sourcePanel.append(makeCodeBlock(range.side === 'before' ? 'Before' : 'After', range.file, range.side, source, range.start, range.end));
         }
       } catch (error) {
+        if (sequence !== componentSourceSequence) return;
         sourcePanel.append(el('p', 'muted', `Source context unavailable: ${error.message}`));
       }
     }
@@ -151,6 +156,7 @@ export function createReportRenderer({ reportEl, getContext, sourceCache, client
       list.push(component);
       groups.set(component.kind, list);
     }
+    if (!groups.size) sidebar.append(el('p', 'muted', 'This report contains no semantic components. Use Show all changes to inspect the textual diff.'));
     for (const [kind, components] of groups) {
       const group = el('div', 'component-group');
       group.append(el('h3', '', `${CHANGE_LABEL(kind)} (${components.length})`));
@@ -166,11 +172,13 @@ export function createReportRenderer({ reportEl, getContext, sourceCache, client
     if (component) {
       detail.append(el('h2', '', component.name));
       detail.append(el('p', 'muted', `${component.changeLabel} · ${component.changeCount} semantic relationship(s)`));
+      const nodes = component.nodes || [];
       const nodeList = el('ul', 'node-list');
-      for (const node of component.nodes) {
+      for (const node of nodes) {
         nodeList.append(el('li', '', `${node.kind}: ${node.type}${node.position ? ` · ${node.position}` : ''}${node.file ? ` · ${node.file}` : ''}`));
       }
-      if (component.nodes.length) detail.append(nodeList);
+      if (nodes.length) detail.append(nodeList);
+      else detail.append(el('p', 'muted', 'No AST node metadata was included for this component.'));
       const sourcePanel = el('div', 'source-panel');
       detail.append(el('h3', '', 'Source context'));
       detail.append(sourcePanel);
@@ -184,7 +192,11 @@ export function createReportRenderer({ reportEl, getContext, sourceCache, client
     }
     const diffHeading = el('h3', '', selected === 'all' ? 'Complete diff' : selected === 'misc' ? 'Unassigned diff lines' : 'File diff and component highlighting');
     detail.append(diffHeading);
-    for (const file of data.files) detail.append(renderDiff(file, component || selected));
+    if (!data.files?.length) {
+      detail.append(el('p', 'muted', 'No changed paths or textual diff files were included in this artifact.'));
+    } else {
+      for (const file of data.files) detail.append(renderDiff(file, component || selected));
+    }
     workspace.append(sidebar, detail);
 
     const raw = el('details', 'panel raw-details');
