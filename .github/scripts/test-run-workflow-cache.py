@@ -56,6 +56,21 @@ def run_runtime_guard(script: str, root: Path, cache_hit: str) -> subprocess.Com
                           stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
 
 
+def run_maven_version_guard(script: str, root: Path, version_line: str) -> subprocess.CompletedProcess:
+    fake_bin = root / "fake-maven-bin"
+    fake_bin.mkdir(parents=True, exist_ok=True)
+    mvn = fake_bin / "mvn"
+    mvn.write_text(f"#!/bin/sh\\nprintf '%s\\\\n' '{version_line}'\\n", encoding="utf-8")
+    mvn.chmod(0o755)
+    output = root / "github-output"
+    env = os.environ.copy()
+    env.update({"PATH": f"{fake_bin}{os.pathsep}{env['PATH']}", "GITHUB_OUTPUT": str(output)})
+    result = subprocess.run(["bash", "-c", script], cwd=root, env=env, text=True,
+                            stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
+    result.output_file = output
+    return result
+
+
 def prepare_runtime_dependencies(root: Path, include_networkx: bool = True) -> None:
     maven_bin = root / "Diffmagic/runtime/apache-maven-3.8.7/bin"
     maven_bin.mkdir(parents=True, exist_ok=True)
@@ -177,6 +192,14 @@ def main() -> None:
         hit = subprocess.run(["bash", "-c", central_guard], cwd=root, env=env,
                              text=True, stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
         assert hit.returncode == 0, hit.stdout
+    maven_version_guard = extract_step_script(run_workflow, "Record Maven version for exact cache identity")
+    with tempfile.TemporaryDirectory() as tmp:
+        root = Path(tmp)
+        correct = run_maven_version_guard(maven_version_guard, root, "Apache Maven 3.8.7")
+        assert correct.returncode == 0, correct.stdout
+        assert "version=Apache-Maven-3.8.7-" in correct.output_file.read_text()
+        wrong = run_maven_version_guard(maven_version_guard, root, "Apache Maven 3.9.9")
+        assert wrong.returncode != 0 and "Expected Apache Maven 3.8.7" in wrong.stdout
     runtime_guard = extract_step_script(run_workflow, "Fail clearly if runtime dependency cache is unavailable")
     with tempfile.TemporaryDirectory() as tmp:
         root = Path(tmp)
