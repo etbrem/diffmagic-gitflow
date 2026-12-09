@@ -204,7 +204,7 @@ def main() -> None:
         root = Path(tmp)
         correct = run_maven_version_guard(maven_version_guard, root, "Apache Maven 3.8.7")
         assert correct.returncode == 0, correct.stdout
-        assert "version=Apache-Maven-3.8.7-" in correct.output_file.read_text()
+        assert "version=3.8.7" in correct.output_file.read_text()
         wrong = run_maven_version_guard(maven_version_guard, root, "Apache Maven 3.9.9")
         assert wrong.returncode != 0 and "Expected Apache Maven 3.8.7" in wrong.stdout
     runtime_guard = extract_step_script(run_workflow, "Fail clearly if runtime dependency cache is unavailable")
