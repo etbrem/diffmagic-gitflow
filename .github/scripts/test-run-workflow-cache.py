@@ -118,6 +118,10 @@ def main() -> None:
         "Diffmagic/difftastic_for_diffmagic/diffmagic.sh",
         "Diffmagic/diffmagic/novel_components.py",
         "Diffmagic/diffmagic/precompute_diffs.py",
+        ".diffmagic-central/pom.xml",
+        ".diffmagic-central/.github/scripts/materialize.py",
+        ".diffmagic-central/.github/scripts/stage-diffmagic-artifact.sh",
+        ".diffmagic-central/.central-support-sha",
     ):
         assert path in run_workflow and path in install_workflow, f"cache path mismatch: {path}"
 
@@ -133,7 +137,7 @@ def main() -> None:
         .replace("steps.source-revisions.outputs.", "steps.SOURCE.outputs.")
         .replace("steps.maven.outputs.", "steps.MAVEN.outputs.")
         .replace("steps.maven-version.outputs.", "steps.MAVEN.outputs."))
-    assert len(run_keys) == 4 and len(install_keys) == 4
+    assert len(run_keys) == 5 and len(install_keys) == 5
     assert [normalize(x) for x in run_keys] == [normalize(x) for x in install_keys], "runtime/script/compiled cache key formulas differ from install workflow"
 
     guard = extract_cache_guard(run_workflow)
@@ -147,6 +151,32 @@ def main() -> None:
         hit = run_guard(guard, root, "true", "true")
         assert hit.returncode == 0, hit.stdout
         assert "difft test binary" in hit.stdout
+    central_guard = extract_step_script(run_workflow, "Fail clearly if pinned central support files are unavailable")
+    with tempfile.TemporaryDirectory() as tmp:
+        root = Path(tmp)
+        env = os.environ.copy()
+        env.update({"CENTRAL_SUPPORT_HIT": "false", "CENTRAL_SHA": "a" * 40})
+        miss = subprocess.run(["bash", "-c", central_guard], cwd=root, env=env,
+                              text=True, stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
+        assert miss.returncode != 0 and "central support cache miss" in miss.stdout
+        for relative in (
+            ".diffmagic-central/pom.xml",
+            ".diffmagic-central/.github/scripts/materialize.py",
+            ".diffmagic-central/.github/scripts/stage-diffmagic-artifact.sh",
+        ):
+            target = root / relative
+            target.parent.mkdir(parents=True, exist_ok=True)
+            target.write_text("cached support file\\n", encoding="utf-8")
+        marker = root / ".diffmagic-central/.central-support-sha"
+        marker.write_text("b" * 40 + "\\n", encoding="utf-8")
+        env["CENTRAL_SUPPORT_HIT"] = "true"
+        mismatch = subprocess.run(["bash", "-c", central_guard], cwd=root, env=env,
+                                  text=True, stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
+        assert mismatch.returncode != 0 and "expected" in mismatch.stdout
+        marker.write_text("a" * 40 + "\\n", encoding="utf-8")
+        hit = subprocess.run(["bash", "-c", central_guard], cwd=root, env=env,
+                             text=True, stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
+        assert hit.returncode == 0, hit.stdout
     runtime_guard = extract_step_script(run_workflow, "Fail clearly if runtime dependency cache is unavailable")
     with tempfile.TemporaryDirectory() as tmp:
         root = Path(tmp)
@@ -200,8 +230,10 @@ def main() -> None:
         result = run_gate(gate, repo, sha)
         assert result.returncode != 0 and message in result.stdout, (repo, sha, result.stdout)
     assert run_gate(gate, good_repo, good_sha).returncode == 0
-    for needle in ("path: .diffmagic-central", "persist-credentials: false", "job.workflow_sha"):
+    for needle in (".diffmagic-central/pom.xml", "job.workflow_sha"):
         assert needle in run_workflow, needle
+    assert "persist-credentials: false" in install_workflow
+    assert "actions/checkout@v4" not in run_workflow, "comparison should restore central support from cache, not check it out"
     for forbidden in ("github.workflow_sha", "python3 .github/scripts/", "bash .github/scripts/"):
         assert forbidden not in run_workflow, forbidden
     print("Cache contract passed: runtime/script/compiled cache keys match, comparison has no package installation or build fallback, runtime and compiled cache misses fail clearly, cache-hit validation succeeds, workflow identity gate fails closed on empty/invalid identity.")
