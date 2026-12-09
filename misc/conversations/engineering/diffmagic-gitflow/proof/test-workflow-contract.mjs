@@ -25,9 +25,10 @@ check((template.match(/^  workflow_dispatch:/gm) || []).length === 1, 'caller-ma
 check(!/^  (push|pull_request):/m.test(template), 'caller-no-automatic-triggers', 'consumer template has no push or pull_request trigger');
 check(template.includes('options:\n          - cache\n          - compare'), 'caller-cache-and-compare-modes', 'manual workflow supports cache-only and compare modes');
 check(template.includes('prepare-cache:') && template.includes('cache_only: true'), 'caller-calls-cache-builder', 'consumer workflow calls reusable cache builder in cache-only mode');
-check(template.includes('needs: prepare-cache'), 'comparison-waits-for-cache', 'comparison job waits for cache preparation');
+check(template.includes("if: inputs.mode == 'cache'"), 'cache-mode-only-builder', 'cache builder runs only for explicit cache mode');
+check(!template.includes('needs: prepare-cache'), 'comparison-uses-existing-cache', 'comparison does not wait for cache preparation');
 check(template.includes("if: inputs.mode == 'compare'"), 'cache-only-skips-comparison', 'cache-only dispatch skips comparison job');
-check(template.includes('install-diffmagic.yml@7debca01b74ec93d75aaf62cf205b1d85bcdeaf8'), 'caller-pins-cache-builder', 'cache builder is pinned to immutable full SHA');
+check(template.includes('install-diffmagic.yml@037541ec2b7495456ab2928480786ceacbec46a4'), 'caller-pins-cache-builder', 'cache builder is pinned to immutable full SHA');
 check(template.includes('run-diffmagic.yml@e9dc4d8ac22ac07f058dc03d4ef2ca3a5cd0c5d2'), 'caller-pins-comparison', 'comparison workflow is pinned to immutable full SHA');
 check(!installer.includes('  push:') && !installer.includes('  pull_request:'), 'installer-manual-only', 'installed consumer workflow has no automatic triggers');
 check(template.includes('diffmagic-req-'), 'caller-run-name', 'consumer template exposes dispatch correlation marker');
