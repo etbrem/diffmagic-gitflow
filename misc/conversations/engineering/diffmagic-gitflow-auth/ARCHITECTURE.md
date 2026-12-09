@@ -1,245 +1,323 @@
 # Authentication and session architecture
 
-**Status:** BFF is the leading **PROPOSED** architecture. It has not been implemented or approved for deployment.
+**Status:** implementation-ready BFF proposal; NOT APPROVED and NOT IMPLEMENTED. Findings are based on the deployed `gh-pages` frontend and the live Cloudflare Worker configuration inspected on 2026-12-09.
 
-## 1. Problem statement
+## 1. Decision summary
 
-The current Pages viewer is a static frontend. GitHub OAuth code exchange occurs in a Cloudflare Worker because the GitHub App client secret cannot be exposed to browser JavaScript. The exchange Worker returns a GitHub user access token to the browser; the frontend then calls GitHub REST APIs directly.
+The preferred target is a same-origin Cloudflare Backend-for-Frontend (BFF):
 
-The token is held only in JavaScript memory in the deployed design. A full page reload destroys that memory, so the viewer asks the user to sign in again. The immediate defect is therefore token/session persistence, not a failure of GitHub OAuth itself.
+- GitHub App user authorization remains the human identity and repository-access boundary.
+- Cloudflare owns OAuth callback processing, GitHub access/refresh tokens, token refresh, encrypted token storage and a narrow GitHub API façade.
+- The browser receives only a random opaque `Secure; HttpOnly; SameSite=Lax` session cookie and ordinary viewer data.
+- A Durable Object (DO) per OAuth transaction and per session coordinates single-use callback consumption, session revocation, idempotency and refresh-token rotation.
+- The BFF exposes typed/allowlisted operations, not an arbitrary URL proxy.
+- Artifact ZIPs are fetched and streamed by the BFF; signed storage URLs and GitHub credentials never reach browser JavaScript.
+- A Cloudflare-managed custom hostname is needed for a same-origin first-party cookie. The connected account currently has no zone or custom domain.
 
-The key architecture choice is where to keep the GitHub credential:
-- Browser-held token: simplest, but JavaScript-readable and vulnerable to token theft through same-origin XSS.
-- Server-held token behind a BFF: more moving parts, but browser JavaScript never receives GitHub access/refresh tokens.
-- Browser-held token plus browser-generated proof-of-possession key: raises the bar for offline token replay but does not stop same-origin XSS from invoking the key or stealing an accessible bearer token.
+This is the leading recommendation, not a decision to implement. No Worker, DO, DNS, route, Access policy, GitHub App setting or frontend has been changed.
 
-## 2. Assessment of the proposed public-key relay
+## 2. Current production architecture and defect
 
-The brainstorm considered:
-1. Cloudflare owns a private key.
-2. Browser encrypts the GitHub token to Cloudflare's public key, with a salt or temporary value.
-3. Cloudflare decrypts and re-encrypts it to another public key.
-4. Browser decrypts the second envelope and uses the token.
-5. HMAC or another identifier prevents replay.
+The production Pages site is `https://etbrem.github.io/diffmagic-gitflow/`, served from `gh-pages` (PR #21 records base SHA `6f0be001e3c966eba7b13c5492b898370f4b6fed`).
 
-This does not provide the intended protection if the browser ultimately decrypts and uses the GitHub token:
-- Any private key delivered to public Pages JavaScript is public in practice; users can inspect the bundle/runtime and extract it.
-- If Cloudflare keeps the browser-decryption private key secret, the browser cannot decrypt the token.
-- If the token is decrypted in the browser, JavaScript must have access to the plaintext token and a successful same-origin XSS can steal it.
-- Encryption in transit is already provided by TLS. Re-wrapping a bearer token does not make it non-replayable once the browser possesses it.
-- A salt is not a replay defense. Salts are commonly used in password-based key derivation; encryption needs correct key management and a unique nonce/IV. A timestamp or nonce only helps if the verifier stores and atomically rejects re-use.
-- A static HMAC secret embedded in browser JavaScript is extractable and cannot authenticate a browser as a trusted service.
+Current flow:
 
-**Conclusion:** avoid a token relay whose final step returns the usable GitHub token to the browser. Keep the GitHub token in Cloudflare and issue the browser a separate opaque session capability.
+1. Static Pages JavaScript creates random OAuth `state` and PKCE verifier/challenge (S256), storing state/verifier in `sessionStorage`.
+2. GitHub redirects to `/auth/callback`.
+3. The callback validates state in the browser, removes the pending state/verifier, then POSTs `{code, code_verifier}` to the exchange Worker.
+4. The Worker exchanges the code at GitHub using its server-side GitHub App client secret.
+5. The Worker returns access token, expiry and refresh-token fields to the browser.
+6. The callback calls GitHub `GET /user` and initializes the viewer with the access token.
+7. The deployed viewer makes GitHub REST calls directly from the browser.
 
-## 3. Recommended BFF shape
+The deployed callback does not persist the GitHub access token. Reload destroys its JavaScript state, so another authorization is required. The current Worker also returns the refresh token to browser JavaScript even though the callback does not use it.
+
+The current `viewer-github.mjs` uses `fetch(..., redirect: 'follow')` and attaches the GitHub bearer token to GitHub API requests. The artifact ZIP endpoint redirects to temporary object storage; the browser follows that redirect. This is an established current behavior, not a BFF implementation.
+
+### Important source/documentation mismatch
+
+The live `gh-pages` viewer includes **write operations**:
+
+- workflow dispatch;
+- repository branch/ref creation;
+- Git Data API blob/tree/commit creation for empty-repository bootstrap;
+- Contents API file writes;
+- pull-request creation.
+
+The deployed `viewer-setup.mjs` checks for Actions: write, Contents: write, Pull requests: write, Workflows: write and Metadata: read. This conflicts with the parent `GITHUB_PAGES.md` description of a read-only viewer. The exact GitHub App registration permissions were not inspected and must not be inferred from the frontend checks.
+
+The BFF must either support these existing write features through explicit allowlisted operations, or the product owner must explicitly decide to remove/split them before implementation. Do not silently downgrade the contract to read-only.
+
+See [API_CONTRACT.md](API_CONTRACT.md) for the complete source-derived inventory.
+
+## 3. Target topology
 
 ```text
-Browser (static viewer)
-   │ same-origin HTTPS + opaque HttpOnly session cookie
-   ▼
-Cloudflare Worker (BFF)
-   ├── OAuth login/callback and CSRF protection
-   ├── session validation and narrow route allowlist
-   ├── GitHub token refresh/rotation
-   ├── encrypted token envelope / key versioning
-   └── GitHub REST API client (Bearer token added server-side)
-          │
-          ▼
-       api.github.com
-
-Cloudflare Durable Object (per session or user)
-   ├── session record + revocation/expiry
-   ├── encrypted access/refresh token pair
-   ├── one-time OAuth state/PKCE transaction
-   ├── CSRF secret and optional replay nonce state
-   └── serialized refresh-token rotation
+Browser: static Diffmagic viewer
+  |
+  | same-origin HTTPS; opaque HttpOnly cookie
+  | CSRF header for unsafe methods
+  v
+Cloudflare Worker: Diffmagic BFF
+  |-- /auth/login, /auth/callback
+  |-- /api/session, /api/logout
+  |-- typed GitHub API operations
+  |-- token refresh and encryption/decryption
+  |-- artifact redirect validation and streaming
+  |
+  +---- Durable Object: OAuth transaction
+  |       one-time state/PKCE consumption
+  |
+  +---- Durable Object: session
+  |       identity, expiry, revocation
+  |       encrypted token envelope
+  |       refresh lock/state machine
+  |       mutation idempotency
+  |
+  +---- GitHub API and OAuth token endpoint
+          api.github.com
+          github.com/login/oauth/access_token
 ```
 
-The browser receives only:
-- A random opaque session cookie (e.g. `__Host-dm_session`).
-- A CSRF token for state-changing requests, delivered through a response body or a same-origin readable CSRF cookie.
-- Normal viewer data from explicitly allowlisted endpoints.
+No GitHub access token, refresh token, AES key, private key or shared HMAC secret is returned to the browser. Cloudflare Access is not a substitute for GitHub authorization and should not be added as a second human login without a separate product requirement.
 
-The browser never receives GitHub access or refresh tokens, encryption keys or HMAC service secrets.
+## 4. OAuth transaction protocol
 
-### Why an opaque cookie
+### Login
 
-The cookie is a random 256-bit session handle, not a JWT containing credentials. Cloudflare looks it up in server-side state. This supports immediate server-side revocation and avoids exposing token claims to the browser. The cookie is a bearer capability, so protect it with TLS, Secure, HttpOnly, SameSite, short expiry, CSRF controls and revocation.
+1. Browser navigates to same-origin `GET /auth/login`.
+2. Worker creates:
+   - 256-bit cryptographically random `state`;
+   - PKCE verifier (43–128 URL-safe characters) and S256 challenge;
+   - short-lived browser-binding cookie `__Host-dm_oauth_bind` if one does not already exist.
+3. Worker creates a transaction DO identified by a one-way hash of state. It stores state hash, encrypted verifier, browser-binding-cookie hash, fixed callback URI, creation time and expiry (suggested 10 minutes).
+4. Worker redirects to the fixed GitHub App authorization URL with fixed client ID/redirect URI, state and PKCE S256 challenge. Request `offline_access` only if the user chooses browser-restart persistence.
+5. The browser-binding cookie is `Secure; HttpOnly; SameSite=Lax; Path=/; Max-Age=600`, with no Domain attribute. Reuse its value for concurrent tabs while valid so starting a second tab does not invalidate the first tab's transaction.
 
-Suggested attributes for a same-origin deployment:
-- `__Host-dm_session=<random>`
-- `Secure; HttpOnly; SameSite=Lax; Path=/`
-- No `Domain` attribute.
-- Idle timeout plus absolute session lifetime.
-- Rotate the session handle after login and other privilege transitions.
-- Clear cookie on logout with matching attributes and revoke server-side state.
+The transaction is server-side. Browser JavaScript does not own the verifier or callback validation.
 
-HttpOnly prevents ordinary JavaScript from reading the cookie, but it does not stop XSS from issuing authenticated same-origin requests while the page is compromised. CSP, dependency minimization and safe rendering remain necessary.
+### Callback
 
-## 4. OAuth login and callback
+1. GitHub navigates to the fixed same-origin `GET /auth/callback?code=…&state=…`.
+2. Worker validates the exact Host/path, state syntax, browser-binding cookie and transaction expiry.
+3. Transaction DO atomically checks the state/binding/status and consumes the transaction exactly once. Consumption happens **before** the upstream code exchange. A failed or ambiguous exchange requires a fresh login; the same callback is never retried.
+4. Worker exchanges the code with GitHub using the fixed client ID, server-side client secret, PKCE verifier and fixed redirect URI.
+5. Worker validates token response and expiry fields, then calls GitHub `GET /user` itself. It binds the new session to the immutable GitHub numeric user ID and login returned by GitHub, not to browser-supplied identity.
+6. Worker creates a new random 256-bit session handle, derives a session DO identity from its hash, stores the encrypted token pair and session metadata, and sends the session cookie.
+7. Worker clears the OAuth-binding cookie and redirects with 303 to a clean viewer URL. No code, state, verifier or token is placed in the redirect URL.
 
-1. Browser navigates to same-origin `/auth/login`.
-2. Worker creates cryptographically random OAuth `state` and PKCE verifier/challenge (S256).
-3. Worker stores a short-lived, single-use OAuth transaction in Durable Object storage, bound to the browser's pre-auth transaction cookie and intended callback.
-4. Worker redirects to GitHub App authorization with fixed client ID, fixed redirect URI, state and PKCE challenge.
-5. GitHub redirects to same-origin `/auth/callback`.
-6. Worker validates state, browser transaction binding, expiry and callback; atomically consumes the transaction before exchanging the code.
-7. Worker exchanges the one-time code with GitHub using the server-side App client secret and PKCE verifier.
-8. Worker validates the returned token response and calls GitHub `GET /user` server-side to bind the session to the authenticated GitHub user.
-9. Worker stores the access/refresh token pair encrypted at rest in server-side session state.
-10. Worker creates a new random session handle and sets the HttpOnly cookie; browser is redirected to the viewer.
+The callback is a top-level navigation from GitHub; do not require an `Origin` header on this GET. Validate state, PKCE and the browser-binding cookie instead. Set `Cache-Control: no-store` and `Referrer-Policy: no-referrer`; do not log query strings or callback request bodies.
 
-The authorization code is one-time, but state must still be consumed exactly once. OAuth callback errors and exchange failures should produce safe UI messages without logging codes, verifiers or tokens.
+### Atomic one-time consumption
 
-## 5. Token encryption at rest
+A callback replay, duplicate browser tab or concurrent callback must have exactly one successful transaction consume. The DO transaction should use a storage transaction to transition `pending -> consumed` and persist that transition before returning the verifier. Missing, expired, already-consumed, wrong-binding or wrong-state transactions fail closed. The authorization code is also one-time at GitHub; PKCE and server-side state are independent controls.
 
-Use authenticated encryption such as AES-256-GCM with a key held only in Worker secrets or a managed key service. Do not implement custom cryptography.
+## 5. Session cookie and CSRF protocol
 
-- Generate a fresh cryptographically random 96-bit IV for every encryption under a given AES-GCM key.
-- Store ciphertext, IV, authentication tag (or the combined WebCrypto output), algorithm and key version.
-- Use Additional Authenticated Data (AAD) to bind ciphertext to immutable context such as session ID, GitHub user ID and token type.
-- Rotate encryption keys with explicit key versions and a re-encryption/migration plan.
-- Restrict plaintext token lifetime in Worker memory; never log token values or request/response bodies containing them.
-- Keep access and refresh tokens server-side. Do not encrypt a token only to decrypt it in the browser.
+### Session cookie
 
-A salt is not a substitute for a unique AES-GCM IV. Salts are relevant to key derivation (for example, deriving a key from a password); the BFF should use a randomly generated high-entropy encryption key rather than a user password.
+Use a random opaque 32-byte session handle, base64url encoded:
 
-## 6. GitHub API proxy surface
+`__Host-dm_session=<opaque>`
 
-The Worker should expose narrow application operations, not an arbitrary URL proxy. The exact list must be derived from the current viewer code before implementation.
+Attributes:
 
-Likely operations:
-- `GET /api/me` — authenticated GitHub identity and safe session metadata.
-- `GET /api/repos/{owner}/{repo}` or a constrained repository selector.
-- `GET /api/repos/{owner}/{repo}/actions/runs/{run_id}/artifacts` — list run-scoped artifacts.
-- `GET /api/repos/{owner}/{repo}/actions/artifacts/{artifact_id}` — metadata.
-- `GET /api/repos/{owner}/{repo}/actions/artifacts/{artifact_id}/zip` — obtain/download ZIP.
-- `GET /api/repos/{owner}/{repo}/contents/{path}?ref={immutable_sha}` — source content at immutable commit.
-- Any workflow dispatch or write action only if the viewer actually needs it and after separate permission/security review. Current GitHub App is intended read-only; preserve that.
+- `Secure`
+- `HttpOnly`
+- `SameSite=Lax`
+- `Path=/`
+- no `Domain`
+- `Max-Age` only if persistent browser-restart login is selected.
 
-The Worker must:
-- Validate owner/repo, run/artifact IDs, paths, refs and query parameters.
-- Restrict methods and GitHub API routes to an allowlist.
-- Attach the GitHub bearer token only to `api.github.com`.
-- Never forward Authorization headers to redirected artifact storage hosts.
-- For ZIP download, request the GitHub artifact endpoint server-side and handle its 302. Either stream the response safely through the Worker or return a carefully validated short-lived redirect; assess response size, timeout, caching and CORS behavior.
-- Never accept arbitrary upstream URLs from the browser.
-- Return only the response fields needed by the viewer; apply no-store to sensitive/session responses.
-- Enforce request/response size and time limits.
+The cookie is a bearer capability, not a JWT and contains no user/token claims. The Worker hashes it to derive the DO ID; do not store the raw cookie value in durable storage. Rotate the handle on successful login and privilege transitions. Server-side revocation and expiry are authoritative. Return the same cookie name/path/security attributes when clearing it.
 
-The existing direct-browser proof established that the Pages browser can follow the GitHub artifact redirect and read the final storage-host response. A BFF changes that trust boundary; it must be tested independently, particularly for streaming and large ZIP behavior.
+### CSRF
 
-## 7. CSRF, origin and cookie controls
+- All application endpoints are same-origin. Do not enable cross-origin credentialed CORS.
+- For every unsafe method (POST/PUT/PATCH/DELETE), require exact `Origin` equality with the configured application origin; reject missing or unexpected Origin.
+- Require a synchronizer token in `X-CSRF-Token`. Obtain it from same-origin `GET /api/session`; derive it from the session handle with a server-only HMAC key or store it encrypted server-side. Never put the HMAC key in frontend code.
+- Check `Sec-Fetch-Site` when supplied; reject `cross-site` for unsafe methods.
+- Require JSON for JSON mutation endpoints; reject unexpected content types and oversized bodies.
+- GET/HEAD endpoints must be side-effect free.
+- Do not rely on SameSite alone or on CORS as the only CSRF control.
 
-Cookie authentication means browsers attach credentials automatically, so CSRF must be addressed:
-- Use `SameSite=Lax` and a same-origin deployment.
-- Validate `Origin` on every state-changing request; use a strict allowlist, not suffix matching.
-- Require a synchronizer CSRF token or equivalent double-submit mechanism on POST/PUT/PATCH/DELETE.
-- Reject unexpected content types and cross-site fetch metadata where appropriate.
-- Keep OAuth state/PKCE validation separate from API CSRF validation.
-- CORS should be same-origin only; do not reflect arbitrary origins or allow credentialed wildcard CORS.
-- Avoid state-changing GET endpoints.
-- Set restrictive CSP and use safe DOM rendering; HttpOnly is not an XSS cure.
+A same-origin XSS can still issue requests with the live cookie and obtain a CSRF token. HttpOnly prevents token/cookie reads; it does not neutralize XSS. Retain restrictive CSP, pinned/minimal dependencies, safe DOM text rendering and no third-party script dependencies.
 
-## 8. Replay resistance and optional proof-of-possession
+## 6. Durable Object state model
 
-There are different threats:
-1. **Duplicate request replay:** an attacker resubmits the exact signed request.
-2. **Stolen session-cookie replay:** an attacker obtains a valid cookie and uses it from another client.
-3. **XSS request abuse:** malicious same-origin JavaScript uses the live browser session.
+Use two logical DO classes (or equivalent distinct namespaces):
 
-A nonce/HMAC scheme can prevent duplicate signed requests only if the server validates the signature, timestamp, method, URI, body digest and atomically consumes the nonce. It does not stop replay of a stolen bearer cookie unless the cookie is also sender-constrained.
+### OAuth transaction DO
 
-### Baseline recommendation
+Key: SHA-256 of the random OAuth state (or another high-entropy transaction identifier).
 
-For the first BFF version, use:
-- TLS, Secure + HttpOnly + SameSite cookie.
-- Short idle and absolute expiries.
-- Server-side session revocation and rotation.
-- Strict Origin/CSRF validation.
-- Single-use OAuth state with atomic consumption.
-- Durable server-side state for refresh rotation and any request replay identifiers.
+Record:
+- schema/version;
+- state hash;
+- encrypted PKCE verifier;
+- browser-binding-cookie hash;
+- fixed redirect URI and expected callback path;
+- created/expiry timestamps;
+- status: pending or consumed.
 
-This is simpler and likely adequate for a read-only report viewer.
+The DO atomically consumes the transaction. Expired transactions are deleted or rejected. Do not put the verifier in a URL, logs or browser storage.
 
-### Optional stronger binding
+### Session DO
 
-If a concrete threat model justifies it, generate a browser key pair using WebCrypto and register the public key at login. For selected sensitive requests, require a DPoP-like proof binding:
-- HTTP method and canonical URI.
-- Session identifier or access-token hash.
-- Body hash for non-empty bodies.
-- Issued-at time, unique `jti` and optionally a server nonce.
-- Browser key thumbprint.
+Key: SHA-256 of the random session cookie handle.
 
-Durable Object atomically records/consumes each `jti` or nonce. Reject stale proofs, duplicate identifiers, mismatched method/URI/body and unknown keys.
+Record:
+- schema/version and session generation;
+- status: active, refreshing, reauth_required or revoked;
+- GitHub numeric user ID and login;
+- encrypted access-token envelope and expiry;
+- encrypted refresh-token envelope and expiry, only when persistent login is enabled;
+- created, last-used, idle-expiry and absolute-expiry timestamps;
+- CSRF derivation/version metadata;
+- mutation idempotency records (key, canonical request hash, state/result, expiry);
+- refresh operation ID and state when refresh is in progress.
 
-A non-extractable WebCrypto private key can make offline key extraction harder, but same-origin XSS can still invoke it to sign malicious requests. It is not a substitute for CSP, CSRF controls or short sessions. Do not add this complexity without a specific threat model.
+DO storage is private to the Worker binding. Keep records small; store no report ZIPs or source files. Enforce idle and absolute expiry on every request and revoke/delete expired sessions. DO alarms can clean up stale records, but correctness must not depend on cleanup running.
 
-## 9. Durable Object state and refresh rotation
+Use DO storage transactions for state transitions and idempotency. An in-memory promise queue alone is not durable coordination and must not be the only replay/refresh control.
 
-A Durable Object per session (or per GitHub user with separate sessions) can coordinate:
-- OAuth transaction state and one-time consumption.
-- Session handle lookup, user binding, expiry, last-used timestamp and revocation.
-- Encrypted access/refresh token pair.
-- Key version and token expiry.
-- CSRF secret.
-- Optional DPoP public-key thumbprint and bounded replay state.
+## 7. AES-GCM token encryption at rest
 
-Use Durable Object transactions/strong consistency for one-time state consumption and refresh serialization. Avoid a single global hot object if per-session or sharded objects meet the access pattern.
+Use WebCrypto AES-256-GCM with a random high-entropy 256-bit key stored only as a Worker secret or through a managed key service. Do not implement custom cryptography.
 
-GitHub expiring user tokens use a short-lived access token (documented default: 8 hours) and a longer-lived refresh token (documented: 6 months when requested); refreshing rotates the pair and invalidates the previous refresh token. Only request `offline_access` if persistent login is an explicit product requirement.
+Envelope (conceptual):
+- version and algorithm identifier (`A256GCM`);
+- key ID/version;
+- fresh random 96-bit IV;
+- ciphertext including the GCM authentication tag.
 
-Refresh sequence:
-1. Lock/serialize refresh for the session.
-2. Read and decrypt current pair.
-3. Refresh at GitHub.
-4. Persist the new access/refresh pair atomically before returning success.
-5. On concurrent requests, other requests wait and use the newly persisted pair.
-6. If GitHub rotates successfully but the Worker crashes before persistence, the old refresh token may already be invalid. Treat this as a recoverable reauthorization condition; do not assume the old token can be retried.
+For every encryption, generate a new IV. Never reuse an IV with the same key. Bind ciphertext with Additional Authenticated Data (AAD), for example a canonical encoding of application name, session hash, GitHub user ID, token type (access/refresh), schema version and key ID. AAD prevents ciphertext from being moved between sessions, users or token types.
 
-Need verify GitHub's current exact refresh response/error behavior and expiration semantics during implementation planning.
+Store the access and refresh tokens as separate envelopes. Encrypt the PKCE verifier while the short-lived transaction exists. Never log plaintext or ciphertext envelopes in ordinary request logs. Keep plaintext token lifetime in Worker memory as short as practical.
 
-## 10. Logout, revocation and expiry
+Key rotation:
+1. Add a new key version without removing the old key.
+2. On read, decrypt with the recorded key ID.
+3. Re-encrypt with a fresh IV under the new key and atomically update the envelope.
+4. Migrate remaining active records or let them expire.
+5. Remove an old key only after no live record depends on it.
+6. If a key is lost or authentication fails, invalidate the affected session and require reauthorization; never bypass GCM authentication.
 
-- Logout revokes the server-side session and clears the cookie.
-- Session idle and absolute expiry are checked server-side on every request.
-- Invalid/revoked GitHub authorization should invalidate the session and require reauthorization.
-- Provide an explicit user-facing sign-out and a clear expiry/reconnect message.
-- GitHub App authorization revocation at GitHub must be detected through failed API/refresh operations; decide whether to support an explicit revocation API call or rely on user revocation at GitHub.
-- Do not rely on IP address or User-Agent binding as authentication factors; they are unstable and spoofable.
+A salt is not an AES-GCM IV and does not prevent replay. No password-derived key is needed.
 
-## 11. Hosting and same-origin options
+## 8. Refresh-token rotation and crash recovery
 
-Current frontend origin is `https://etbrem.github.io/diffmagic-gitflow/`; the Worker is on `workers.dev`. Those are different sites/origins, so an HttpOnly session cookie on the Worker hostname is not a same-origin cookie for Pages. Cross-site cookies require `SameSite=None; Secure` and are increasingly constrained by third-party-cookie policies.
+GitHub App user access tokens expire after eight hours by default; refresh tokens expire after six months. A successful refresh returns a new access/refresh pair and invalidates the previous pair. Request `offline_access` only when the user has explicitly selected browser-restart persistence. See [GitHub refresh-token documentation](https://docs.github.com/en/apps/creating-github-apps/authenticating-with-a-github-app/refreshing-user-access-tokens).
 
-Preferred options:
+Per-session refresh state machine:
 
-**Option A — Cloudflare Worker route in front of the existing Pages origin**
-- Put a user-owned custom hostname/domain on Cloudflare.
-- Route the hostname through a Worker.
-- Worker serves/forwards static assets from the existing GitHub Pages origin and handles `/auth/*` and `/api/*` itself.
-- Cookie is first-party and same-origin.
-- Preserves GitHub Pages as the static content source, but requires careful origin routing, cache rules, path handling, error behavior and deployment coordination.
+1. Before expiry (with a small safety margin), a request asks the session DO to refresh.
+2. DO atomically transitions active -> refreshing with an operation ID and persisted start time. Only one refresh attempt may be in flight for a session.
+3. Worker decrypts the current refresh token and calls GitHub's fixed token endpoint.
+4. On a valid success response, Worker encrypts both new tokens with fresh IVs and atomically commits both envelopes, expiry values and active status.
+5. Concurrent requests wait for the same refresh result or return a retryable response; they must not submit the old refresh token again.
+6. If GitHub clearly returns `bad_refresh_token` or the refresh token is expired/revoked, mark reauth_required.
+7. If the request times out, the Worker crashes, or persistence fails after GitHub may have consumed the old refresh token, the outcome is ambiguous. Persist/retain a refresh-in-doubt state and fail closed to reauthorization. **Do not retry the old refresh token.**
 
-**Option B — Cloudflare Workers Static Assets**
-- Deploy the static frontend as Worker static assets.
-- Same Worker handles static assets, auth and API routes.
-- Cleaner same-origin topology and fewer origin-proxy concerns.
-- Changes the frontend hosting/deployment pipeline and reduces GitHub Pages' role.
+There is no atomic transaction spanning GitHub and DO storage. The crash window cannot be eliminated by a DO transaction. The safe recovery is reauthorization, not speculative retry. Test failures before request send, after provider acceptance, before storage commit and after commit.
 
-The `github.io` domain itself is not under the user's Cloudflare zone and cannot simply be given a same-origin Worker route. A custom domain under a Cloudflare-managed zone is needed for Option A or B. Confirm domain ownership and DNS constraints before selecting.
+## 9. Session lifetime, logout and revocation
 
-## 12. Migration strategy (proposal)
+### Session expiry
 
-1. Inspect current Worker source, secrets/bindings, Cloudflare Access settings and deployment pipeline.
-2. Inventory actual frontend GitHub API calls and response shapes.
-3. Add a new BFF hostname/custom domain and session storage in a non-production environment.
-4. Implement login/callback/session endpoints and test OAuth state, cookie, CSRF, expiry and revocation.
-5. Add only the required GitHub API proxy routes; validate ZIP streaming/redirects and immutable Contents reads.
-6. Adapt frontend behind a feature flag/config boundary; do not send tokens to browser.
-7. Run multi-account authorization tests, unauthorized repo tests, refresh rotation and failure-injection tests.
-8. Canary with a test repository/user; keep the current Pages + exchange Worker path available for rollback until acceptance.
-9. Migrate production hostname only after explicit approval and a tested rollback.
+Check both idle and absolute expiry server-side on every request. Touch last-used only for authenticated activity, with throttling to avoid a write on every static asset. Cookie expiry is a client convenience; server expiry is authoritative.
 
-No steps above are authorized for execution by this document.
+The actual idle and absolute values remain a product decision. Do not silently select six-month sessions merely because GitHub refresh tokens last six months.
+
+### Logout
+
+Normal `POST /api/logout`:
+1. Validate Origin and CSRF.
+2. Mark the session revoked atomically.
+3. Delete encrypted token envelopes and idempotency data according to retention policy.
+4. Clear the cookie with matching attributes.
+5. Return success even if the browser subsequently loses the response; repeated logout is idempotent.
+
+Local logout should not automatically revoke the user's entire GitHub App authorization. GitHub's `DELETE /applications/{client_id}/grant` deletes the grant and all tokens for that app/user, which may affect other sessions or integrations. If desired, offer a separate, explicitly confirmed “Disconnect GitHub App” action. GitHub documents token and grant revocation at [REST API: OAuth authorizations](https://docs.github.com/en/rest/apps/oauth-applications).
+
+If GitHub returns 401 or the user revokes the App authorization, invalidate the session and require login. A 403/404 for a repository must not be interpreted as global token revocation.
+
+### Session recovery
+
+- Reload: restore via cookie and `GET /api/session`; no OAuth redirect if session is active.
+- New tab: same cookie is sent, so the session is shared.
+- Browser restart: depends on the explicit persistence choice below.
+- Expired/revoked: clear cookie and show a sign-in prompt.
+- DO unavailable: fail closed; do not fall back to a browser token or unauthenticated GitHub API.
+- Logout response lost: subsequent request sees revoked/expired session and clears the cookie.
+
+## 10. DPoP-style proof-of-possession assessment
+
+**Recommendation: do not implement DPoP-like proof in the first BFF version.**
+
+It is not required to protect the GitHub token because the token never leaves Cloudflare. The browser's cookie is protected by HttpOnly, Secure, SameSite, strict Origin validation, synchronizer CSRF, TLS, expiry and server-side revocation.
+
+DPoP-style proof could reduce off-device replay if an attacker somehow obtains the opaque cookie but not the browser private key. It adds key registration, signing, canonical URI/method/body binding, nonce issuance, clock skew, durable `jti` replay storage and recovery complexity. A non-extractable WebCrypto key still can be invoked by same-origin XSS; it does not stop an active XSS from issuing requests.
+
+Use durable idempotency for mutation semantics and one-time DO consumption for OAuth callbacks; these address concrete duplicate-operation/replay problems. Revisit DPoP only if a threat model demonstrates that stolen-cookie replay is a material residual risk or the application becomes higher impact.
+
+## 11. Hosting options
+
+The existing Pages host `github.io` is not a zone in the connected Cloudflare account. A cookie on `workers.dev` is not same-origin with Pages, and third-party cookie behavior is not an acceptable foundation.
+
+The connected Cloudflare account inspection found:
+- zero active zones;
+- no Worker custom domains;
+- no Worker custom-domain bindings;
+- a configured `workers.dev` subdomain only.
+
+This does not rule out a domain owned elsewhere or a zone in another account. The user must identify/approve one before implementation.
+
+### Option A — Worker route in front of GitHub Pages
+
+Requirements:
+- a user-owned domain/zone active in Cloudflare;
+- DNS record for the Pages custom hostname, proxied through Cloudflare;
+- Worker route covering the hostname/path;
+- GitHub Pages configured for the custom hostname;
+- Worker handles `/auth/*` and `/api/*`, and forwards static requests to the Pages origin.
+
+Advantages: retains the current GitHub Pages publishing flow and offers a simple fallback to the Pages origin. Risks: origin routing, cache behavior, host/path handling, Pages custom-domain setup and avoiding redirect loops must be verified.
+
+Cloudflare Routes are for Workers in front of an existing origin and require a proxied DNS record. See [Routes](https://developers.cloudflare.com/workers/configuration/routing/routes/) and [Custom Domains](https://developers.cloudflare.com/workers/configuration/routing/custom-domains/).
+
+### Option B — Workers Static Assets
+
+Deploy static viewer files as Worker static assets, with the BFF in the same Worker and hostname. Configure Worker-first handling for `/auth/*` and `/api/*`; serve other paths through the asset binding. Configure an explicit not-found policy appropriate for the current multi-page site.
+
+Advantages: single origin/deployment, no Pages origin proxy, clean same-origin cookie and routing. Costs: adapt the build/publish workflow and keep a verified static asset release. Cloudflare documents selective Worker-first routing and asset fallback in [Workers Static Assets](https://developers.cloudflare.com/workers/static-assets/).
+
+### Recommendation
+
+Prefer Workers Static Assets if the user accepts moving static hosting/deployment. Prefer a Worker route if preserving GitHub Pages publishing is a strong requirement and the domain/DNS setup is available. No domain, DNS, route or hosting migration has been created.
+
+## 12. Staged migration and rollback
+
+1. **Freeze/record current baseline.** Keep current `gh-pages`, OAuth exchange Worker, GitHub App and Pages URL untouched. Record deployed SHA and a working sign-in/artifact/source smoke test.
+2. **Resolve product decisions.** Domain/zone, browser-restart persistence, whether setup/write features remain, session lifetime and hosting option.
+3. **Prepare isolated staging.** Use a separate Worker script and DO namespace, separate encryption keys, and a staging hostname under an approved Cloudflare zone. Do not overwrite the exchange Worker. Staging OAuth callback configuration must be explicitly approved; if the existing GitHub App cannot safely support a second callback, use a separately approved test App.
+4. **Implement and unit-test server state first.** DO transaction consume, cookie parsing/rotation, AES-GCM envelope/key rotation, expiry, CSRF and idempotency. No GitHub token returned to test browser.
+5. **Implement GitHub API façade.** Read endpoints first; then separately reviewed write endpoints. Validate repository path, IDs, SHA refs, query parameters, bodies and permission errors. Implement ZIP redirect validation/streaming.
+6. **Staging browser acceptance.** Test login, reload, multiple tabs, chosen restart semantics, unauthorized repositories, artifact ZIP redirect, immutable Contents SHA, source rendering and logout.
+7. **Refresh/failure testing.** Test concurrent refresh, rotation, provider 401/403, invalid refresh token, crash window, DO outage and ambiguous network failure. Confirm reauthorization behavior.
+8. **Canary without replacing Pages.** Keep existing `github.io` viewer and exchange Worker fully operational. Test new hostname with a test user/repository and compare results.
+9. **Explicit cutover approval.** Only after security tests and UX acceptance, publish static assets to the selected host, update the approved callback/hostname configuration and direct users to the new origin.
+10. **Rollback.** Keep `gh-pages` and the old exchange Worker intact. Roll back the new hostname route/origin to the Pages origin or direct users back to the existing `github.io` site. Old-origin sessions are separate; users may need to sign in again. Revoke new BFF sessions and preserve sanitized diagnostics. Do not delete the old Worker or Pages assets until the rollback window is accepted.
+
+The current viewer remains the rollback path throughout. No stage above is authorized for execution by this research task.
+
+## 13. Open user decisions
+
+1. Which domain and Cloudflare zone does the user own/control and want to use? The connected account currently has none.
+2. Should authentication survive a full browser restart, or only reloads and new tabs while the browser session remains open? This controls persistent cookie `Max-Age` and whether `offline_access`/refresh tokens are required.
+3. Should the existing workflow dispatch and repository-install/setup features remain? They currently require write operations and conflict with the parent docs' read-only description.
+4. If persistent login is wanted, what idle timeout and absolute session lifetime are acceptable?
+5. Is preserving GitHub Pages deployment more important than simplifying hosting with Workers Static Assets?
+6. Should normal logout revoke only the BFF session (recommended), or should there also be a separate explicit GitHub App authorization-disconnect action?
+7. Is a separate staging GitHub App acceptable if the existing App callback configuration cannot support safe staging?
+
