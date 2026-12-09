@@ -128,7 +128,7 @@ export function createReportRenderer({ reportEl, getContext, sourceCache, client
     } else {
       header.append(el('p', 'muted', 'Loaded from a local artifact ZIP (no workflow run metadata).'));
     }
-    header.append(el('p', 'revision-line', `${data.manifest.input_references.before_sha}  →  ${data.manifest.input_references.after_sha}`));
+    header.append(el('p', 'revision-line', `Before: ${data.manifest.input_references.before_sha}  →  After: ${data.manifest.input_references.after_sha}`));
     header.append(el('p', 'muted', `Artifact: ${data.metadata?.name || data.manifest.artifact_name}`));
 
     const summary = el('section', 'panel');
