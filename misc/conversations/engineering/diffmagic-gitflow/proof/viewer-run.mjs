@@ -6,7 +6,7 @@ import {
   CONSUMER_WORKFLOW_FILENAME,
   REQUEST_ID_RE,
   RUN_SESSION_STORAGE_KEY
-} from './viewer-config.mjs';
+} from './viewer-config.mjs?v=22d84a0417aa8adf1b68e976587194b430af2d80';
 import { encodeRepoPath } from './viewer-github.mjs';
 
 export const RUN_TITLE_PREFIX = 'diffmagic-req-';
