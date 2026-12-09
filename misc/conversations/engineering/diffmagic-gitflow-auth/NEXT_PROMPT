@@ -1,4 +1,4 @@
-Continue the Diffmagic GitHub Pages authentication/session investigation.
+Continue the Diffmagic GitHub Pages authentication/session architecture investigation.
 
 Repository: `etbrem/diffmagic-gitflow`
 Workspace: `misc/conversations/engineering/diffmagic-gitflow-auth/`
@@ -13,28 +13,32 @@ Documentation PR: #22 (open draft; verify current status/head).
 - DECISIONS.md and EVIDENCE.md
 - Parent workspace GITHUB_PAGES.md, SECURITY.md and current deployed `gh-pages` auth/viewer source.
 
+## User decisions already recorded
+
+1. Use a dedicated Worker hostname under the existing `etbrem3.workers.dev` namespace, following `vps1.etbrem3.workers.dev` and `omb.etbrem3.workers.dev`. A provisional candidate is `diffmagic-gitflow.etbrem3.workers.dev`; check for collision before implementation. No custom domain/zone is required.
+2. Prefer persistent login across browser restarts. Keep GitHub access/refresh tokens server-side; issue a persistent opaque HttpOnly cookie. Exact idle/absolute lifetime still needs approval.
+3. Preserve current workflow dispatch and repository setup/install write features in the initial BFF. Making them optional and reducing permissions is future work.
+4. Keep GitHub Pages as the static publishing origin. The Worker handles `/auth/*` and `/api/*`, and reverse-proxies static requests to the Pages project. Continue publishing frontend updates by pushing to GitHub.
+5. Continue using GitHub user authorization as the repository-access boundary; never use a broad installation token.
+
 ## Current verified position
 
 - Deployed Worker `diffmagic-exchange-poc` is exchange-only, returns access and refresh token fields to browser JS, has no session/API proxy/DO, and its Access app policy is bypass-everyone.
-- Deployed frontend performs both read and write GitHub operations; do not assume it is read-only.
+- Deployed frontend performs both read and write GitHub operations; preserve those operations in the BFF contract.
 - PR #21 is an unmerged draft `sessionStorage` workaround; leave it untouched.
 - PR #22 is the documentation PR; do not merge without explicit approval.
-- Connected Cloudflare account has no active zones/custom Worker domains.
-- Leading proposal is same-origin BFF with opaque HttpOnly cookie, server-side AES-GCM token envelopes, DO-coordinated OAuth/session/refresh state, typed GitHub API allowlist and bounded artifact streaming.
+- The connected Cloudflare account has the `etbrem3` workers.dev namespace but no active zones/custom Worker domains. This is not a blocker for the selected workers.dev-origin reverse-proxy approach.
 - DPoP is deferred; baseline cookie/CSRF/Origin and durable idempotency are recommended.
 
 ## Next task
 
-Present the remaining product decisions to the user and resolve them before implementation planning:
-1. Which user-owned domain/Cloudflare zone should host the same-origin viewer+BFF?
-2. Should sign-in survive full browser restarts, or only reloads/new tabs within the browser session?
-3. Should workflow dispatch and repository-install/setup write features remain?
-4. What idle and absolute session lifetimes are acceptable?
-5. Keep GitHub Pages behind a Worker route, or move static assets to Workers Static Assets?
-6. Should logout revoke only the local BFF session, with GitHub App disconnect as a separate explicit action?
-
-After answers, refine the final deployment and permission plan. Do not implement until separately authorized.
+1. Refine persistent-session defaults and ask the user to approve idle/absolute lifetime (suggested 30-day idle / 180-day absolute, capped by GitHub refresh-token expiry).
+2. Confirm logout semantics: local BFF-session revocation for normal logout; separate explicit GitHub App disconnect.
+3. Confirm whether a separate staging GitHub App is acceptable if the existing callback configuration cannot safely support staging.
+4. Recheck the complete Pages path/base-URL/asset/redirect behavior so the Worker reverse-proxy design is precise.
+5. Reconcile the parent GITHUB_PAGES.md read-only statement with the deployed write-capable viewer.
+6. After the specification is complete, wait for explicit implementation approval. Do not implement as part of this task.
 
 ## Hard restrictions
 
-No code or Worker/DO changes, DNS, custom domain, route, Cloudflare Access changes, GitHub App registration changes or deployment. No PR merges/closures. Never reveal secrets. Preserve current Pages/exchange path as the rollback baseline. Use the actual GitHub user token as the repository-access boundary; never use a broad installation token.
+No code or Worker/DO changes, DNS, custom domain, route, Cloudflare Access changes, GitHub App registration changes or deployment. No PR merges/closures. Never reveal secrets. Preserve current Pages/exchange path as rollback baseline. Do not replace user authorization with a broad installation token.
