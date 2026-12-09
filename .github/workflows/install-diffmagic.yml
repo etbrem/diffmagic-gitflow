@@ -160,12 +160,6 @@ jobs:
           echo "$MAVEN_HOME/bin" >> "$GITHUB_PATH"
           echo "PYTHONPATH=$PYTHON_SITE_PACKAGES${PYTHONPATH:+:$PYTHONPATH}" >> "$GITHUB_ENV"
 
-      - name: Install Rust 1.75.0 when Difftastic needs building
-        if: steps.difftastic-cache.outputs.cache-hit != 'true'
-        uses: dtolnay/rust-toolchain@master
-        with:
-          toolchain: "1.75.0"
-
       - name: Resolve exact public source revisions
         id: source
         shell: bash
@@ -241,6 +235,12 @@ jobs:
         with:
           path: Diffmagic/difftastic_for_diffmagic/target/release/difft
           key: ${{ runner.os }}-${{ runner.arch }}-difftastic-release-v1-rust-1.75.0-${{ steps.source.outputs.difftastic_revision }}-${{ steps.source.outputs.difftastic_cache_fingerprint }}
+
+      - name: Install Rust 1.75.0 when Difftastic needs building
+        if: steps.difftastic-cache.outputs.cache-hit != 'true'
+        uses: dtolnay/rust-toolchain@master
+        with:
+          toolchain: "1.75.0"
 
       - name: Install Difftastic build prerequisites on cache miss
         if: steps.difftastic-cache.outputs.cache-hit != 'true'
