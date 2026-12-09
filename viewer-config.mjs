@@ -9,10 +9,8 @@ export const CENTRAL_SLUG = 'etbrem/diffmagic-gitflow';
 export const REUSABLE_WORKFLOW_PATH = '.github/workflows/run-diffmagic.yml';
 export const CONSUMER_WORKFLOW_FILENAME = 'diffmagic.yml';
 
-export const CONFIGURED_CONSUMER_REPOS = [
-  { fullName: 'etbrem/tmptest', notes: 'Populated Java consumer test repository.' },
-  { fullName: 'etbrem/tmptest2', notes: 'Initialized Java consumer repository for the manual-dispatch POC.' }
-];
+// No account-specific consumer repositories are hard-coded in the public viewer.
+export const CONFIGURED_CONSUMER_REPOS = [];
 
 export const RUN_SESSION_STORAGE_KEY = 'dm_viewer_run_session_v1';
 export const CACHE_SESSION_STORAGE_KEY = 'dm_viewer_cache_session_v1';
