@@ -5,7 +5,7 @@ import {
   consumerWorkflowTemplate,
   formatPreflightSummary
 } from './viewer-install.mjs';
-import { CENTRAL_WORKFLOW_SHA, CONSUMER_WORKFLOW_FILENAME } from './viewer-config.mjs';
+import { CENTRAL_INSTALL_WORKFLOW_SHA, CENTRAL_WORKFLOW_SHA, CONSUMER_WORKFLOW_FILENAME } from './viewer-config.mjs';
 
 const failures = [];
 const check = (ok, name, detail) => {
@@ -16,7 +16,8 @@ const check = (ok, name, detail) => {
 const template = consumerWorkflowTemplate();
 const target = `.github/workflows/${CONSUMER_WORKFLOW_FILENAME}`;
 
-check(template.includes(`run-diffmagic.yml@${CENTRAL_WORKFLOW_SHA}`), 'template-pin', 'consumer template pins reusable workflow SHA');
+check(template.includes(`run-diffmagic.yml@${CENTRAL_WORKFLOW_SHA}`), 'template-pin', 'consumer template pins comparison workflow SHA');
+check(template.includes(`install-diffmagic.yml@${CENTRAL_INSTALL_WORKFLOW_SHA}`), 'template-cache-pin', 'consumer template pins cache builder workflow SHA');
 
 const missing = classifyInstallation({});
 check(missing[0].file.status === 'missing', 'classify-missing', 'detects missing workflow');
