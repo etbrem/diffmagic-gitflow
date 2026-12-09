@@ -2,6 +2,7 @@ import {
   ARTIFACT_PREFIX_RE,
   CENTRAL_SLUG,
   CENTRAL_WORKFLOW_SHA,
+  CACHE_SESSION_STORAGE_KEY,
   CONSUMER_WORKFLOW_FILENAME,
   REQUEST_ID_RE,
   RUN_SESSION_STORAGE_KEY
@@ -26,13 +27,16 @@ export function artifactPrefixForRequest(requestId) {
   return normalized;
 }
 
-export function buildDispatchInputs({ beforeSha, afterSha, requestId }) {
+export function buildDispatchInputs({ beforeSha, afterSha, requestId, mode = 'compare' }) {
   if (!REQUEST_ID_RE.test(requestId)) throw new Error('Invalid correlation request ID.');
-  return {
-    before: beforeSha,
-    after: afterSha,
-    request_id: requestId
-  };
+  if (!['cache', 'compare'].includes(mode)) throw new Error('Invalid Diffmagic workflow mode.');
+  const inputs = { mode, request_id: requestId };
+  if (mode === 'compare') {
+    if (!beforeSha || !afterSha) throw new Error('Compare mode requires before and after commit SHAs.');
+    inputs.before = beforeSha;
+    inputs.after = afterSha;
+  }
+  return inputs;
 }
 
 export function expectedRunTitle(requestId) {
@@ -179,12 +183,55 @@ export function finalizeDispatchSession(pendingSession, postResult) {
   };
 }
 
-export async function prepareConsumerDispatch(client, fullName, { beforeSha, afterSha, requestId, dispatchRef = '' }) {
+export async function prepareConsumerDispatch(client, fullName, { beforeSha, afterSha, requestId, mode = 'compare', dispatchRef = '' }) {
   const { repository, ref } = await resolveDispatchRef(client, fullName, dispatchRef);
   const dispatchRefSha = await resolveDispatchRefHeadSha(client, fullName, ref);
   const workflow = await findWorkflowByFilename(client, fullName, CONSUMER_WORKFLOW_FILENAME);
-  const inputs = buildDispatchInputs({ beforeSha, afterSha, requestId });
+  const inputs = buildDispatchInputs({ beforeSha, afterSha, requestId, mode });
   return { repository, ref, dispatchRefSha, workflow, inputs };
+}
+
+export async function prepareConsumerCacheDispatch(client, fullName, { requestId, dispatchRef = '' }) {
+  return prepareConsumerDispatch(client, fullName, { requestId, mode: 'cache', dispatchRef });
+}
+
+export function buildPendingCacheSession({ fullName, requestId, workflowId, dispatchRef, dispatchRefSha, dispatchedAt = new Date().toISOString() }) {
+  return {
+    fullName,
+    requestId,
+    mode: 'cache',
+    dispatched: true,
+    dispatchPending: true,
+    dispatchedAt,
+    workflowRunId: null,
+    workflowId,
+    dispatchRef,
+    dispatchRefSha
+  };
+}
+
+export function saveCacheSession(session) {
+  sessionStorage.setItem(CACHE_SESSION_STORAGE_KEY, JSON.stringify(session));
+}
+
+export function loadCacheSession() {
+  try {
+    const raw = sessionStorage.getItem(CACHE_SESSION_STORAGE_KEY);
+    return raw ? JSON.parse(raw) : null;
+  } catch {
+    return null;
+  }
+}
+
+export function clearCacheSession() {
+  sessionStorage.removeItem(CACHE_SESSION_STORAGE_KEY);
+}
+
+export function validateCacheSession(session) {
+  if (!session || typeof session !== 'object') return null;
+  if (session.mode !== 'cache' || !session.requestId || !REQUEST_ID_RE.test(session.requestId)) return null;
+  if (!session.fullName || typeof session.fullName !== 'string' || !session.dispatchedAt) return null;
+  return session;
 }
 
 export async function postConsumerDispatch(client, fullName, prepared) {
