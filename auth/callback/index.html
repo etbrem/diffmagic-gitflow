@@ -4,75 +4,12 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width,initial-scale=1">
   <meta name="referrer" content="no-referrer">
-  <title>Diffmagic · Report viewer</title>
-  <link rel="stylesheet" href="../../viewer.css?v=4804b486c024c9bded8c691eb0cd84fc6eaa39da">
+  <title>Diffmagic · Sign in</title>
 </head>
 <body>
-  <main id="app" class="viewer-shell">
-    <p>Completing GitHub sign-in…</p>
+  <main>
+    <h1>OAuth callback moved</h1>
+    <p>OAuth callbacks are processed by the Cloudflare Worker. Return to the Worker-hosted viewer and sign in again.</p>
   </main>
-  <script type="module">
-    import * as Config from '../auth-config.js';
-    import { startViewer } from '../../viewer.js?v=f5c56a68d49ebce6f8b4c2a11a167d1fbd221819';
-
-    const root = document.getElementById('app');
-    const showError = message => {
-      root.replaceChildren();
-      const heading = document.createElement('h1');
-      heading.textContent = 'Unable to open Diffmagic';
-      const detail = document.createElement('p');
-      detail.textContent = message;
-      const link = document.createElement('a');
-      link.href = '../';
-      link.textContent = 'Return to sign-in';
-      root.append(heading, detail, link);
-    };
-
-    async function main() {
-      const query = new URLSearchParams(location.search);
-      const code = query.get('code');
-      const state = query.get('state');
-      const oauthError = query.get('error');
-      history.replaceState(null, '', location.pathname);
-      if (oauthError) return showError('GitHub authorization was not completed: ' + oauthError);
-
-      const expectedState = sessionStorage.getItem('dm_oauth_state');
-      const verifier = sessionStorage.getItem('dm_oauth_verifier');
-      sessionStorage.removeItem('dm_oauth_state');
-      sessionStorage.removeItem('dm_oauth_verifier');
-      if (!code || !state || !expectedState || !verifier) return showError('No valid sign-in is in progress.');
-      if (state !== expectedState) return showError('OAuth state mismatch. Sign-in was refused.');
-
-      let response;
-      try {
-        response = await fetch(Config.EXCHANGE_URL, {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ code, code_verifier: verifier })
-        });
-      } catch {
-        return showError('The authorization exchange service could not be reached.');
-      }
-      const tokenData = await response.json().catch(() => ({}));
-      if (!response.ok || typeof tokenData.access_token !== 'string' || !tokenData.access_token) {
-        return showError('GitHub authorization exchange failed (' + response.status + ').');
-      }
-
-      const token = tokenData.access_token;
-      const userResponse = await fetch('https://api.github.com/user', {
-        headers: { Accept: 'application/vnd.github+json', 'X-GitHub-Api-Version': '2022-11-28', Authorization: `Bearer ${token}` }
-      });
-      if (!userResponse.ok) return showError('GitHub rejected the new user token (' + userResponse.status + ').');
-      const user = await userResponse.json();
-      startViewer(token, {
-        root,
-        userLogin: typeof user.login === 'string' ? user.login : '',
-        onSignOut: () => location.assign('../'),
-        onUnauthorized: () => location.assign('../')
-      });
-    }
-
-    main().catch(error => showError(error && error.message ? error.message : 'Unexpected sign-in error.'));
-  </script>
 </body>
 </html>
