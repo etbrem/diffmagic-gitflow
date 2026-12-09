@@ -6,7 +6,7 @@ This proof is deliberately isolated from production workflows and the Diffmagic 
 
 ## What this proof does and does not establish
 
-- Establishes, if it passes: browser-side CORS/preflight behavior for the REST endpoints used, redirect-following behavior of `fetch()`, readability of the final storage-host response, in-browser ZIP parsing/inflation, immutable Contents API reads, and denial for unauthorized users.
+- Establishes, if it passes: browser-side CORS/preflight behavior for the REST endpoints used, redirect-following behavior of `fetch()`, readability of the final storage-host response, in-browser ZIP parsing/inflation, and immutable Contents API reads. It does **not** establish denial for unauthorized users; that test is deferred and requires a second GitHub account.
 - Does not establish: the viewer UI, report-projection correctness, Check Run publishing, or the full multi-user/revocation matrix. The exchange Worker, token lifetime handling and self-checkout fix have separate evidence in [GITHUB_PAGES.md](GITHUB_PAGES.md), [CHECK_RUN_PUBLISHER.md](CHECK_RUN_PUBLISHER.md) and [SELF_CHECKOUT_PROPOSAL.md](SELF_CHECKOUT_PROPOSAL.md).
 
 Related documents: [GITHUB_PAGES.md](GITHUB_PAGES.md), [DISTRIBUTION.md](DISTRIBUTION.md), [REPORT_SCHEMA.md](REPORT_SCHEMA.md), [SECURITY.md](SECURITY.md).
