@@ -315,6 +315,7 @@ export function startViewer(token, options = {}) {
       let statusTrackingStarted = false;
       try {
         if (session.workflowRunId) {
+          runInput.value = String(session.workflowRunId);
           const savedUrl = session.workflowRunUrl || `https://github.com/${encodeURIComponent(session.fullName.split('/')[0])}/${encodeURIComponent(session.fullName.split('/')[1])}/actions/runs/${session.workflowRunId}`;
           saveRunSession({ ...session, workflowRunUrl: savedUrl });
           const openRun = el('a', 'button secondary', `Open run ${session.workflowRunId}`);
