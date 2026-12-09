@@ -118,11 +118,12 @@ export function startViewer(token, options = {}) {
   mountInstallMode(modePanels.install);
   mountLoadMode(modePanels.load);
 
+  let resumePollingCurrent = null;
   const resumed = validateRunSession(loadRunSession());
-  if (resumed?.dispatched) {
+  if (resumed?.dispatched && resumePollingCurrent) {
     setMode('run');
     setMessage('Resuming workflow polling from the previous session…', 'info');
-    resumePolling(resumed).catch(error => setMessage(error.message, 'error'));
+    resumePollingCurrent(resumed).catch(error => setMessage(error.message, 'error'));
   }
 
   function mountRunMode(panel) {
@@ -187,6 +188,7 @@ export function startViewer(token, options = {}) {
           dispatchRefSha: prepared.dispatchRefSha
         });
         saveRunSession(pendingSession);
+        cancelSessionButton.disabled = true;
         setMessage('Dispatching consumer workflow…');
         const posted = await postConsumerDispatch(client, fullName, prepared);
         const session = finalizeDispatchSession(pendingSession, posted);
@@ -209,6 +211,7 @@ export function startViewer(token, options = {}) {
         }
       } finally {
         dispatchButton.disabled = false;
+        cancelSessionButton.disabled = false;
       }
     }
 
@@ -252,6 +255,8 @@ export function startViewer(token, options = {}) {
       await loadArtifactsForRun(session.fullName, run, session.requestId);
       clearRunSession();
     }
+
+    resumePollingCurrent = resumePolling;
 
     async function loadArtifactsForRun(fullName, run, requestId) {
       const repository = await client.apiJson(`/repos/${encodeRepoPath(fullName)}`);
@@ -301,7 +306,9 @@ export function startViewer(token, options = {}) {
         setMessage('Analyze the repository before installing.', 'warning');
         return;
       }
-      const plan = lastAssessment.plan;
+      const assessment = lastAssessment;
+      const installRepo = repoSelect.value;
+      const plan = assessment.plan;
       if (!plan.allowed) {
         setMessage(plan.message || 'Installation is blocked by the current repository state.', 'error');
         return;
@@ -323,7 +330,8 @@ export function startViewer(token, options = {}) {
       if (!globalThis.confirm(confirmLines.join('\n'))) return;
       try {
         installButton.disabled = true;
-        const result = await executeRepositoryInstall(client, repoSelect.value, lastAssessment);
+        repoSelect.disabled = true;
+        const result = await executeRepositoryInstall(client, installRepo, assessment);
         const detail = result.pullUrl ? ` Pull request: ${result.pullUrl}` : (result.message ? ` ${result.message}` : '');
         const outcomeType = ['partial', 'branch-only'].includes(result.status) ? 'warning' : 'success';
         setMessage(`Install ${result.status}.${detail}`, outcomeType);
@@ -336,6 +344,7 @@ export function startViewer(token, options = {}) {
           setMessage(error.message, 'error');
         }
       } finally {
+        repoSelect.disabled = false;
         installButton.disabled = !canOfferInstall(lastAssessment?.plan);
       }
     }
