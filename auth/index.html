@@ -16,7 +16,7 @@
 <body>
   <h1>Diffmagic report viewer</h1>
   <p>Sign in with GitHub to inspect Diffmagic workflow artifacts from repositories you can access.</p>
-  <p class="muted">The viewer uses read-only Actions, Contents and repository metadata permissions. Your user token stays in page memory and is not stored.</p>
+  <p class="muted">The viewer uses read-only Actions, Contents and repository metadata permissions. Your access token is kept in this tab's session storage so reloads can restore sign-in. It expires with the GitHub token and is cleared when this tab is closed.</p>
   <div class="actions">
     <button id="go">Sign in with GitHub</button>
     <button id="clear" class="secondary">Clear pending sign-in</button>
