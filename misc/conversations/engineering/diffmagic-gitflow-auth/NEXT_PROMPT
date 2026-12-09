@@ -45,7 +45,7 @@ Implementation properties:
 
 ## Immediate next tasks
 
-1. Check PR #23 current head, mergeability and latest GitHub Actions run. The first CI run passed on an earlier head; later route/expiry hardening must be checked against the latest commit.
+1. PR #23 current head is `2f8dd4d`; it is OPEN/DRAFT and mergeable. Latest GitHub Actions passed: Worker/browser syntax checks, 17 Node tests and Wrangler v4 dry-run build. Recheck status before continuing.
 2. Fix any syntax/test failures. Review the complete diff, especially route coverage against every current frontend read/write call and strict body validators.
 3. Review OAuth callback URL, offline_access, token refresh response shape and refresh-token rotation against current official GitHub docs.
 4. Verify Worker runtime compatibility for Durable Object RPC/storage alarms, AbortSignal.any/timeout, streaming Response bodies and multiple Set-Cookie headers. Do not deploy merely to test without an approved staging plan.
