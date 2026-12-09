@@ -57,19 +57,19 @@ def run_runtime_guard(script: str, root: Path, cache_hit: str) -> subprocess.Com
 
 
 def run_maven_version_guard(script: str, root: Path, version_line: str) -> subprocess.CompletedProcess:
-    fake_bin = root / "fake-maven-bin"
+    maven_home = root / "Diffmagic/runtime/apache-maven-3.8.7"
+    fake_bin = maven_home / "bin"
     fake_bin.mkdir(parents=True, exist_ok=True)
     mvn = fake_bin / "mvn"
     mvn.write_text(f"#!/bin/sh\nprintf '%s\\n' '{version_line}'\n", encoding="utf-8")
     mvn.chmod(0o755)
     output = root / "github-output"
     env = os.environ.copy()
-    env.update({"PATH": f"{fake_bin}{os.pathsep}{env['PATH']}", "GITHUB_OUTPUT": str(output)})
+    env.update({"MAVEN_HOME": str(maven_home), "GITHUB_OUTPUT": str(output)})
     result = subprocess.run(["bash", "-c", script], cwd=root, env=env, text=True,
                             stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
     result.output_file = output
     return result
-
 
 def prepare_runtime_dependencies(root: Path, include_networkx: bool = True) -> None:
     maven_bin = root / "Diffmagic/runtime/apache-maven-3.8.7/bin"
