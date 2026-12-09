@@ -214,6 +214,10 @@ export class SessionState extends DurableObject {
 
   async performRefresh(now) {
     try {
+      // Install the watchdog before persisting the in-flight marker. If the
+      // isolate dies between these operations, the alarm sees an ordinary
+      // active session and safely restores its normal expiry deadline.
+      await this.ctx.storage.setAlarm(Date.now() + 20000);
       const record = await this.ctx.storage.transaction(async txn => {
         const current = await txn.get("session");
         if (!current || current.status !== "active" ||
@@ -225,10 +229,6 @@ export class SessionState extends DurableObject {
         return current;
       });
       if (!record) throw new Error("reauth_required");
-      // A crash after the provider rotates the token must not leave the old
-      // encrypted pair available for weeks. The alarm is earlier than the
-      // bounded 15-second provider request timeout.
-      await this.ctx.storage.setAlarm(Date.now() + 20000);
 
       const refreshToken = await openSecret(
         record.encryptedRefreshToken,
