@@ -141,10 +141,10 @@ export class SessionState extends DurableObject {
 
     if (!result) return null;
     if (touch) {
-      await this.ctx.storage.setAlarm(Math.min(
-        result.absoluteExpiresAt,
-        result.lastActivityAt + this.idleMilliseconds()
-      ));
+      const nextAlarm = result.refreshState === "refreshing"
+        ? Date.now() + 20000
+        : Math.min(result.absoluteExpiresAt, result.lastActivityAt + this.idleMilliseconds());
+      await this.ctx.storage.setAlarm(nextAlarm);
     }
 
     if (result.refreshState === "refreshing") {
