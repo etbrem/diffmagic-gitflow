@@ -48,10 +48,12 @@ import { createAutocomplete } from './viewer-autocomplete.mjs';
 export function startViewer(token, options = {}) {
   const root = options.root || document.getElementById('app');
   if (!root) throw new Error('Viewer root element is missing.');
-  if (typeof token !== 'string' || !token) throw new Error('GitHub authorization is missing.');
+  if (typeof token !== 'string' || (!token && options.bff !== true)) throw new Error('GitHub authorization is missing.');
 
-  const client = createGitHubClient(token, {
+  const client = createGitHubClient(token || '', {
     apiBase: options.apiBase || API_DEFAULT,
+    bff: options.bff === true,
+    csrfToken: options.csrfToken || '',
     onUnauthorized: options.onUnauthorized
   });
 
