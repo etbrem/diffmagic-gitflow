@@ -304,7 +304,7 @@ export function startViewer(token, options = {}) {
     panel.append(el('p', 'muted', 'Analyze and install the consumer workflow. Once it is present on the default branch, build or refresh the Diffmagic runtime cache in that repository before comparisons.'));
     const repoSelect = el('select', 'repo-select');
     const analyzeButton = button('Analyze installation', 'button primary', analyze);
-    const installButton = button('Install missing files', 'button primary', install);
+    const installButton = button('Install / reinstall workflow', 'button primary', install);
     const cacheButton = button('Build / refresh Diffmagic cache', 'button primary', buildCache);
     const refreshCacheButton = button('Refresh cache status', 'button secondary', refreshCacheStatus);
     installButton.disabled = true;
@@ -351,8 +351,15 @@ export function startViewer(token, options = {}) {
         setMessage(plan.message || 'Installation is blocked by the current repository state.', 'error');
         return;
       }
-      if (plan.action === 'noop') {
-        setMessage('Nothing to install for the current repository state.', 'info');
+      if (plan.action === 'reinstall') {
+        const alreadyInstalled = [
+          ...formatPreflightSummary(assessment),
+          '',
+          `The Diffmagic consumer workflow is already installed on the default branch and exactly matches the recommended template.`,
+          `No file needs to be replaced. Continue to verify the installation state?`
+        ];
+        if (!globalThis.confirm(alreadyInstalled.join('\\n'))) return;
+        setMessage(`The Diffmagic workflow is already installed and current in ${installRepo}; no repository changes are necessary.`, 'success');
         return;
       }
       try {
@@ -565,8 +572,8 @@ export function startViewer(token, options = {}) {
         const plan = assessment.plan;
         if (!plan.allowed) {
           actions.append(el('p', 'warning', plan.message || 'Install is blocked until the repository state is resolved manually.'));
-        } else if (plan.action === 'noop') {
-          actions.append(el('p', 'muted', 'Install is unnecessary for the current target and integration state.'));
+        } else if (plan.action === 'reinstall') {
+          actions.append(el('p', 'muted', 'The workflow is already installed and matches the recommended template. You can still select Install / reinstall; the viewer will ask for confirmation and verify that no replacement is needed.'));
         } else if (assessment.initialized) {
           actions.append(el('p', 'muted', `Install will add ${plan.files.length} missing file(s) on a dedicated branch from ${assessment.defaultBranch} HEAD and open or reuse a pull request. The default branch is not written directly.`));
         } else {
