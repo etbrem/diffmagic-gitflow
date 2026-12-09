@@ -4,17 +4,23 @@ import { assertDistinctRevisions, resolveRevisionSelector } from './viewer-revis
 import {
   CENTRAL_PIN_DISPLAY,
   clearRunSession,
+  clearCacheSession,
   createRequestId,
   DISPATCH_UNCERTAIN_RECOVERY_HINT,
   buildPendingDispatchSession,
+  buildPendingCacheSession,
   finalizeDispatchSession,
   isExplicitDispatchFailure,
   loadRunSession,
+  loadCacheSession,
   postConsumerDispatch,
   prepareConsumerDispatch,
+  prepareConsumerCacheDispatch,
   resolveTrackedRun,
   saveRunSession,
-  validateRunSession
+  saveCacheSession,
+  validateRunSession,
+  validateCacheSession
 } from './viewer-run.mjs';
 import {
   INSTALL_POLICY_NOTE,
@@ -295,13 +301,25 @@ export function startViewer(token, options = {}) {
 
   function mountInstallMode(panel) {
     panel.append(el('h1', '', 'Install to repository'));
-    panel.append(el('p', 'muted', 'Analyze lists workflow files, classifies the target consumer workflow on the default branch, and (for initialized repos) installs only via a dedicated branch and pull request. Empty repositories can bootstrap the default branch after explicit confirmation.'));
+    panel.append(el('p', 'muted', 'Analyze and install the consumer workflow. Once it is present on the default branch, build or refresh the Diffmagic runtime cache in that repository before comparisons.'));
     const repoSelect = el('select', 'repo-select');
     const analyzeButton = button('Analyze installation', 'button primary', analyze);
     const installButton = button('Install missing files', 'button primary', install);
+    const cacheButton = button('Build / refresh Diffmagic cache', 'button primary', buildCache);
+    const refreshCacheButton = button('Refresh cache status', 'button secondary', refreshCacheStatus);
     installButton.disabled = true;
+    cacheButton.disabled = true;
+    refreshCacheButton.disabled = true;
     const results = el('div', 'install-results');
-    panel.append(labeled('Repository', repoSelect), el('div', 'field-actions', analyzeButton, installButton), results);
+    const cacheResults = el('div', 'install-results');
+    panel.append(
+      labeled('Repository', repoSelect),
+      el('div', 'field-actions', analyzeButton, installButton),
+      results,
+      el('h2', '', 'Runtime cache'),
+      el('div', 'field-actions', cacheButton, refreshCacheButton),
+      cacheResults
+    );
     populateRepoSelect(repoSelect, true);
     let lastAssessment = null;
     let analysisSequence = 0;
@@ -314,8 +332,11 @@ export function startViewer(token, options = {}) {
       analysisSequence += 1;
       lastAssessment = null;
       installButton.disabled = true;
+      cacheButton.disabled = true;
+      refreshCacheButton.disabled = true;
       results.replaceChildren();
-      setMessage('Repository changed. Analyze again before installing.', 'info');
+      cacheResults.replaceChildren();
+      setMessage('Repository changed. Analyze again before installing or building its cache.', 'info');
     });
 
     async function install() {
@@ -378,6 +399,109 @@ export function startViewer(token, options = {}) {
       }
     }
 
+    async function buildCache() {
+      const fullName = repoSelect.value;
+      if (!lastAssessment || lastAssessment.rows[0]?.file?.status !== 'current') {
+        setMessage('Install and merge the consumer workflow, then analyze again before building the cache.', 'warning');
+        return;
+      }
+      const previous = validateCacheSession(loadCacheSession());
+      if (previous?.fullName === fullName && previous.status !== 'completed') {
+        setMessage('A cache build is already pending or running. Refresh its status instead of dispatching another build.', 'warning');
+        refreshCacheButton.disabled = false;
+        return;
+      }
+      try {
+        cacheButton.disabled = true;
+        refreshCacheButton.disabled = true;
+        const requestId = createRequestId();
+        setMessage(`Preparing cache-only workflow dispatch for ${fullName}…`);
+        const prepared = await prepareConsumerCacheDispatch(client, fullName, { requestId });
+        const pending = buildPendingCacheSession({
+          fullName,
+          requestId,
+          workflowId: prepared.workflow.id,
+          dispatchRef: prepared.ref,
+          dispatchRefSha: prepared.dispatchRefSha
+        });
+        saveCacheSession(pending);
+        setMessage('Dispatching cache-only build in the consumer repository…');
+        const posted = await postConsumerDispatch(client, fullName, prepared);
+        const session = finalizeDispatchSession(pending, posted);
+        saveCacheSession(session);
+        refreshCacheButton.disabled = false;
+        await refreshCacheStatus();
+      } catch (error) {
+        const pending = validateCacheSession(loadCacheSession());
+        if (pending?.dispatchPending && !isExplicitDispatchFailure(error)) {
+          setMessage(`Cache dispatch outcome uncertain (${error.message}). Use Refresh cache status before retrying.`, 'warning');
+          refreshCacheButton.disabled = false;
+        } else if (pending?.dispatchPending && isExplicitDispatchFailure(error)) {
+          clearCacheSession();
+          setMessage(error.message || 'Cache build dispatch failed.', 'error');
+          cacheButton.disabled = false;
+        } else {
+          setMessage(error.message || 'Cache build dispatch failed.', 'error');
+          cacheButton.disabled = false;
+        }
+      }
+    }
+
+    async function refreshCacheStatus() {
+      const session = validateCacheSession(loadCacheSession());
+      if (!session) {
+        setMessage('No cache build has been dispatched from this viewer session.', 'warning');
+        return;
+      }
+      if (session.fullName !== repoSelect.value) {
+        setMessage(`The tracked cache build belongs to ${session.fullName}. Select that repository to refresh its status.`, 'warning');
+        return;
+      }
+      try {
+        refreshCacheButton.disabled = true;
+        const { run, method } = await resolveTrackedRun(client, session);
+        cacheResults.replaceChildren();
+        if (!run) {
+          cacheResults.append(el('p', 'muted', `Waiting for cache build diffmagic-req-${session.requestId} to appear in GitHub Actions…`));
+          setMessage('Cache build dispatch accepted; waiting for GitHub Actions run details.', 'info');
+          return;
+        }
+        const updated = {
+          ...session,
+          workflowRunId: session.workflowRunId || run.id,
+          correlationMethod: method,
+          status: run.status || 'unknown',
+          conclusion: run.conclusion || null
+        };
+        saveCacheSession(updated);
+        const detail = run.status === 'completed'
+          ? `Cache build run ${run.id} completed: ${run.conclusion || 'unknown'}.`
+          : `Cache build run ${run.id} is ${run.status || 'in progress'}.`;
+        cacheResults.append(el('p', run.status === 'completed' && run.conclusion !== 'success' ? 'warning' : 'muted', detail));
+        const runUrl = run.html_url || `https://github.com/${encodeURIComponent(session.fullName.split('/')[0])}/${encodeURIComponent(session.fullName.split('/')[1])}/actions/runs/${run.id}`;
+        if (/^https:\/\/github\.com\//.test(runUrl)) {
+          const link = el('a', 'button secondary', 'Open Actions run');
+          link.href = runUrl;
+          link.target = '_blank';
+          link.rel = 'noopener noreferrer';
+          cacheResults.append(link);
+        }
+        if (run.status === 'completed' && run.conclusion === 'success') {
+          setMessage(`Diffmagic cache build succeeded in ${session.fullName}. The comparison workflow can now restore these cache entries.`, 'success');
+          cacheButton.disabled = false;
+        } else if (run.status === 'completed') {
+          setMessage(`Diffmagic cache build finished with conclusion: ${run.conclusion || 'unknown'}.`, 'warning');
+          cacheButton.disabled = false;
+        } else {
+          setMessage(detail, 'info');
+        }
+      } catch (error) {
+        setMessage(error.message || 'Could not refresh cache build status.', 'error');
+      } finally {
+        refreshCacheButton.disabled = false;
+      }
+    }
+
     async function analyze() {
       const sequence = ++analysisSequence;
       const fullName = repoSelect.value;
@@ -398,6 +522,9 @@ export function startViewer(token, options = {}) {
         lastAssessment = assessment;
         installButton.disabled = !canOfferInstall(assessment.plan);
         const target = assessment.rows[0];
+        cacheButton.disabled = target.file.status !== 'current';
+        const cacheSession = validateCacheSession(loadCacheSession());
+        refreshCacheButton.disabled = !cacheSession || cacheSession.fullName !== fullName;
         setMessage(
           `Install analysis for ${fullName}: target ${target.file.status}; ${assessment.inventory.length} workflow file(s) inventoried.`,
           'info'
