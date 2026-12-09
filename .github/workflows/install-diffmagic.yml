@@ -78,7 +78,7 @@ jobs:
           test -s .diffmagic-central/.github/scripts/materialize.py
           test -s .diffmagic-central/.github/scripts/stage-diffmagic-artifact.sh
           test "$(git -C .diffmagic-central rev-parse HEAD)" = "$CENTRAL_SHA"
-          printf '%s\\n' "$CENTRAL_SHA" > .diffmagic-central/.central-support-sha
+          printf '%s\n' "$CENTRAL_SHA" > .diffmagic-central/.central-support-sha
 
       - name: Cache pinned central support files
         id: central-support-cache
