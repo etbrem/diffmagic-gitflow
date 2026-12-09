@@ -78,7 +78,7 @@ export const INSTALL_PERMISSIONS_NOTE =
   'Install requires Contents read to list workflow files, Contents write to create branches/commits/update files, and Pull requests write (or equivalent) to open a pull request. Repository rulesets and Actions policy still govern merge and reusable-workflow use.';
 
 export const INSTALL_POLICY_NOTE =
-  `The consumer workflow calls the pinned cache builder ${CENTRAL_SLUG}/.github/workflows/install-diffmagic.yml@${CENTRAL_INSTALL_WORKFLOW_SHA}, then the pinned comparison workflow ${CENTRAL_SLUG}/${REUSABLE_WORKFLOW_PATH}@${CENTRAL_WORKFLOW_SHA}. Organization or repository Actions policy may block reusable workflows from private or outside repositories even when the PR merges successfully.`;
+  `The consumer workflow exposes cache preparation as an explicit mode through the pinned builder ${CENTRAL_SLUG}/.github/workflows/install-diffmagic.yml@${CENTRAL_INSTALL_WORKFLOW_SHA}. Compare mode runs the pinned comparison workflow ${CENTRAL_SLUG}/${REUSABLE_WORKFLOW_PATH}@${CENTRAL_WORKFLOW_SHA} against caches already prepared for this repository; it does not run the cache builder. Organization or repository Actions policy may block reusable workflows from private or outside repositories even when the PR merges successfully.`;
 
 const CENTRAL_USES_PREFIX = `${CENTRAL_SLUG}/${REUSABLE_WORKFLOW_PATH}@`;
 
