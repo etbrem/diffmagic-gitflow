@@ -1,6 +1,6 @@
 # Progress
 
-**As of 2026-12-09:** deployed Worker and frontend inspected; API contract and BFF specification drafted. User has selected the `workers.dev` hosting direction, persistent login as the preferred behavior, preservation of current write features, and GitHub Pages as the static origin behind the Worker. Exact session lifetimes and logout/disconnect behavior remain open. No implementation or infrastructure changes made.
+**As of 2026-12-09:** user authorized implementation. Session policy and logout behavior are finalized, and draft implementation PR #23 is open against `gh-pages`. The Worker BFF, Durable Object state, typed GitHub API façade, static Pages reverse proxy and browser bootstrap are implemented in code but not deployed. No Cloudflare or GitHub App settings have been changed.
 
 ## Repository and PR state
 
@@ -66,3 +66,38 @@ It fixes reload in the same tab but leaves the GitHub bearer token readable by s
 ## Not authorized
 
 No code, Worker/DO, DNS, custom domain, route, Cloudflare Access, GitHub App registration or deployment changes. No PR #21/#22 merge/close. No production changes without explicit approval.
+
+
+## Implementation started — PR #23
+
+- PR: [#23 — Implement Cloudflare BFF sessions and GitHub Pages proxy](https://github.com/etbrem/diffmagic-gitflow/pull/23), OPEN/DRAFT, base `gh-pages`, branch `feat/cloudflare-bff-session-proxy`. Check current head/CI/mergeability before further changes.
+- Worker source: `cloudflare/src/index.js`, `cloudflare/src/durable-objects.js`, `cloudflare/src/github-routes.js`, `cloudflare/src/security.js`.
+- Deployment template: `cloudflare/wrangler.toml.example`; populated Wrangler config and secrets are ignored.
+- Browser integration: `viewer-github.mjs` now uses same-origin `/api/github` without a bearer token; `auth/bootstrap.mjs` restores `/api/session` and starts the viewer with the CSRF token. The old browser OAuth configuration was removed.
+- The Worker handles OAuth login/callback, session bootstrap, local logout and the typed GitHub API. GitHub tokens remain in the Worker/DO boundary.
+- Token envelopes use AES-256-GCM with fresh 96-bit IVs and AAD bound to session, user and token type. OAuth verifier is also encrypted in a one-use transaction DO.
+- Refresh rotation is serialized. The Worker persists a `refreshing` marker before calling GitHub; an ambiguous crash/failure invalidates the session instead of retrying the old refresh token.
+- Session policy: 30-day idle, 180-day absolute, capped by GitHub refresh-token expiry. The cookie is persistent and host-only; Durable Object alarms clean up at idle/absolute expiry. Activity extends only idle expiry.
+- Normal logout revokes only the local BFF session and clears the cookie. It does not revoke the GitHub App grant or installation.
+- Static proxy maps the project root and nested assets to a fixed GitHub Pages origin/path, rejects path traversal and arbitrary upstreams, strips browser credentials and Pages cookies, rewrites same-project redirects, applies bounded caching, and uses bounded upstream timeouts.
+- GitHub API routes are allowlisted; writes require same-origin, CSRF and idempotency. Artifact ZIPs are streamed server-side after HTTPS Azure Blob hostname validation, with no GitHub Authorization forwarded and a 50 MiB cap.
+- Node syntax/security-helper tests and a GitHub Actions workflow are added. The first CI run passed on an earlier implementation commit; re-run/check the latest head after the final patches.
+- No Worker deployment, DO provisioning, secrets, GitHub App callback/permission changes, DNS, Access policy changes, production Pages changes or cutover have occurred.
+
+## Finalized user-facing policy
+
+1. **Idle expiry:** 30 days since last authenticated API/session activity. Static asset requests do not refresh it.
+2. **Absolute expiry:** 180 days from session creation. Neither activity nor refresh extends it.
+3. **Provider cap:** effective expiry is the earlier of the absolute deadline and GitHub refresh-token expiry.
+4. **Persistence:** persistent Secure, HttpOnly, SameSite=Lax, host-only `__Host-dm_session` cookie; browser restart does not end a valid session.
+5. **Normal logout:** revoke only the local BFF session and clear the cookie. GitHub App disconnect remains a separate, future, explicitly confirmed action.
+
+## Remaining implementation/staging gates
+
+- Check the candidate Worker script name `diffmagic-gitflow` is available under the account's workers.dev namespace.
+- Fill and validate the exact Worker origin and Pages project origin/path in local Wrangler configuration.
+- Use a dedicated staging GitHub App for OAuth verification unless the user separately approves changing the existing App callback. No staging App has been created.
+- Verify actual GitHub App permissions, including all existing write features.
+- Run latest CI and staging acceptance for OAuth, callback replay, refresh rotation, expiry alarms, browser restart, logout, every API route, private repositories, artifact ZIP streaming, Pages redirects/assets/cache and Git-push propagation.
+- Reconcile parent `GITHUB_PAGES.md` and `SECURITY.md` read-only statements with the deployed write-capable viewer.
+- Do not merge or deploy PR #23 without explicit approval after acceptance.
