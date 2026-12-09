@@ -124,6 +124,7 @@ export function startViewer(token, options = {}) {
   let runResumePolling = null;
   let runTrackingController = null;
   let refreshRevisionSuggestionsForMode = null;
+  let refreshRunSuggestionsForMode = null;
 
   const runModeControls = mountRunMode(modePanels.run);
   mountLoadMode(modePanels.run, runModeControls);
@@ -198,7 +199,10 @@ export function startViewer(token, options = {}) {
     actionRowSecondary.append(refreshButton, cancelSessionButton);
     const runActions = el('div', 'field-actions');
     panel.append(fields, resolvedBox, actionRowPrimary, actionRowSecondary, runActions);
-    populateRepoSelect(repoSelect).then(() => refreshRevisionSuggestions(repoSelect.value)).catch(e => setMessage(`Could not load branch/commit suggestions: ${e.message}`,'error'));
+    populateRepoSelect(repoSelect).then(() => {
+      refreshRevisionSuggestions(repoSelect.value);
+      refreshRunSuggestionsForMode?.();
+    }).catch(e => setMessage(`Could not load branch/commit suggestions: ${e.message}`,'error'));
 
     async function resolvePair() {
       const fullName = repoSelect.value;
@@ -390,7 +394,7 @@ export function startViewer(token, options = {}) {
       showReport(reportData, repository, run);
       setMessage(`Verified artifact ${metadata.name} from run ${run.id}.`, 'success');
     }
-    return { repoSelect, runInput, actionRowPrimary };
+    return { repoSelect, runInput, actionRowPrimary, beforeInput: baseInput, afterInput: headInput };
   }
 
   function mountInstallMode(panel) {
@@ -826,7 +830,10 @@ export function startViewer(token, options = {}) {
   }
 
   function mountLoadMode(panel, shared) {
-    const { repoSelect: repoInput, runInput, actionRowPrimary } = shared;
+    const { repoSelect: repoInput, runInput, actionRowPrimary, beforeInput, afterInput } = shared;
+    refreshRunSuggestionsForMode = () => {
+      if (repoInput.value) refreshRunSuggestions(repoInput.value).catch(error => setMessage(`Could not load workflow run suggestions: ${error.message}`, 'error'));
+    };
     panel.append(el('p', 'muted', 'Load a report from the selected repository, or validate a downloaded artifact ZIP locally.'));
     let knownRuns = [];
     let runsForRepo = '';
@@ -905,9 +912,8 @@ export function startViewer(token, options = {}) {
         if (runsForRepo !== fullName) await refreshRunSuggestions(fullName);
         let runId = requestedRunId;
         if (!runId) {
-          const inputs = panel.querySelectorAll('.selector-fields input');
-          const beforeSha = String(inputs[1]?.value || '').trim().toLowerCase();
-          const afterSha = String(inputs[2]?.value || '').trim().toLowerCase();
+          const beforeSha = String(beforeInput.value || '').trim().toLowerCase();
+          const afterSha = String(afterInput.value || '').trim().toLowerCase();
           if (!/^[0-9a-f]{40}$/.test(beforeSha) || !/^[0-9a-f]{40}$/.test(afterSha)) {
             throw new Error('Enter a Run ID, or provide full 40-character Before and After commit hashes to search recent runs.');
           }
