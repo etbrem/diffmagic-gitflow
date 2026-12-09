@@ -12,11 +12,11 @@ Produce an implementation-ready security and hosting specification for the Diffm
 - PR #21 remains an open draft proposing tab-scoped `sessionStorage` persistence. It has not been merged or deployed.
 - The live exchange Worker has now been inspected through the connected Cloudflare account. It is exchange-only, returns access and refresh token fields to browser JavaScript, and has no session store or API proxy.
 - The deployed frontend API inventory is complete enough to define a concrete BFF contract. It includes workflow dispatch and repository-install write operations, contrary to the parent documentation's read-only description.
-- The connected Cloudflare account currently has no active zone or custom Worker domain. A user-owned domain/zone is still required for same-origin cookies.
+- User direction: use the existing `etbrem3.workers.dev` namespace (as with `vps1.etbrem3.workers.dev` and `omb.etbrem3.workers.dev`) as the viewer/BFF origin; no user-owned custom domain is required for this approach. The Worker will proxy static requests to the existing GitHub Pages site.
 
 ## Leading direction
 
-A same-origin Cloudflare BFF that keeps GitHub access/refresh tokens server-side and gives the browser only an opaque, revocable Secure + HttpOnly session cookie. Durable Objects coordinate OAuth transaction consumption, session state, mutation idempotency and refresh-token rotation. AES-256-GCM protects token envelopes at rest. GitHub user authorization remains the repository-access boundary; do not substitute a broad installation token.
+A same-origin Cloudflare BFF served from a dedicated `workers.dev` hostname that keeps GitHub access/refresh tokens server-side and gives the browser only an opaque, revocable Secure + HttpOnly session cookie. The Worker proxies static requests to GitHub Pages so Git pushes continue to publish the frontend. Durable Objects coordinate OAuth transaction consumption, session state, mutation idempotency and refresh-token rotation. AES-256-GCM protects token envelopes at rest. GitHub user authorization remains the repository-access boundary; do not substitute a broad installation token.
 
 ## Read first
 
