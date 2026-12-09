@@ -16,12 +16,13 @@ import {
   postConsumerDispatch,
   prepareConsumerDispatch,
   prepareConsumerCacheDispatch,
-  resolveTrackedRun,
+  waitForTrackedRun,
+  waitForRunCompletion,
   saveRunSession,
   saveCacheSession,
   validateRunSession,
   validateCacheSession
-} from './viewer-run.mjs';
+} from './viewer-run.mjs?v=ebe8fb2843f552f2aaa783fe383e54e87fbb293a';
 import {
   INSTALL_POLICY_NOTE,
   INSTALL_PERMISSIONS_NOTE,
@@ -134,6 +135,7 @@ export function startViewer(token, options = {}) {
 
   // --- Run Diffmagic ---
   let runResumePolling = null;
+  let runTrackingController = null;
   let openLoadForRun = null;
   let refreshRevisionSuggestionsForMode = null;
   let refreshRunSuggestionsForMode = null;
@@ -192,8 +194,11 @@ export function startViewer(token, options = {}) {
     const dispatchButton = button('Dispatch workflow', 'button primary', onDispatch);
     const refreshButton = button('Refresh / resume polling', 'button secondary', onRefresh);
     const cancelSessionButton = button('Cancel run session', 'button secondary', () => {
+      runTrackingController?.abort();
+      runTrackingController = null;
       clearRunSession();
-      setMessage('Cleared the in-progress run session. Dispatch is available again.', 'info');
+      runActions.replaceChildren();
+      setMessage('Cancelled run tracking and cleared the saved run session. The GitHub workflow itself is not cancelled.', 'info');
     });
     const fields = el('div', 'selector-fields');
     fields.append(
@@ -256,6 +261,7 @@ export function startViewer(token, options = {}) {
         saveRunSession(session);
         const idNote = session.workflowRunId ? `workflow run ${session.workflowRunId}` : `request ID ${requestId}`;
         setMessage(`Dispatched ${fullName} on ref ${prepared.ref}; tracking ${idNote}.`, 'success');
+        cancelSessionButton.disabled = false;
         await resumePolling(session);
       } catch (error) {
         const pending = validateRunSession(loadRunSession());
@@ -292,30 +298,7 @@ export function startViewer(token, options = {}) {
       }
     }
 
-    async function resumePolling(session) {
-      const { run, method } = await resolveTrackedRun(client, session);
-      if (!run) {
-        setMessage(`Waiting for workflow_dispatch run diffmagic-req-${session.requestId} on ${session.dispatchRef || 'default branch'}…`, 'info');
-        return;
-      }
-      const nextSession = {
-        ...session,
-        workflowRunId: session.workflowRunId || run.id,
-        correlationMethod: method
-      };
-      saveRunSession(nextSession);
-      const runUrl = run.html_url || `https://github.com/${encodeURIComponent(session.fullName.split('/')[0])}/${encodeURIComponent(session.fullName.split('/')[1])}/actions/runs/${run.id}`;
-      if (/^https:\/\/github\.com\//.test(runUrl)) {
-        const openRun = el('a', 'button secondary', `Open run ${run.id}`);
-        openRun.href = runUrl;
-        openRun.target = '_blank';
-        openRun.rel = 'noopener noreferrer';
-        runActions.replaceChildren(openRun);
-      }
-      if (run.status !== 'completed') {
-        setMessage(`Run ${run.id} is ${run.status || 'in progress'}. Refresh to continue polling.`, 'info');
-        return;
-      }
+    async function handleCompletedRun(session, run) {
       if (run.conclusion !== 'success') {
         setMessage(`Run ${run.id} completed with conclusion: ${run.conclusion || 'unknown'}.`, 'warning');
         return;
@@ -328,6 +311,68 @@ export function startViewer(token, options = {}) {
         setMode('load');
         if (openLoadForRun) await openLoadForRun(session.fullName, run.id);
         setMessage(`Run ${run.id} succeeded, but automatic report loading failed: ${error.message} The Load report view is ready with this repository and run prefilled.`, 'warning');
+      }
+    }
+
+    async function resumePolling(session) {
+      runTrackingController?.abort();
+      const controller = new AbortController();
+      runTrackingController = controller;
+      let statusTrackingStarted = false;
+      try {
+        if (session.workflowRunId) {
+          const savedUrl = session.workflowRunUrl || `https://github.com/${encodeURIComponent(session.fullName.split('/')[0])}/${encodeURIComponent(session.fullName.split('/')[1])}/actions/runs/${session.workflowRunId}`;
+          saveRunSession({ ...session, workflowRunUrl: savedUrl });
+          const openRun = el('a', 'button secondary', `Open run ${session.workflowRunId}`);
+          openRun.href = savedUrl;
+          openRun.target = '_blank';
+          openRun.rel = 'noopener noreferrer';
+          runActions.replaceChildren(openRun);
+          setMessage(`GitHub accepted workflow run ${session.workflowRunId}; waiting for run details to become available…`, 'info');
+        }
+        const { run, method } = await waitForTrackedRun(client, session, { signal: controller.signal });
+        if (controller.signal.aborted) return;
+        const runUrl = run.html_url || session.workflowRunUrl || `https://github.com/${encodeURIComponent(session.fullName.split('/')[0])}/${encodeURIComponent(session.fullName.split('/')[1])}/actions/runs/${run.id}`;
+        const nextSession = {
+          ...session,
+          workflowRunId: session.workflowRunId || run.id,
+          workflowRunUrl: runUrl,
+          workflowRunIdSource: session.workflowRunId ? session.workflowRunIdSource : 'run-list',
+          correlationMethod: method
+        };
+        saveRunSession(nextSession);
+        if (/^https:\/\/github\.com\//.test(runUrl)) {
+          const openRun = el('a', 'button secondary', `Open run ${run.id}`);
+          openRun.href = runUrl;
+          openRun.target = '_blank';
+          openRun.rel = 'noopener noreferrer';
+          runActions.replaceChildren(openRun);
+        }
+        if (run.status === 'completed') {
+          await handleCompletedRun(nextSession, run);
+          return;
+        }
+        setMessage(`Run ${run.id} is ${run.status || 'in progress'}. Its ID and URL are saved; tracking completion automatically…`, 'info');
+        statusTrackingStarted = true;
+        waitForRunCompletion(client, nextSession, run, {
+          signal: controller.signal,
+          onUpdate: latest => setMessage(`Run ${latest.id} is ${latest.status || 'in progress'}; tracking completion…`, 'info')
+        }).then(finalRun => handleCompletedRun(nextSession, finalRun)).catch(error => {
+          if (!controller.signal.aborted) setMessage(error.message, 'warning');
+        }).finally(() => {
+          if (runTrackingController === controller) runTrackingController = null;
+        });
+      } catch (error) {
+        if (!controller.signal.aborted) {
+          if (error.code === 'RUN_DISCOVERY_TIMEOUT') {
+            saveRunSession({ ...session, correlationStartedAt: new Date().toISOString() });
+            setMessage(`${error.message} The saved request is retained; refresh or reopen to retry discovery.`, 'warning');
+          } else {
+            setMessage(error.message, 'error');
+          }
+        }
+      } finally {
+        if (!statusTrackingStarted && runTrackingController === controller) runTrackingController = null;
       }
     }
 
