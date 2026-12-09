@@ -172,10 +172,10 @@ export function buildMatureInstallPlan({ rows }) {
   if (!missing.length) {
     return {
       allowed: true,
-      action: 'noop',
-      reason: 'current',
+      action: 'reinstall',
+      reason: 'already-current',
       files: [],
-      message: `Target workflow ${TARGET_WORKFLOW_PATH} is already current on the default branch.`
+      message: `Target workflow ${TARGET_WORKFLOW_PATH} is already installed and matches the recommended template.`
     };
   }
 
@@ -198,7 +198,7 @@ export function canAutoInstall(rows) {
 }
 
 export function canOfferInstall(plan) {
-  return plan.allowed && plan.action === 'install';
+  return plan.allowed && ['install', 'reinstall'].includes(plan.action);
 }
 
 export function installBranchName() {
