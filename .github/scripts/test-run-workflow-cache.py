@@ -178,6 +178,12 @@ def main() -> None:
             target.write_text("# pinned test script\\n", encoding="utf-8")
         env["SCRIPTS_HIT"] = "true"
         env["GITHUB_WORKSPACE"] = str(root)
+        fake_bin = root / "fake-bin"
+        fake_bin.mkdir()
+        fake_sudo = fake_bin / "sudo"
+        fake_sudo.write_text("#!/bin/sh\\nexit 0\\n", encoding="utf-8")
+        fake_sudo.chmod(0o755)
+        env["PATH"] = f"{fake_bin}{os.pathsep}{env['PATH']}"
         hit = subprocess.run(["bash", "-c", scripts_guard], cwd=root, env=env,
                              text=True, stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
         assert hit.returncode == 0, hit.stdout
