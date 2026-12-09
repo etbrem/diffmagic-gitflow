@@ -199,6 +199,10 @@ export function startViewer(token, options = {}) {
     actionRowSecondary.append(cancelSessionButton, refreshButton);
     panel.append(fields, resolvedBox, actionRowPrimary, actionRowSecondary);
     populateRepoSelect(repoSelect).then(() => {
+      const savedSession = validateRunSession(loadRunSession());
+      if (savedSession?.fullName && [...repoSelect.options].some(option => option.value === savedSession.fullName)) {
+        repoSelect.value = savedSession.fullName;
+      }
       refreshRevisionSuggestions(repoSelect.value);
       refreshRunSuggestionsForRepository?.();
     }).catch(e => setMessage(`Could not load branch/commit suggestions: ${e.message}`,'error'));
