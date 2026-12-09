@@ -1,0 +1,67 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><title>Diffmagic POC callback</title>
+<meta name="viewport" content="width=device-width,initial-scale=1"><meta name="referrer" content="no-referrer"></head>
+<body style="font-family:system-ui;max-width:48rem;margin:2rem auto">
+<h1>Diffmagic POC: callback</h1>
+<p><a href="../">Back</a> | <button id="out">Clear session</button></p>
+<pre id="log" style="white-space:pre-wrap"></pre>
+<script type="module">
+import * as C from "../auth-config.js";
+import { unzip } from "../../zip-guard.mjs";
+const logEl = document.getElementById("log");
+const log = (step, data) => { logEl.textContent += JSON.stringify({ at: new Date().toISOString(), step, data }) + "\n"; };
+const hex = (buf) => [...new Uint8Array(buf)].map((b) => b.toString(16).padStart(2, "0")).join("");
+const sha256 = async (bytes) => hex(await crypto.subtle.digest("SHA-256", bytes));
+document.getElementById("out").onclick = () => { sessionStorage.clear(); log("session", "cleared"); };
+
+async function gh(path, token, opts = {}) {
+  const res = await fetch("https://api.github.com" + path, { ...opts, headers: { Accept: "application/vnd.github+json", "X-GitHub-Api-Version": "2022-11-28", Authorization: "Bearer " + token } });
+  return res;
+}
+
+async function main() {
+  const q = new URLSearchParams(location.search);
+  const code = q.get("code"), state = q.get("state"), err = q.get("error");
+  history.replaceState(null, "", location.pathname); // drop code/state from the URL immediately
+  if (err) return log("authorize-error", { error: err });
+  const wantState = sessionStorage.getItem("dm_oauth_state");
+  const verifier = sessionStorage.getItem("dm_oauth_verifier");
+  sessionStorage.removeItem("dm_oauth_state"); sessionStorage.removeItem("dm_oauth_verifier"); // one-time use
+  if (!code || !state || !wantState || !verifier) return log("callback", { ok: false, reason: "missing code/state or no sign-in in progress" });
+  if (state !== wantState) return log("state", { ok: false, reason: "state mismatch; refusing to exchange" });
+  log("state", { ok: true });
+
+  const ex = await fetch(C.EXCHANGE_URL, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ code, code_verifier: verifier }) });
+  const tok = await ex.json().catch(() => ({}));
+  if (!ex.ok || !tok.access_token) return log("exchange", { ok: false, status: ex.status, error: tok.error || "unknown" });
+  log("exchange", { ok: true, expires_in: tok.expires_in, has_refresh_token: !!tok.refresh_token, refresh_token_expires_in: tok.refresh_token_expires_in });
+  const token = tok.access_token;
+  sessionStorage.setItem("dm_token", token); // tab-scoped; cleared on tab close or "Clear session"
+
+  const me = await (await gh("/user", token)).json();
+  log("user", { login: me.login });
+  const inst = await gh("/user/installations", token);
+  const instJson = await inst.json().catch(() => ({}));
+  log("user-installations", { status: inst.status, installations: (instJson.installations || []).map((i) => ({ id: i.id, account: i.account && i.account.login, repository_selection: i.repository_selection })) });
+
+  const meta = await gh(`/repos/${C.REPO}/actions/artifacts/${C.FIXTURE_ARTIFACT_ID}`, token);
+  log("artifact-metadata", { status: meta.status });
+  const zr = await gh(`/repos/${C.REPO}/actions/artifacts/${C.FIXTURE_ARTIFACT_ID}/zip`, token);
+  log("zip-download", { status: zr.status, redirected: zr.redirected });
+  if (zr.ok) {
+    const bytes = new Uint8Array(await zr.arrayBuffer());
+    const entries = await unzip(bytes, { inflateRawStream: (b) => new Blob([b]).stream().pipeThrough(new DecompressionStream("deflate-raw")) });
+    const e = entries.find((x) => x.name === C.FIXTURE_ENTRY);
+    const h = e ? await sha256(e.bytes) : null;
+    log("zip-extract", { entries: entries.map((x) => x.name), sha256: h, matches: h === C.FIXTURE_ENTRY_SHA256 });
+  }
+  const cr = await gh(`/repos/${C.REPO}/contents/${C.CONTENTS_PATH}?ref=${C.CONTENTS_REF}`, token);
+  if (cr.ok) {
+    const j = await cr.json();
+    const raw = Uint8Array.from(atob(j.content.replace(/\n/g, "")), (c) => c.charCodeAt(0));
+    const h = await sha256(raw);
+    log("contents", { status: 200, sha256: h, matches: h === C.CONTENTS_SHA256 });
+  } else log("contents", { status: cr.status });
+}
+main().catch((e) => log("error", { message: String(e && e.message || e) }));
+</script></body></html>
