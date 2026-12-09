@@ -187,7 +187,9 @@ export function finalizeDispatchSession(pendingSession, postResult) {
   return {
     ...pendingSession,
     dispatchPending: false,
-    workflowRunId: postResult.workflowRunId || null
+    workflowRunId: postResult.workflowRunId || null,
+    workflowRunUrl: postResult.htmlUrl || null,
+    workflowRunIdSource: postResult.workflowRunId ? 'dispatch-response' : null
   };
 }
 
@@ -301,6 +303,11 @@ export async function resolveTrackedRun(client, session, { signal, nowMs = Date.
       return { run, method: 'persisted-run-id', runs: [run] };
     } catch (error) {
       if (String(error.message).includes('not found')) {
+        if (session.workflowRunIdSource === 'dispatch-response') {
+          error.runNotIndexed = true;
+          error.retryAfterMs = error.retryAfterMs || 1000;
+          throw error;
+        }
         throw new Error(persistedWorkflowRunUnavailableMessage(session.workflowRunId));
       }
       throw error;
@@ -346,7 +353,7 @@ function waitForDelay(ms, signal) {
 
 export function isRetryableGithubError(error) {
   const status = Number(error?.status);
-  return error?.rateLimited === true || status === 429 || status >= 500 || error?.name === 'TypeError';
+  return error?.rateLimited === true || error?.runNotIndexed === true || status === 429 || status >= 500 || error?.name === 'TypeError';
 }
 
 /**
