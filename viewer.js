@@ -459,6 +459,7 @@ export function startViewer(token, options = {}) {
       el('section', 'panel setup-action', el('h2', '', 'Prepare Image'), el('p', 'muted', 'Build or refresh the runtime image and caches required by the comparison pipeline.'), el('div', 'field-actions', cacheButton, refreshCacheButton), cacheResults)
     );
     populateRepoSelect(repoSelect, true).then(() => {
+      installButton.disabled = false;
       if (repoSelect.value) runAppCheck();
     }).catch(error => setMessage(`Could not load repositories: ${error.message}`, 'error'));
     let lastAssessment = null;
@@ -654,7 +655,7 @@ export function startViewer(token, options = {}) {
         const runs = (runList.workflow_runs || []).filter(run =>
           String(run.display_title || run.name || '').includes('diffmagic-req-')
         );
-        for (const run of runs) {
+        for (const run of runs.slice(0, 20)) {
           const jobsPayload = await client.apiJson(`/repos/${slug}/actions/runs/${run.id}/jobs?per_page=100`);
           const cacheJob = (jobsPayload.jobs || []).find(job =>
             /build-consumer-cache/i.test(String(job.name || ''))
@@ -767,8 +768,6 @@ export function startViewer(token, options = {}) {
         lastAssessment = assessment;
         installButton.disabled = !canOfferInstall(assessment.plan);
         const target = assessment.rows[0];
-        const cacheSession = validateCacheSession(loadCacheSession());
-
         setMessage(
           `Install analysis for ${fullName}: target ${target.file.status}; ${assessment.inventory.length} workflow file(s) inventoried.`,
           'info'
@@ -809,9 +808,9 @@ export function startViewer(token, options = {}) {
         if (!plan.allowed) {
           actions.append(el('p', 'warning', plan.message || 'Install is blocked until the repository state is resolved manually.'));
         } else if (plan.action === 'reinstall') {
-          actions.append(el('p', 'muted', 'The workflow is already installed and matches the recommended template. Select Install / reinstall to confirm the current installation; no repository change will be made.'));
+          actions.append(el('p', 'muted', 'The workflow is already installed and matches the recommended template. Select Install workflow to confirm the current installation; no repository change will be made.'));
         } else if (plan.action === 'replace') {
-          actions.append(el('p', 'warning', 'A workflow already exists at the installation path but differs from the template. Install / reinstall will ask before replacing it on a dedicated branch and opening a pull request.'));
+          actions.append(el('p', 'warning', 'A workflow already exists at the installation path but differs from the template. Install workflow will ask before replacing it on a dedicated branch and opening a pull request.'));
         } else if (assessment.initialized) {
           actions.append(el('p', 'muted', `Install will add ${plan.files.length} missing file(s) on a dedicated branch from ${assessment.defaultBranch} HEAD and open or reuse a pull request. The default branch is not written directly.`));
         } else {
