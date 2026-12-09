@@ -31,6 +31,8 @@ on:
       - ".github/scripts/test-run-workflow-cache.py"
       - ".github/workflows/run-diffmagic.yml"
       - ".github/workflows/diffmagic-issue-comment.yml"
+      - "templates/consumer-diffmagic.yml"
+      - "misc/conversations/engineering/diffmagic-gitflow/proof/**"
 
 permissions:
   contents: read
