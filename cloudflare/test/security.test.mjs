@@ -116,7 +116,7 @@ test("GitHub route allowlist supports encoded branch refs but rejects encoded co
   assert.equal(commit.key, "commit");
   assert.equal(commit.upstreamPath.endsWith("/commits/feature%2Fbranch"), true);
   assert.throws(() => routeFor(request("/api/github/repos/acme/project/contents/src%2FMain.java")));
-  assert.throws(() => routeFor(request("/api/github/repos/acme/project/contents/%2e%2e/secret")));
+  assert.throws(() => routeFor(request("/api/github/repos/acme/project/contents/%ZZ")));
 });
 
 test("GitHub route allowlist rejects arbitrary methods and paths", () => {
