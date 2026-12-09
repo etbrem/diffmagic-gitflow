@@ -140,7 +140,7 @@ function routeFor(request) {
   if (!validRepoPart(owner) || !validRepoPart(repo)) throw new Error("invalid_repository");
   const prefix = "/repos/" + encodeURIComponent(owner) + "/" + encodeURIComponent(repo);
   const sub = raw.slice(3).map(part => part);
-  const simple = sub.map(part => decodeSegment(part));
+  const simple = sub.map(part => decodeSegment(part, true));
 
   if (sub.length === 0 && method === "GET") return { key: "repo", method, upstreamPath: prefix, query: [] };
   if (sub.length === 1 && simple[0] === "branches" && method === "GET") {
@@ -575,12 +575,13 @@ async function handleGitHubApi(request, env) {
       bodyText: responseText,
       headers: Object.fromEntries(headers.entries())
     };
-    await session.completeMutation({
+    const persisted = await session.completeMutation({
       key: idempotencyKey,
       bodyHash,
       result: savedResult,
       now: Date.now()
     }).catch(() => false);
+    if (!persisted) return jsonResponse({ error: "mutation_result_not_persisted", idempotencyKey }, 503);
   }
   return new Response(responseText || null, { status: upstream.status, headers });
 }
