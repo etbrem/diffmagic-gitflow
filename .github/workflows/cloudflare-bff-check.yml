@@ -1,5 +1,5 @@
 name: Cloudflare BFF checks
-# Runs syntax, session-security, route and proxy-path tests for the current BFF head.
+# Runs syntax, session-security, route, proxy-path and browser bootstrap checks for the current BFF head.
 
 on:
   pull_request:
