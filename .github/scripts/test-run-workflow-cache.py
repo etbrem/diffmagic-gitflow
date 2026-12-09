@@ -57,6 +57,7 @@ def run_runtime_guard(script: str, root: Path, cache_hit: str) -> subprocess.Com
 
 
 def run_maven_version_guard(script: str, root: Path, version_line: str) -> subprocess.CompletedProcess:
+    # The workflow invokes $MAVEN_HOME/bin/mvn explicitly; a PATH-only fake is insufficient.
     maven_home = root / "Diffmagic/runtime/apache-maven-3.8.7"
     fake_bin = maven_home / "bin"
     fake_bin.mkdir(parents=True, exist_ok=True)
@@ -206,7 +207,7 @@ def main() -> None:
         assert correct.returncode == 0, correct.stdout
         assert "version=3.8.7" in correct.output_file.read_text()
         wrong = run_maven_version_guard(maven_version_guard, root, "Apache Maven 3.9.9")
-        assert wrong.returncode != 0 and "Expected Apache Maven 3.8.7" in wrong.stdout
+        assert wrong.returncode != 0 and "Expected prepared Apache Maven 3.8.7" in wrong.stdout, wrong.stdout
     runtime_guard = extract_step_script(run_workflow, "Fail clearly if runtime dependency cache is unavailable")
     with tempfile.TemporaryDirectory() as tmp:
         root = Path(tmp)
