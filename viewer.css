@@ -198,7 +198,7 @@ a.button.primary { color: var(--dm-accent-text); }
 /* Keep the Run ID Open action attached to its input without covering autocomplete. */
 .run-id-control { display: flex; align-items: stretch; gap: 6px; min-width: 0; }
 .run-id-control > .autocomplete { flex: 1; min-width: 0; }
-.run-id-control .run-open-button { flex: 0 0 auto; padding-inline: 14px; }
+.run-id-control .run-open-button { flex: 0 0 auto; padding: 5px 9px; font-size: 13px; }
 .zip-load-fields { grid-template-columns: minmax(0, 1fr); }
 .zip-load-actions { justify-content: flex-start; }
 .run-secondary-actions { justify-content: space-between; }
