@@ -1,6 +1,7 @@
 import {
   buildDispatchInputs,
   buildPendingDispatchSession,
+  buildPendingCacheSession,
   correlateDispatchedRun,
   createRequestId,
   expectedRunTitle,
@@ -9,8 +10,10 @@ import {
   persistedWorkflowRunUnavailableMessage,
   postConsumerDispatch,
   prepareConsumerDispatch,
+  prepareConsumerCacheDispatch,
   resolveDispatchRef,
-  resolveTrackedRun
+  resolveTrackedRun,
+  validateCacheSession
 } from './viewer-run.mjs';
 
 const failures = [];
@@ -20,6 +23,32 @@ const check = (ok, name, detail) => {
 };
 
 const requestId = createRequestId();
+const cacheInputs = buildDispatchInputs({ requestId, mode: 'cache' });
+check(JSON.stringify(cacheInputs) === JSON.stringify({ mode: 'cache', request_id: requestId }), 'cache-only-inputs', 'cache mode dispatches without before/after SHAs');
+const compareInputs = buildDispatchInputs({ beforeSha: 'a'.repeat(40), afterSha: 'b'.repeat(40), requestId });
+check(compareInputs.mode === 'compare' && compareInputs.before === 'a'.repeat(40) && compareInputs.after === 'b'.repeat(40), 'compare-inputs', 'compare mode retains explicit before/after SHAs');
+
+const cacheDispatchClient = {
+  async apiJson(path) {
+    if (path.endsWith('/repos/acme/demo')) return { default_branch: 'main' };
+    if (path.endsWith('/commits/main')) return { sha: 'e'.repeat(40) };
+    if (path.includes('/actions/workflows?')) return { workflows: [{ id: 77, path: '.github/workflows/diffmagic.yml' }] };
+    throw new Error(path);
+  }
+};
+const preparedCache = await prepareConsumerCacheDispatch(cacheDispatchClient, 'acme/demo', { requestId });
+check(preparedCache.inputs.mode === 'cache' && !('before' in preparedCache.inputs) && !('after' in preparedCache.inputs), 'prepare-cache-only-dispatch', 'cache action prepares a cache-only dispatch for consumer workflow');
+
+const cacheSession = buildPendingCacheSession({
+  fullName: 'acme/demo',
+  requestId,
+  workflowId: 77,
+  dispatchRef: 'main',
+  dispatchRefSha
+});
+check(validateCacheSession(cacheSession)?.mode === 'cache', 'cache-session-valid', 'cache run has an independent resumable session');
+check(validateCacheSession({ ...cacheSession, mode: 'compare' }) === null, 'cache-session-mode-guard', 'cache session rejects a comparison session');
+
 const dispatchedAt = '2026-12-09T10:00:00.000Z';
 const dispatchRefSha = 'd'.repeat(40);
 const session = {
