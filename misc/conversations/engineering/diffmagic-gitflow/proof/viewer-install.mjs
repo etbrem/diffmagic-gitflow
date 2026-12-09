@@ -65,7 +65,7 @@ export const INSTALL_POLICY_NOTE =
 const CENTRAL_USES_PREFIX = `${CENTRAL_SLUG}/${REUSABLE_WORKFLOW_PATH}@`;
 
 function normalizeNewlines(text) {
-  return String(text || '').replace(/\\r\\n/g, '\\n').trimEnd() + '\\n';
+  return String(text || '').replace(/\r\n/g, '\n').trimEnd() + '\n';
 }
 
 export function classifyWorkflowFile({ expectedPath, expectedContent, remoteContent }) {
@@ -89,7 +89,7 @@ export function classifyWorkflowIntegration(path, content) {
     };
   }
 
-  const usesMatch = text.match(new RegExp(`uses:\\\\s*${CENTRAL_SLUG.replace('/', '\\\\/')}/${REUSABLE_WORKFLOW_PATH.replace(/\\./g, '\\\\.')}@([^\\\\s#'"]+)`, 'i'));
+  const usesMatch = text.match(new RegExp(\`uses:\\s*\${CENTRAL_SLUG.replace('/', '\\/')}/\${REUSABLE_WORKFLOW_PATH.replace(/\./g, '\\.')}@([^\\s#'"]+)\`, 'i'));
   if (usesMatch) {
     return {
       path,
@@ -99,7 +99,7 @@ export function classifyWorkflowIntegration(path, content) {
     };
   }
 
-  if (/\\bdiffmagic\\b/i.test(text) || /\\bdiffmagic\\b/i.test(path)) {
+  if (/\bdiffmagic\b/i.test(text) || /\bdiffmagic\b/i.test(path)) {
     return {
       path,
       status: 'uncertain',
