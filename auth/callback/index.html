@@ -41,7 +41,11 @@
         location.replace('../../');
         return;
       }
-      if (oauthError) return showError('GitHub authorization was not completed. Return to sign-in and try again.');
+      if (oauthError) {
+        sessionStorage.removeItem('dm_oauth_state');
+        sessionStorage.removeItem('dm_oauth_verifier');
+        return showError('GitHub authorization was not completed. Return to sign-in and try again.');
+      }
 
       const expectedState = sessionStorage.getItem('dm_oauth_state');
       const verifier = sessionStorage.getItem('dm_oauth_verifier');
