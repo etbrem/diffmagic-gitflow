@@ -218,3 +218,79 @@ export function startViewer(token, options = {}) {
       loadRunButton.disabled = false;
     }
   }
+        setMessage('This workflow run has no unexpired artifacts.', 'warning');
+        loadArtifactButton.disabled = true;
+      } else {
+        loadArtifactButton.disabled = false;
+        setMessage(`Found ${artifacts.length} unexpired artifact(s) for ${repository.full_name}, run ${run.id}. Select the intended report artifact.`, 'success');
+      }
+    } catch (error) {
+      setMessage(error.message || 'Unable to load workflow run.', 'error');
+    } finally {
+      loadRunButton.disabled = false;
+    }
+  }
+
+  async function loadArtifact() {
+    if (!current) return;
+    try {
+      loadArtifactButton.disabled = true;
+      report.classList.add('hidden');
+      const artifactId = Number(artifactSelect.value);
+      if (!Number.isSafeInteger(artifactId) || artifactId <= 0) throw new Error('Select a valid artifact.');
+      const listed = current.artifacts.find(item => Number(item.id) === artifactId);
+      if (!listed) throw new Error('Selected artifact is not part of the selected run.');
+      setMessage('Retrieving artifact metadata…');
+      const owner = current.repository.owner.login;
+      const repoName = current.repository.name;
+      const metadata = await apiJson(`/repos/${encodeURIComponent(owner)}/${encodeURIComponent(repoName)}/actions/artifacts/${artifactId}`);
+      if (Number(metadata.id) !== artifactId || metadata.name !== listed.name) throw new Error('Artifact metadata does not match the selected artifact.');
+      if (metadata.expired) throw new Error('This artifact has expired.');
+      if (Number(metadata.workflow_run?.id) !== Number(current.run.id)) throw new Error('Artifact belongs to a different workflow run.');
+
+      setMessage('Downloading and validating the artifact…');
+      const zipResponse = await api(`/repos/${encodeURIComponent(owner)}/${encodeURIComponent(repoName)}/actions/artifacts/${artifactId}/zip`);
+      if (!zipResponse.ok) throw new Error(`Artifact download failed (${zipResponse.status}).`);
+      const zipBytes = await readBodyBounded(zipResponse.body, zipResponse.headers.get('content-length'), LIMITS.maxDownloadBytes);
+      const entriesList = await unzip(zipBytes, {
+        inflateRawStream: bytes => new Blob([bytes]).stream().pipeThrough(new DecompressionStream('deflate-raw')),
+        limits: LIMITS
+      });
+      const entries = new Map(entriesList.map(entry => [entry.name, entry.bytes]));
+      if (entries.size !== entriesList.length) throw new Error('Artifact contains duplicate file names.');
+      const verified = await verifyArtifact({ zipBytes, entries, artifact: metadata, repository: current.repository, run: current.run });
+      const files = getDiffFiles(verified.precomputedDiffs);
+      const components = projectComponents(verified.components, verified.nodeGroups, files);
+      current.report = { ...verified, files, components, allComponentLines: collectComponentLines(components), metadata };
+      selected = 'all';
+      renderReport();
+      setMessage(`Verified ${entriesList.length} artifact files and all ${Object.keys(verified.manifest.file_checksums_sha256).length} manifest checksums.`, 'success');
+    } catch (error) {
+      report.classList.add('hidden');
+      setMessage(error.message || 'Unable to validate the selected artifact.', 'error');
+    } finally {
+      loadArtifactButton.disabled = false;
+    }
+  }
+
+  async function fetchSource(path, sha) {
+    const key = `${path}@${sha}`;
+    if (sourceCache.has(key)) return sourceCache.get(key);
+    const owner = current.repository.owner.login;
+    const repoName = current.repository.name;
+    const response = await api(`/repos/${encodeURIComponent(owner)}/${encodeURIComponent(repoName)}/contents/${encodePath(path)}?ref=${encodeURIComponent(sha)}`);
+    if (response.status === 404) return null;
+    if (!response.ok) throw new Error(`Unable to retrieve source at immutable revision (${response.status}).`);
+    const data = await response.json();
+    if (data.encoding !== 'base64' || typeof data.content !== 'string' || data.size > MAX_SOURCE_BYTES) {
+      throw new Error('GitHub returned an unsupported or oversized source file.');
+    }
+    const source = decodeBase64Utf8(data.content);
+    sourceCache.set(key, source);
+    return source;
+  }
+
+  async function renderComponentSource(component, sourcePanel) {
+    sourcePanel.replaceChildren();
+    const ranges = mergeRanges(component.locations || []);
+    if (!ranges.length) {
