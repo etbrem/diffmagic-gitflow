@@ -367,10 +367,10 @@ export class SessionState extends DurableObject {
     if (result.state !== "expired") {
       const record = await this.ctx.storage.get("session");
       if (record && record.status === "active") {
-        await this.ctx.storage.setAlarm(Math.min(
-          record.absoluteExpiresAt,
-          record.lastActivityAt + this.idleMilliseconds()
-        ));
+        const nextAlarm = record.refreshState === "refreshing"
+          ? Date.now() + 20000
+          : Math.min(record.absoluteExpiresAt, record.lastActivityAt + this.idleMilliseconds());
+        await this.ctx.storage.setAlarm(nextAlarm);
       }
     }
     return result;
