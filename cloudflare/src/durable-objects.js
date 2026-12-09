@@ -3,43 +3,55 @@ import { openSecret, sealSecret, sha256Hex, constantTimeEqual } from "./security
 
 export class OAuthTransaction extends DurableObject {
   async create(input) {
-    const existing = await this.ctx.storage.get("transaction");
-    if (existing) return false;
     const verifier = await sealSecret(input.verifier, this.env, "oauth-verifier:" + input.stateHash);
-    await this.ctx.storage.put("transaction", {
-      stateHash: input.stateHash,
-      bindingHash: input.bindingHash,
-      verifier,
-      createdAt: input.now,
-      expiresAt: input.expiresAt,
-      status: "pending"
+    const created = await this.ctx.storage.transaction(async txn => {
+      const existing = await txn.get("transaction");
+      if (existing) return false;
+      await txn.put("transaction", {
+        stateHash: input.stateHash,
+        bindingHash: input.bindingHash,
+        verifier,
+        createdAt: input.now,
+        expiresAt: input.expiresAt,
+        status: "pending"
+      });
+      return true;
     });
+    if (!created) return false;
     try {
       await this.ctx.storage.setAlarm(input.expiresAt);
     } catch (error) {
-      await this.ctx.storage.deleteAll().catch(() => null);
+      await this.ctx.storage.delete("transaction").catch(() => null);
       throw error;
     }
     return true;
   }
 
   async consume(input) {
-    const record = await this.ctx.storage.get("transaction");
-    if (!record || record.status !== "pending") return { ok: false, reason: "already_used" };
-    if (input.now >= record.expiresAt) {
-      await this.ctx.storage.deleteAll();
-      return { ok: false, reason: "expired" };
+    // Atomic read-and-delete: concurrent callbacks cannot both obtain the verifier.
+    const result = await this.ctx.storage.transaction(async txn => {
+      const record = await txn.get("transaction");
+      if (!record || record.status !== "pending") return { ok: false, reason: "already_used" };
+      if (input.now >= record.expiresAt) {
+        await txn.delete("transaction");
+        return { ok: false, reason: "expired" };
+      }
+      if (!constantTimeEqual(record.stateHash, input.stateHash) ||
+          !constantTimeEqual(record.bindingHash, input.bindingHash)) {
+        return { ok: false, reason: "binding_mismatch" };
+      }
+      await txn.delete("transaction");
+      return { ok: true, envelope: record.verifier, stateHash: record.stateHash };
+    });
+    if (!result.ok) return result;
+    try {
+      const verifier = await openSecret(
+        result.envelope, this.env, "oauth-verifier:" + result.stateHash
+      );
+      return { ok: true, verifier };
+    } catch {
+      return { ok: false, reason: "verifier_decryption_failed" };
     }
-    if (!constantTimeEqual(record.stateHash, input.stateHash) ||
-        !constantTimeEqual(record.bindingHash, input.bindingHash)) {
-      return { ok: false, reason: "binding_mismatch" };
-    }
-    record.status = "consumed";
-    record.consumedAt = input.now;
-    await this.ctx.storage.put("transaction", record);
-    const verifier = await openSecret(record.verifier, this.env, "oauth-verifier:" + record.stateHash);
-    await this.ctx.storage.deleteAll();
-    return { ok: true, verifier };
   }
 
   async alarm() {
@@ -53,8 +65,11 @@ export class SessionState extends DurableObject {
     this.refreshPromise = null;
   }
 
+  idleMilliseconds() {
+    return Number(this.env.SESSION_IDLE_SECONDS || 2592000) * 1000;
+  }
+
   async create(input) {
-    if (await this.ctx.storage.get("session")) return false;
     const sessionId = input.sessionId;
     const userId = String(input.user.id);
     const encryptedAccessToken = await sealSecret(
@@ -79,62 +94,68 @@ export class SessionState extends DurableObject {
       refreshState: null,
       idempotency: {}
     };
-    await this.ctx.storage.put("session", record);
-    const idleMs = Number(this.env.SESSION_IDLE_SECONDS || 2592000) * 1000;
+    const created = await this.ctx.storage.transaction(async txn => {
+      const existing = await txn.get("session");
+      if (existing) return false;
+      await txn.put("session", record);
+      return true;
+    });
+    if (!created) return false;
     try {
-      await this.ctx.storage.setAlarm(Math.min(record.absoluteExpiresAt, record.lastActivityAt + idleMs));
+      await this.ctx.storage.setAlarm(Math.min(
+        record.absoluteExpiresAt,
+        record.lastActivityAt + this.idleMilliseconds()
+      ));
     } catch (error) {
-      await this.ctx.storage.deleteAll().catch(() => null);
+      await this.ctx.storage.delete("session").catch(() => null);
       throw error;
     }
     return true;
   }
 
-  async readRecord() {
-    return this.ctx.storage.get("session");
-  }
-
-  async invalidate(record, status = "revoked") {
-    record.status = status;
-    record.refreshState = status === "reauth_required" ? "in_doubt" : null;
-    record.encryptedAccessToken = null;
-    record.encryptedRefreshToken = null;
-    record.csrfToken = null;
-    record.csrfHash = null;
-    record.idempotency = {};
-    await this.ctx.storage.put("session", record);
-    await this.ctx.storage.deleteAll();
-  }
-
   async activeRecord(now, touch = true) {
-    let record = await this.readRecord();
-    if (!record || record.status !== "active") return null;
-
-    if (record.refreshState === "refreshing" && !this.refreshPromise) {
-      await this.invalidate(record, "reauth_required");
-      return null;
-    }
-
-    if (now >= record.absoluteExpiresAt ||
-        now >= record.refreshTokenExpiresAt ||
-        now - record.lastActivityAt >= Number(this.env.SESSION_IDLE_SECONDS || 2592000) * 1000) {
-      await this.invalidate(record, "expired");
-      return null;
-    }
-
-    if (this.refreshPromise) {
-      await this.refreshPromise.catch(() => null);
-      record = await this.readRecord();
+    const result = await this.ctx.storage.transaction(async txn => {
+      const record = await txn.get("session");
       if (!record || record.status !== "active") return null;
+
+      if (now >= record.absoluteExpiresAt ||
+          now >= record.refreshTokenExpiresAt ||
+          now - record.lastActivityAt >= this.idleMilliseconds()) {
+        await txn.delete("session");
+        return null;
+      }
+
+      if (record.refreshState === "refreshing" && !this.refreshPromise) {
+        // A persisted refresh marker without an in-memory owner means the isolate
+        // may have died after GitHub rotated the token. Never retry the old pair.
+        await txn.delete("session");
+        return null;
+      }
+
+      if (touch) {
+        record.lastActivityAt = now;
+        await txn.put("session", record);
+      }
+      return record;
+    });
+
+    if (!result) return null;
+    if (touch) {
+      await this.ctx.storage.setAlarm(Math.min(
+        result.absoluteExpiresAt,
+        result.lastActivityAt + this.idleMilliseconds()
+      ));
     }
 
-    if (touch) {
-      record.lastActivityAt = now;
-      await this.ctx.storage.put("session", record);
-      const idleMs = Number(this.env.SESSION_IDLE_SECONDS || 2592000) * 1000;
-      await this.ctx.storage.setAlarm(Math.min(record.absoluteExpiresAt, now + idleMs));
+    if (result.refreshState === "refreshing") {
+      if (!this.refreshPromise) {
+        await this.ctx.storage.deleteAll();
+        return null;
+      }
+      await this.refreshPromise.catch(() => null);
+      return this.activeRecord(Date.now(), touch);
     }
-    return record;
+    return result;
   }
 
   async getSession(now) {
@@ -146,7 +167,7 @@ export class SessionState extends DurableObject {
       csrfToken: record.csrfToken,
       expiresAt: Math.min(
         record.absoluteExpiresAt,
-        record.lastActivityAt + Number(this.env.SESSION_IDLE_SECONDS || 2592000) * 1000
+        record.lastActivityAt + this.idleMilliseconds()
       ),
       absoluteExpiresAt: record.absoluteExpiresAt
     };
@@ -161,63 +182,57 @@ export class SessionState extends DurableObject {
   }
 
   async getAccessToken(now) {
-    let record = await this.activeRecord(now, true);
+    const record = await this.activeRecord(now, true);
     if (!record) throw new Error("session_expired");
 
-    if (record.refreshState === "refreshing") {
-      if (this.refreshPromise) {
-        await this.refreshPromise;
-        record = await this.activeRecord(now, true);
-        if (!record) throw new Error("session_expired");
-      } else {
-        await this.invalidate(record, "reauth_required");
+    if (record.accessTokenExpiresAt > now + 120000) {
+      try {
+        return await openSecret(
+          record.encryptedAccessToken,
+          this.env,
+          "session:" + record.sessionId + ":user:" + String(record.user.id) + ":access"
+        );
+      } catch {
+        await this.ctx.storage.deleteAll().catch(() => null);
         throw new Error("reauth_required");
       }
     }
 
-    if (record.accessTokenExpiresAt > now + 120000) {
-      return openSecret(
-        record.encryptedAccessToken,
-        this.env,
-        "session:" + record.sessionId + ":user:" + String(record.user.id) + ":access"
-      );
-    }
-
     if (now >= record.refreshTokenExpiresAt || !record.encryptedRefreshToken) {
-      await this.invalidate(record, "reauth_required");
+      await this.ctx.storage.deleteAll();
       throw new Error("reauth_required");
     }
 
-    if (!this.refreshPromise) {
-      this.refreshPromise = this.performRefresh(record, now);
-    }
+    if (!this.refreshPromise) this.refreshPromise = this.performRefresh(Date.now());
+    const refresh = this.refreshPromise;
     try {
-      return await this.refreshPromise;
+      return await refresh;
     } finally {
-      this.refreshPromise = null;
+      if (this.refreshPromise === refresh) this.refreshPromise = null;
     }
   }
 
-  async performRefresh(record, now) {
-    record.refreshState = "refreshing";
-    record.refreshStartedAt = now;
-    await this.ctx.storage.put("session", record);
-
-    let refreshToken;
+  async performRefresh(now) {
     try {
-      refreshToken = await openSecret(
+      const record = await this.ctx.storage.transaction(async txn => {
+        const current = await txn.get("session");
+        if (!current || current.status !== "active" ||
+            now >= current.absoluteExpiresAt || now >= current.refreshTokenExpiresAt ||
+            current.refreshState === "refreshing") return null;
+        current.refreshState = "refreshing";
+        current.refreshStartedAt = now;
+        await txn.put("session", current);
+        return current;
+      });
+      if (!record) throw new Error("reauth_required");
+
+      const refreshToken = await openSecret(
         record.encryptedRefreshToken,
         this.env,
         "session:" + record.sessionId + ":user:" + String(record.user.id) + ":refresh"
       );
-    } catch {
-      await this.invalidate(record, "reauth_required");
-      throw new Error("reauth_required");
-    }
 
-    let response;
-    try {
-      response = await fetch("https://github.com/login/oauth/access_token", {
+      const response = await fetch("https://github.com/login/oauth/access_token", {
         method: "POST",
         headers: {
           Accept: "application/json",
@@ -231,91 +246,144 @@ export class SessionState extends DurableObject {
         }),
         signal: AbortSignal.timeout(15000)
       });
-    } catch {
-      await this.invalidate(record, "reauth_required");
-      throw new Error("reauth_required");
-    }
 
-    const tokenData = await response.json().catch(() => ({}));
-    const accessToken = typeof tokenData.access_token === "string" ? tokenData.access_token : "";
-    const nextRefreshToken = typeof tokenData.refresh_token === "string" ? tokenData.refresh_token : "";
-    const expiresIn = Number(tokenData.expires_in);
-    const refreshExpiresIn = Number(tokenData.refresh_token_expires_in);
+      const tokenData = await response.json().catch(() => ({}));
+      const accessToken = typeof tokenData.access_token === "string" ? tokenData.access_token : "";
+      const nextRefreshToken = typeof tokenData.refresh_token === "string" ? tokenData.refresh_token : "";
+      const expiresIn = Number(tokenData.expires_in);
+      const refreshExpiresIn = Number(tokenData.refresh_token_expires_in);
 
-    if (!response.ok || !accessToken || !nextRefreshToken ||
-        !Number.isFinite(expiresIn) || expiresIn <= 0 ||
-        !Number.isFinite(refreshExpiresIn) || refreshExpiresIn <= 0) {
-      await this.invalidate(record, "reauth_required");
-      throw new Error("reauth_required");
-    }
-
-    try {
-      const encryptedAccessToken = await sealSecret(
-        accessToken, this.env, "session:" + record.sessionId + ":user:" + String(record.user.id) + ":access"
-      );
-      const encryptedRefreshToken = await sealSecret(
-        nextRefreshToken, this.env, "session:" + record.sessionId + ":user:" + String(record.user.id) + ":refresh"
-      );
-      const refreshedAt = Date.now();
-      if (refreshedAt >= record.absoluteExpiresAt) {
-        await this.ctx.storage.deleteAll();
+      if (!response.ok || !accessToken || !nextRefreshToken ||
+          !Number.isFinite(expiresIn) || expiresIn <= 0 ||
+          !Number.isFinite(refreshExpiresIn) || refreshExpiresIn <= 0) {
         throw new Error("reauth_required");
       }
-      record.encryptedAccessToken = encryptedAccessToken;
-      record.encryptedRefreshToken = encryptedRefreshToken;
-      record.accessTokenExpiresAt = refreshedAt + expiresIn * 1000;
-      record.refreshTokenExpiresAt = refreshedAt + refreshExpiresIn * 1000;
-      record.absoluteExpiresAt = Math.min(record.absoluteExpiresAt, record.refreshTokenExpiresAt);
-      record.refreshState = null;
-      delete record.refreshStartedAt;
-      await this.ctx.storage.put("session", record);
-      const idleMs = Number(this.env.SESSION_IDLE_SECONDS || 2592000) * 1000;
-      await this.ctx.storage.setAlarm(Math.min(record.absoluteExpiresAt, record.lastActivityAt + idleMs));
+
+      const userId = String(record.user.id);
+      const encryptedAccessToken = await sealSecret(
+        accessToken, this.env, "session:" + record.sessionId + ":user:" + userId + ":access"
+      );
+      const encryptedRefreshToken = await sealSecret(
+        nextRefreshToken, this.env, "session:" + record.sessionId + ":user:" + userId + ":refresh"
+      );
+      const refreshedAt = Date.now();
+
+      const updated = await this.ctx.storage.transaction(async txn => {
+        const current = await txn.get("session");
+        if (!current || current.status !== "active" || current.refreshState !== "refreshing") return null;
+        if (refreshedAt >= current.absoluteExpiresAt) {
+          await txn.delete("session");
+          return null;
+        }
+        current.encryptedAccessToken = encryptedAccessToken;
+        current.encryptedRefreshToken = encryptedRefreshToken;
+        current.accessTokenExpiresAt = refreshedAt + expiresIn * 1000;
+        current.refreshTokenExpiresAt = refreshedAt + refreshExpiresIn * 1000;
+        current.absoluteExpiresAt = Math.min(current.absoluteExpiresAt, current.refreshTokenExpiresAt);
+        current.refreshState = null;
+        delete current.refreshStartedAt;
+        await txn.put("session", current);
+        return {
+          absoluteExpiresAt: current.absoluteExpiresAt,
+          lastActivityAt: current.lastActivityAt
+        };
+      });
+      if (!updated) throw new Error("reauth_required");
+
+      await this.ctx.storage.setAlarm(Math.min(
+        updated.absoluteExpiresAt,
+        updated.lastActivityAt + this.idleMilliseconds()
+      ));
       return accessToken;
     } catch {
-      // GitHub may already have invalidated the previous refresh token. Never retry it.
-      await this.invalidate(record, "reauth_required").catch(() => null);
+      // The provider may already have invalidated the old refresh token.
+      // Deleting the record is safer than ever retrying an ambiguous old token.
+      await this.ctx.storage.deleteAll().catch(() => null);
       throw new Error("reauth_required");
     }
   }
 
   async beginMutation(input) {
-    const record = await this.activeRecord(input.now, true);
-    if (!record) return { state: "expired" };
-    const entries = record.idempotency || {};
-    for (const [key, item] of Object.entries(entries)) {
-      if (input.now - item.createdAt > 86400000 && item.state === "complete") delete entries[key];
+    const result = await this.ctx.storage.transaction(async txn => {
+      const record = await txn.get("session");
+      if (!record || record.status !== "active") return { state: "expired" };
+      if (input.now >= record.absoluteExpiresAt ||
+          input.now >= record.refreshTokenExpiresAt ||
+          input.now - record.lastActivityAt >= this.idleMilliseconds()) {
+        await txn.delete("session");
+        return { state: "expired" };
+      }
+      if (record.refreshState === "refreshing") return { state: "refreshing" };
+
+      record.lastActivityAt = input.now;
+      const entries = record.idempotency || {};
+      for (const [key, item] of Object.entries(entries)) {
+        if (input.now - item.createdAt > 86400000 && item.state === "complete") delete entries[key];
+      }
+      const existing = entries[input.key];
+      if (existing) {
+        if (!constantTimeEqual(existing.bodyHash, input.bodyHash)) {
+          record.idempotency = entries;
+          await txn.put("session", record);
+          return { state: "conflict" };
+        }
+        record.idempotency = entries;
+        await txn.put("session", record);
+        if (existing.state === "complete") return { state: "complete", result: existing.result };
+        return { state: "pending" };
+      }
+
+      const keys = Object.keys(entries);
+      if (keys.length >= 128) {
+        const completed = keys
+          .filter(key => entries[key].state === "complete")
+          .sort((a, b) => entries[a].createdAt - entries[b].createdAt);
+        while (Object.keys(entries).length >= 128 && completed.length) delete entries[completed.shift()];
+        if (Object.keys(entries).length >= 128) {
+          record.idempotency = entries;
+          await txn.put("session", record);
+          return { state: "capacity" };
+        }
+      }
+      entries[input.key] = { bodyHash: input.bodyHash, createdAt: input.now, state: "pending" };
+      record.idempotency = entries;
+      await txn.put("session", record);
+      return { state: "new" };
+    });
+
+    if (result.state === "refreshing") {
+      if (!this.refreshPromise) {
+        await this.ctx.storage.deleteAll();
+        return { state: "expired" };
+      }
+      await this.refreshPromise.catch(() => null);
+      return this.beginMutation({ ...input, now: Date.now() });
     }
-    const existing = entries[input.key];
-    if (existing) {
-      if (!constantTimeEqual(existing.bodyHash, input.bodyHash)) return { state: "conflict" };
-      if (existing.state === "complete") return { state: "complete", result: existing.result };
-      return { state: "pending" };
+
+    if (result.state !== "expired") {
+      const record = await this.ctx.storage.get("session");
+      if (record && record.status === "active") {
+        await this.ctx.storage.setAlarm(Math.min(
+          record.absoluteExpiresAt,
+          record.lastActivityAt + this.idleMilliseconds()
+        ));
+      }
     }
-    const keys = Object.keys(entries);
-    if (keys.length >= 128) {
-      const completed = keys
-        .filter(key => entries[key].state === "complete")
-        .sort((a, b) => entries[a].createdAt - entries[b].createdAt);
-      while (Object.keys(entries).length >= 128 && completed.length) delete entries[completed.shift()];
-      if (Object.keys(entries).length >= 128) return { state: "capacity" };
-    }
-    entries[input.key] = { bodyHash: input.bodyHash, createdAt: input.now, state: "pending" };
-    record.idempotency = entries;
-    await this.ctx.storage.put("session", record);
-    return { state: "new" };
+    return result;
   }
 
   async completeMutation(input) {
-    const record = await this.readRecord();
-    if (!record || !record.idempotency || !record.idempotency[input.key]) return false;
-    const item = record.idempotency[input.key];
-    if (!constantTimeEqual(item.bodyHash, input.bodyHash)) return false;
-    item.state = "complete";
-    item.completedAt = input.now;
-    item.result = input.result;
-    await this.ctx.storage.put("session", record);
-    return true;
+    return this.ctx.storage.transaction(async txn => {
+      const record = await txn.get("session");
+      if (!record || !record.idempotency || !record.idempotency[input.key]) return false;
+      const item = record.idempotency[input.key];
+      if (!constantTimeEqual(item.bodyHash, input.bodyHash)) return false;
+      item.state = "complete";
+      item.completedAt = input.now;
+      item.result = input.result;
+      await txn.put("session", record);
+      return true;
+    });
   }
 
   async revoke() {
@@ -324,18 +392,29 @@ export class SessionState extends DurableObject {
   }
 
   async alarm() {
-    const record = await this.readRecord();
-    if (!record || record.status !== "active") {
-      await this.ctx.storage.deleteAll();
-      return;
+    const result = await this.ctx.storage.transaction(async txn => {
+      const record = await txn.get("session");
+      if (!record || record.status !== "active") {
+        if (record) await txn.delete("session");
+        return null;
+      }
+      const now = Date.now();
+      if (now >= record.absoluteExpiresAt || now >= record.refreshTokenExpiresAt ||
+          now - record.lastActivityAt >= this.idleMilliseconds()) {
+        await txn.delete("session");
+        return null;
+      }
+      return {
+        absoluteExpiresAt: record.absoluteExpiresAt,
+        lastActivityAt: record.lastActivityAt
+      };
+    });
+    if (result) {
+      const now = Date.now();
+      await this.ctx.storage.setAlarm(Math.max(
+        now + 1000,
+        Math.min(result.absoluteExpiresAt, result.lastActivityAt + this.idleMilliseconds())
+      ));
     }
-    const now = Date.now();
-    const idleMs = Number(this.env.SESSION_IDLE_SECONDS || 2592000) * 1000;
-    if (now >= record.absoluteExpiresAt || now >= record.refreshTokenExpiresAt ||
-        now - record.lastActivityAt >= idleMs) {
-      await this.ctx.storage.deleteAll();
-      return;
-    }
-    await this.ctx.storage.setAlarm(Math.max(now + 1000, Math.min(record.absoluteExpiresAt, record.lastActivityAt + idleMs)));
   }
 }
