@@ -876,7 +876,8 @@ export default {
     if (url.pathname === "/api/session") return handleSession(request, env);
     if (url.pathname === "/api/logout") return handleLogout(request, env);
     if (url.pathname.startsWith(API_PREFIX + "/")) return handleGitHubApi(request, env);
-    if (url.pathname.startsWith("/api/") || url.pathname.startsWith("/auth/")) {
+    if (url.pathname.startsWith("/api/") ||
+        (url.pathname.startsWith("/auth/") && url.pathname !== "/auth/bootstrap.mjs")) {
       return jsonResponse({ error: "not_found" }, 404);
     }
     return proxyPages(request, env);
