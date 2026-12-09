@@ -35,7 +35,9 @@ jobs:
   prepare-cache:
     permissions:
       contents: read
-    uses: etbrem/diffmagic-gitflow/.github/workflows/install-diffmagic.yml@9d8bc906452b28b39754aa773ea3ad2e9123f47c
+    uses: etbrem/diffmagic-gitflow/.github/workflows/install-diffmagic.yml@7debca01b74ec93d75aaf62cf205b1d85bcdeaf8
+    with:
+      cache_only: true
 
   diffmagic:
     if: inputs.mode == 'compare'
