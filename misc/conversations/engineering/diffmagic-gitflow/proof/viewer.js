@@ -65,7 +65,7 @@ export function startViewer(token, options = {}) {
 
   const modeBar = el('nav', 'mode-bar');
   const modePanels = { run: el('div', 'mode-panel'), install: el('div', 'mode-panel hidden'), load: el('div', 'mode-panel hidden') };
-  const message = el('div', 'message', 'Choose a mode to begin.');
+  const message = el('div', 'message');
   message.setAttribute('role', 'status');
   const report = el('section', 'report hidden');
 
@@ -75,7 +75,9 @@ export function startViewer(token, options = {}) {
       panel.classList.toggle('hidden', key !== mode);
     }
     for (const child of modeBar.children) {
-      child.classList.toggle('active', child.dataset.mode === mode);
+      const active = child.dataset.mode === mode;
+      child.classList.toggle('active', active);
+      child.setAttribute('aria-pressed', String(active));
     }
   }
 
@@ -86,6 +88,7 @@ export function startViewer(token, options = {}) {
   ]) {
     const tab = button(mode[1], `mode-tab ${mode[0] === 'run' ? 'active' : ''}`, () => setMode(mode[0]));
     tab.dataset.mode = mode[0];
+    tab.setAttribute('aria-pressed', String(mode[0] === 'run'));
     modeBar.append(tab);
   }
 
@@ -284,6 +287,14 @@ export function startViewer(token, options = {}) {
     panel.append(labeled('Repository', repoSelect), el('div', 'field-actions', analyzeButton, installButton), results);
     populateRepoSelect(repoSelect, true);
     let lastAssessment = null;
+    let analysisSequence = 0;
+    repoSelect.addEventListener('change', () => {
+      analysisSequence += 1;
+      lastAssessment = null;
+      installButton.disabled = true;
+      results.replaceChildren();
+      setMessage('Repository changed. Analyze again before installing.', 'info');
+    });
 
     async function install() {
       if (!lastAssessment) {
@@ -305,14 +316,17 @@ export function startViewer(token, options = {}) {
         INSTALL_PERMISSIONS_NOTE,
         INSTALL_POLICY_NOTE,
         '',
-        `Proceed to install ${plan.files.length} missing file(s) on a dedicated branch for ${repoSelect.value}?`
+        assessment.initialized
+          ? `Proceed to install ${plan.files.length} missing file(s) on a dedicated branch for ${repoSelect.value}?`
+          : `Proceed to bootstrap ${plan.files.length} missing file(s) directly on the empty repository default branch (${repoSelect.value})? No pull request will be created.`
       ];
       if (!globalThis.confirm(confirmLines.join('\n'))) return;
       try {
         installButton.disabled = true;
         const result = await executeRepositoryInstall(client, repoSelect.value, lastAssessment);
         const detail = result.pullUrl ? ` Pull request: ${result.pullUrl}` : (result.message ? ` ${result.message}` : '');
-        setMessage(`Install ${result.status}.${detail}`, result.status === 'partial' ? 'warning' : 'success');
+        const outcomeType = ['partial', 'branch-only'].includes(result.status) ? 'warning' : 'success';
+        setMessage(`Install ${result.status}.${detail}`, outcomeType);
       } catch (error) {
         if (String(error.message).includes('denied') || error.httpStatus === 403) {
           setMessage('GitHub denied Contents write or pull request creation. The installer cannot bypass repository rules; confirm your token can create branches, commits, and PRs.', 'error');
@@ -327,12 +341,16 @@ export function startViewer(token, options = {}) {
     }
 
     async function analyze() {
+      const sequence = ++analysisSequence;
+      const fullName = repoSelect.value;
       try {
         analyzeButton.disabled = true;
+        lastAssessment = null;
+        installButton.disabled = true;
         results.replaceChildren();
-        const fullName = repoSelect.value;
         if (!fullName) throw new Error('Select a repository.');
         const assessment = await analyzeRepositoryInstall(client, fullName);
+        if (sequence !== analysisSequence || repoSelect.value !== fullName) return;
         lastAssessment = assessment;
         installButton.disabled = !canOfferInstall(assessment.plan);
         const target = assessment.rows[0];
@@ -392,9 +410,9 @@ export function startViewer(token, options = {}) {
         }
         results.append(actions);
       } catch (error) {
-        setMessage(error.message, 'error');
+        if (sequence === analysisSequence) setMessage(error.message, 'error');
       } finally {
-        analyzeButton.disabled = false;
+        if (sequence === analysisSequence) analyzeButton.disabled = false;
       }
     }
   }
@@ -428,6 +446,10 @@ export function startViewer(token, options = {}) {
       try {
         findButton.disabled = true;
         report.classList.add('hidden');
+        loadContext = null;
+        artifactSelect.replaceChildren();
+        artifactPanel.classList.add('hidden');
+        loadArtifactButton.disabled = true;
         const fullName = parseRepo(repoInput.value);
         const runId = runInput.value.trim();
         if (!/^\d{1,20}$/.test(runId)) throw new Error('Enter a numeric workflow run ID.');
@@ -446,6 +468,7 @@ export function startViewer(token, options = {}) {
           artifactSelect.append(option);
         }
         artifactPanel.classList.toggle('hidden', !artifacts.length);
+        loadArtifactButton.disabled = !artifacts.length;
         setMessage(artifacts.length ? `Found ${artifacts.length} artifact(s).` : 'No unexpired artifacts.', artifacts.length ? 'success' : 'warning');
       } catch (error) {
         setMessage(error.message, 'error');
@@ -455,11 +478,15 @@ export function startViewer(token, options = {}) {
     }
 
     async function loadArtifact() {
-      if (!loadContext) return;
+      if (!loadContext) {
+        setMessage('Find artifacts for a workflow run before loading one.', 'warning');
+        return;
+      }
       try {
         loadArtifactButton.disabled = true;
         const artifactId = Number(artifactSelect.value);
         const listed = loadContext.artifacts.find(item => Number(item.id) === artifactId);
+        if (!listed) throw new Error('Select an artifact from the current workflow run.');
         const owner = loadContext.repository.owner.login;
         const repoName = loadContext.repository.name;
         const metadata = await client.apiJson(`/repos/${encodeRepoPath(loadContext.repository.full_name)}/actions/artifacts/${artifactId}`);
@@ -482,6 +509,7 @@ export function startViewer(token, options = {}) {
         report.classList.add('hidden');
         const file = zipInput.files?.[0];
         if (!file) throw new Error('Choose an artifact ZIP file.');
+        if (file.size > 50 * 1024 * 1024) throw new Error('Artifact ZIP exceeds the 50 MiB download limit.');
         const zipBytes = new Uint8Array(await file.arrayBuffer());
         const { entries } = await parseZipBytes(zipBytes);
         const repoHint = zipRepoInput.value.trim() ? parseRepo(zipRepoInput.value) : '';
