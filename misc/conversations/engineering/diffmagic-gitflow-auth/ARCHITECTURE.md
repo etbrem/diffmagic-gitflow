@@ -231,7 +231,7 @@ There is no atomic transaction spanning GitHub and DO storage. The crash window 
 
 Check both idle and absolute expiry server-side on every request. Touch last-used only for authenticated activity, with throttling to avoid a write on every static asset. Cookie expiry is a client convenience; server expiry is authoritative.
 
-The actual idle and absolute values remain a product decision. Do not silently select six-month sessions merely because GitHub refresh tokens last six months.
+Persistent login across browser restarts is the selected direction. The BFF must retain and rotate the GitHub refresh token and issue a persistent cookie with a bounded Max-Age. Exact idle and absolute values remain open; a suggested starting point is 30-day idle and 180-day absolute lifetime, capped by the provider refresh-token expiry. Do not silently select six-month sessions merely because GitHub refresh tokens last six months.
 
 ### Logout
 
@@ -250,7 +250,7 @@ If GitHub returns 401 or the user revokes the App authorization, invalidate the 
 
 - Reload: restore via cookie and `GET /api/session`; no OAuth redirect if session is active.
 - New tab: same cookie is sent, so the session is shared.
-- Browser restart: depends on the explicit persistence choice below.
+- Browser restart: persistent login is the selected direction; restore the session from the persistent cookie and server-side refresh-token state, subject to idle/absolute expiry.
 - Expired/revoked: clear cookie and show a sign-in prompt.
 - DO unavailable: fail closed; do not fall back to a browser token or unauthenticated GitHub API.
 - Logout response lost: subsequent request sees revoked/expired session and clears the cookie.
@@ -301,7 +301,7 @@ Workers Static Assets remains a technically viable alternative, but it would mov
 ## 12. Staged migration and rollback
 
 1. **Freeze/record current baseline.** Keep current `gh-pages`, OAuth exchange Worker, GitHub App and Pages URL untouched. Record deployed SHA and a working sign-in/artifact/source smoke test.
-2. **Resolve product decisions.** Domain/zone, browser-restart persistence, whether setup/write features remain, session lifetime and hosting option.
+2. **Resolve remaining product decisions.** Persistent login, preservation of write features, and GitHub Pages behind the `workers.dev` Worker origin are selected. Confirm idle/absolute session lifetime, logout/disconnect semantics and staging-App strategy.
 3. **Prepare isolated staging.** Use a separate Worker script and DO namespace, separate encryption keys, and a staging hostname under an approved Cloudflare zone. Do not overwrite the exchange Worker. Staging OAuth callback configuration must be explicitly approved; if the existing GitHub App cannot safely support a second callback, use a separately approved test App.
 4. **Implement and unit-test server state first.** DO transaction consume, cookie parsing/rotation, AES-GCM envelope/key rotation, expiry, CSRF and idempotency. No GitHub token returned to test browser.
 5. **Implement GitHub API façade.** Read endpoints first; then separately reviewed write endpoints. Validate repository path, IDs, SHA refs, query parameters, bodies and permission errors. Implement ZIP redirect validation/streaming.
