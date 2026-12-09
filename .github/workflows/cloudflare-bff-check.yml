@@ -31,4 +31,5 @@ jobs:
       - name: Test security and route helpers
         run: npm test --prefix cloudflare
       - name: Build Worker without deploying
-        run: npx --yes wrangler@4 deploy --dry-run --config cloudflare/wrangler.toml.example
+        working-directory: cloudflare
+        run: npx --yes wrangler@4 deploy --dry-run --config wrangler.toml.example
