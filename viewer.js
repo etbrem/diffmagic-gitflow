@@ -929,11 +929,14 @@ export function startViewer(token, options = {}) {
         let runId = requestedRunId;
         if (!runId && runsForRepo !== fullName) await refreshRunSuggestions(fullName);
         if (!runId) {
-          const beforeSha = String(beforeInput.value || '').trim().toLowerCase();
-          const afterSha = String(afterInput.value || '').trim().toLowerCase();
-          if (!/^[0-9a-f]{40}$/.test(beforeSha) || !/^[0-9a-f]{40}$/.test(afterSha)) {
-            throw new Error('Enter a Run ID, or provide full 40-character Before and After commit hashes to search recent runs.');
-          }
+          const [beforeRevision, afterRevision] = await Promise.all([
+            resolveRevisionSelector(client, fullName, beforeInput.value, 'Before'),
+            resolveRevisionSelector(client, fullName, afterInput.value, 'After')
+          ]);
+          assertDistinctRevisions(beforeRevision, afterRevision);
+          const beforeSha = beforeRevision.sha.toLowerCase();
+          const afterSha = afterRevision.sha.toLowerCase();
+          if (sequence !== artifactSearchSequence || repoInput.value.trim() !== requestedRepo) return;
           const recent = await client.apiJson(`/repos/${encodeRepoPath(fullName)}/actions/runs?event=workflow_dispatch&per_page=100`);
           if (sequence !== artifactSearchSequence || repoInput.value.trim() !== requestedRepo) return;
           const matches = (recent.workflow_runs || []).filter(item => {
