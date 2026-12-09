@@ -124,6 +124,13 @@ def main() -> None:
     assert "networkx==2.8.8" not in run_workflow
     assert "runtime-scripts-cache" in run_workflow and "runtime-scripts-cache" in install_workflow
     assert "python3 -m pip install" in install_workflow and "apache-maven-3.8.7-bin.tar.gz" in install_workflow
+    cache_job_start = install_workflow.index("  build-consumer-cache:")
+    cache_job_end = install_workflow.index("  build-and-smoke-test:", cache_job_start)
+    install_cache_job = install_workflow[cache_job_start:cache_job_end]
+    assert "- name: Install Python package prerequisites on cache miss\n        if: steps.runtime-deps-cache.outputs.cache-hit != 'true'" in install_cache_job
+    assert "- name: Install Difftastic build prerequisites on cache miss\n        if: steps.difftastic-cache.outputs.cache-hit != 'true'" in install_cache_job
+    assert "- name: Install Rust 1.75.0 when Difftastic needs building\n        if: steps.difftastic-cache.outputs.cache-hit != 'true'" in install_cache_job
+    assert install_cache_job.index("id: difftastic-cache") < install_cache_job.index("Install Rust 1.75.0 when Difftastic needs building")
     for path in (
         "Diffmagic/difftastic_for_diffmagic/target/release/difft",
         "Diffmagic/diffmagic/diffmagicmaven/target/classes",
