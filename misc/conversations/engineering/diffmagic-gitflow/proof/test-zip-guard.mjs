@@ -179,6 +179,19 @@ fs.writeFileSync(oversizePath, Buffer.alloc(5000, 0x42));
   report(r.rejected && r.matches, "oversize-download-content-length-rejected", r.message);
 }
 {
+  let cancelled = false;
+  const source = new ReadableStream({
+    start(controller) { controller.enqueue(new Uint8Array(8)); },
+    cancel() { cancelled = true; }
+  });
+  const r = await expectReject(readBodyBounded(source, "2048", 1024), /Declared Content-Length .* exceeds download limit/);
+  report(
+    r.rejected && r.matches && cancelled,
+    "oversize-declared-content-length-cancels-source",
+    r.message + " cancelled=" + cancelled
+  );
+}
+{
   const r = await expectReject(
     readBodyBounded(Readable.toWeb(fs.createReadStream(oversizePath)), null, tinyLimits.maxDownloadBytes),
     /Downloaded body exceeded limit/
