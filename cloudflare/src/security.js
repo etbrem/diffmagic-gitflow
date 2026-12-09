@@ -121,8 +121,8 @@ export function noStoreRedirect(location, cookies = []) {
 
 export function mapPagesPath(pathname, basePath) {
   if (typeof pathname !== "string" || !pathname.startsWith("/") ||
-      typeof basePath !== "string" || !basePath.startsWith("/") ||
-      basePath.endsWith("/") || basePath.includes("..") || /[?#\\\u0000-\u001f\u007f]/.test(basePath)) {
+      typeof basePath !== "string" || !/^\/[A-Za-z0-9_.-]{1,100}$/.test(basePath) ||
+      basePath === "/." || basePath === "/..") {
     throw new Error("invalid_pages_path");
   }
   for (const part of pathname.split("/")) {
