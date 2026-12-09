@@ -37,6 +37,7 @@ check(installerWorkflow.includes('workflow_call:'), 'builder-workflow-call', 'in
 check(installerWorkflow.includes('cache_only:') && installerWorkflow.includes('if: inputs.cache_only == true'), 'builder-cache-only-job', 'reusable invocation runs cache-only job');
 check(installerWorkflow.includes('if: inputs.cache_only != true'), 'builder-validation-preserved', 'normal install validation path remains available');
 check(installerWorkflow.includes(".diffmagic-central/pom.xml"), 'builder-central-pom', 'cache key hashes the pinned central POM');
+check(installerWorkflow.includes('cache-dependency-path: .diffmagic-central/pom.xml') && reusable.includes('cache-dependency-path: .diffmagic-central/pom.xml'), 'maven-dependency-cache-parity', 'builder and runner restore Maven dependencies from the same central POM cache key');
 
 const cacheJob = installerWorkflow.split('  build-consumer-cache:')[1]?.split('  build-and-smoke-test:')[0] || '';
 const cacheKeys = [...cacheJob.matchAll(/^\s+key: (.+)$/gm)].map(match => match[1].trim());
