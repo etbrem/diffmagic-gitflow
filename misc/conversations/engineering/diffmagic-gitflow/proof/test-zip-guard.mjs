@@ -15,7 +15,8 @@ function buildZip(entries) {
   const central = [];
   let offset = 0;
   for (const e of entries) {
-    const nameBuf = Buffer.from(e.name, "utf8");
+    const nameBuf = Buffer.isBuffer(e.nameBytes) ? e.nameBytes : Buffer.from(e.name, "utf8");
+    const localNameBuf = Buffer.isBuffer(e.localNameBytes) ? e.localNameBytes : nameBuf;
     const raw = Buffer.isBuffer(e.data) ? e.data : Buffer.from(String(e.data));
     const method = e.method === 8 ? 8 : 0;
     const compressed = method === 8 ? zlib.deflateRawSync(raw) : raw;
@@ -32,9 +33,9 @@ function buildZip(entries) {
     local.writeUInt32LE(0, 14);
     local.writeUInt32LE(declaredCompressed, 18);
     local.writeUInt32LE(declaredUncompressed, 22);
-    local.writeUInt16LE(nameBuf.length, 26);
+    local.writeUInt16LE(localNameBuf.length, 26);
     local.writeUInt16LE(0, 28);
-    chunks.push(local, nameBuf, compressed);
+    chunks.push(local, localNameBuf, compressed);
 
     const cd = Buffer.alloc(46);
     cd.writeUInt32LE(0x02014b50, 0);
@@ -56,7 +57,7 @@ function buildZip(entries) {
     cd.writeUInt32LE(offset, 42);
     central.push(cd, nameBuf);
 
-    offset += local.length + nameBuf.length + compressed.length;
+    offset += local.length + localNameBuf.length + compressed.length;
   }
   const centralBuf = Buffer.concat(central);
   const eocd = Buffer.alloc(22);
@@ -193,6 +194,110 @@ fs.writeFileSync(oversizePath, Buffer.alloc(5000, 0x42));
   } catch (err) {
     report(false, "within-limit-download-accepted", "unexpected reject: " + err.message);
   }
+}
+
+// (e) ZIP entry name limits are enforced on the actual UTF-8 byte length.
+async function expectAcceptName(entry, label) {
+  try {
+    const entries = await unzip(buildZip([entry]), { inflateRawStream, limits: tinyLimits });
+    report(entries.length === 1, label, "nameBytes=" + Buffer.byteLength(entries[0] ? entries[0].name : "", "utf8"));
+  } catch (err) {
+    report(false, label, "unexpected reject: " + err.message);
+  }
+}
+
+await expectAcceptName({ name: "a".repeat(96) + ".txt", data: "ascii100" }, "name-ascii-100-bytes-accepted");
+{
+  const r = await expectReject(unzip(buildZip([{ name: "a".repeat(97) + ".txt", data: "ascii101" }]), { inflateRawStream, limits: tinyLimits }), /exceeds 100 bytes/);
+  report(r.rejected && r.matches, "name-ascii-101-bytes-rejected", r.message);
+}
+await expectAcceptName({ name: "é".repeat(50), data: "e-acute-100" }, "name-utf8-50x2-bytes-accepted");
+{
+  const r = await expectReject(unzip(buildZip([{ name: "é".repeat(51), data: "e-acute-102" }]), { inflateRawStream, limits: tinyLimits }), /exceeds 100 bytes/);
+  report(r.rejected && r.matches, "name-utf8-51x2-bytes-rejected", r.message);
+}
+await expectAcceptName({ name: "😀".repeat(25), data: "emoji-100" }, "name-utf8-25x4-bytes-accepted");
+{
+  const r = await expectReject(unzip(buildZip([{ name: "😀".repeat(26), data: "emoji-104" }]), { inflateRawStream, limits: tinyLimits }), /exceeds 100 bytes/);
+  report(r.rejected && r.matches, "name-utf8-26x4-bytes-rejected", r.message);
+}
+
+for (const bad of [
+  { label: "name-malformed-utf8-ff-fe", bytes: Buffer.from([0xff, 0xfe]) },
+  { label: "name-malformed-utf8-truncated", bytes: Buffer.from([0xe2, 0x82]) },
+  { label: "name-malformed-utf8-overlong", bytes: Buffer.from([0xc0, 0xaf]) }
+]) {
+  const r = await expectReject(unzip(buildZip([{ nameBytes: bad.bytes, data: "bad" }]), { inflateRawStream, limits: tinyLimits }), /malformed UTF-8/);
+  report(r.rejected && r.matches, bad.label, r.message);
+}
+
+{
+  const r = await expectReject(
+    unzip(buildZip([{ name: "central.txt", localNameBytes: Buffer.from("local.txt", "utf8"), data: "mismatch" }]), { inflateRawStream, limits: tinyLimits }),
+    /local\/central filename mismatch/
+  );
+  report(r.rejected && r.matches, "name-local-central-mismatch-rejected", r.message);
+}
+{
+  const r = await expectReject(unzip(buildZip([{ name: "a/../b.txt", data: "parent" }]), { inflateRawStream, limits: tinyLimits }), /parent segment/);
+  report(r.rejected && r.matches, "name-parent-segment-rejected", r.message);
+}
+{
+  const r = await expectReject(unzip(buildZip([{ name: "/etc/passwd", data: "absolute" }]), { inflateRawStream, limits: tinyLimits }), /absolute path/);
+  report(r.rejected && r.matches, "name-absolute-path-rejected", r.message);
+}
+{
+  const r = await expectReject(unzip(buildZip([{ name: "dir\\file.txt", data: "backslash" }]), { inflateRawStream, limits: tinyLimits }), /backslash/);
+  report(r.rejected && r.matches, "name-backslash-rejected", r.message);
+}
+{
+  const r = await expectReject(unzip(buildZip([{ nameBytes: Buffer.from([0x61, 0x00, 0x62]), data: "nul" }]), { inflateRawStream, limits: tinyLimits }), /NUL/);
+  report(r.rejected && r.matches, "name-embedded-nul-rejected", r.message);
+}
+
+// (f) readBodyBounded stream behaviour with web ReadableStreams.
+{
+  let cancelled = false;
+  const source = new ReadableStream({
+    pull(controller) { controller.enqueue(new Uint8Array(100)); },
+    cancel() { cancelled = true; }
+  });
+  const r = await expectReject(readBodyBounded(source, null, 1024), /Downloaded body exceeded limit/);
+  report(r.rejected && r.matches && cancelled, "download-no-content-length-cancels-source", r.message + " cancelled=" + cancelled);
+}
+{
+  const source = new ReadableStream({
+    start(controller) { controller.enqueue(new Uint8Array(5000)); controller.close(); }
+  });
+  const r = await expectReject(readBodyBounded(source, "10", 1024), /Downloaded body exceeded limit/);
+  report(r.rejected && r.matches, "download-false-small-content-length-rejected", r.message);
+}
+{
+  const source = new ReadableStream({
+    start(controller) { controller.enqueue(new Uint8Array(10)); controller.error(new Error("boom")); }
+  });
+  const r = await expectReject(readBodyBounded(source, null, 1024), /Download stream error/);
+  report(r.rejected && r.matches, "download-stream-error-rejected", r.message);
+}
+{
+  const expected = new Uint8Array([1, 2, 3, 4, 5]);
+  const source = new ReadableStream({
+    start(controller) { controller.enqueue(expected); controller.close(); }
+  });
+  try {
+    const body = await readBodyBounded(source, String(expected.length), 1024);
+    report(
+      body.byteLength === expected.length && Buffer.compare(Buffer.from(body), Buffer.from(expected)) === 0,
+      "download-within-limit-accepted",
+      "byteLength=" + body.byteLength
+    );
+  } catch (err) {
+    report(false, "download-within-limit-accepted", "unexpected reject: " + err.message);
+  }
+}
+{
+  const r = await expectReject(readBodyBounded(null, null, 1024), /not a readable stream/);
+  report(r.rejected && r.matches, "download-null-body-rejected", r.message);
 }
 
 console.log("");

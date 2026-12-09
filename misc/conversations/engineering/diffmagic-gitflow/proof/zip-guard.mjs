@@ -27,13 +27,38 @@ function check(condition, message) {
 
 export function validateEntryName(name, limits = LIMITS) {
   check(Boolean(name), "Invalid ZIP entry name: empty.");
-  check(name.length <= limits.maxNameBytes, "ZIP entry name exceeds " + limits.maxNameBytes + " bytes.");
+  const nameByteLength = new TextEncoder().encode(name).byteLength;
+  check(nameByteLength <= limits.maxNameBytes, "ZIP entry name exceeds " + limits.maxNameBytes + " bytes (UTF-8)");
   check(!name.startsWith("/"), "Unsafe ZIP entry name (absolute path): " + name);
   check(!name.includes("\\"), "Unsafe ZIP entry name (backslash): " + name);
   check(!name.includes("\0"), "Unsafe ZIP entry name (NUL): " + name);
   const parts = name.split("/");
   check(!parts.some((p) => p === ".."), "Unsafe ZIP entry path (parent segment): " + name);
   check(!parts.some((p) => p === "."), "Unsafe ZIP entry path (dot segment): " + name);
+}
+
+function decodeEntryName(nameBytes, limits) {
+  check(nameBytes.byteLength > 0, "Invalid ZIP entry name: empty.");
+  check(nameBytes.byteLength <= limits.maxNameBytes, "ZIP entry name exceeds " + limits.maxNameBytes + " bytes (UTF-8)");
+  for (const b of nameBytes) {
+    check(b !== 0x00, "Unsafe ZIP entry name (NUL).");
+  }
+  let name;
+  try {
+    name = new TextDecoder("utf-8", { fatal: true }).decode(nameBytes);
+  } catch (_) {
+    throw new Error("Invalid ZIP entry name: malformed UTF-8.");
+  }
+  validateEntryName(name, limits);
+  return name;
+}
+
+function bytesEqual(a, b) {
+  if (a.byteLength !== b.byteLength) return false;
+  for (let i = 0; i < a.byteLength; i++) {
+    if (a[i] !== b[i]) return false;
+  }
+  return true;
 }
 
 export function concatChunks(chunks, total) {
@@ -58,20 +83,31 @@ export async function readBodyBounded(body, contentLength, maxBytes) {
   check(body && typeof body.getReader === "function", "Response body is not a readable stream; cannot enforce the download byte limit.");
 
   const reader = body.getReader();
-  const chunks = [];
-  let total = 0;
-  for (;;) {
-    const { done, value } = await reader.read();
-    if (done) break;
-    check(value && typeof value.byteLength === "number", "Downloaded stream produced a non-byte chunk.");
-    total += value.byteLength;
-    if (total > maxBytes) {
-      try { await reader.cancel("download limit exceeded"); } catch (_) { /* best effort */ }
-      throw new Error("Downloaded body exceeded limit of " + maxBytes + " bytes (actual " + total + "+).");
+  try {
+    const chunks = [];
+    let total = 0;
+    for (;;) {
+      let result;
+      try {
+        result = await reader.read();
+      } catch (err) {
+        try { await reader.cancel(err); } catch (_) { /* best effort */ }
+        throw new Error("Download stream error: " + (err && err.message ? err.message : String(err)));
+      }
+      const { done, value } = result;
+      if (done) break;
+      check(value && typeof value.byteLength === "number", "Downloaded stream produced a non-byte chunk.");
+      total += value.byteLength;
+      if (total > maxBytes) {
+        try { await reader.cancel("download limit exceeded"); } catch (_) { /* best effort */ }
+        throw new Error("Downloaded body exceeded limit of " + maxBytes + " bytes (actual " + total + "+).");
+      }
+      chunks.push(value);
     }
-    chunks.push(value);
+    return concatChunks(chunks, total);
+  } finally {
+    try { reader.releaseLock(); } catch (_) { /* best effort */ }
   }
-  return concatChunks(chunks, total);
 }
 
 // Reads an already-created decompression stream in chunks, counting actual
@@ -135,7 +171,7 @@ export async function unzip(input, options) {
     const localOffset = u32(dv, p + 42);
     check(p + 46 + nameLen <= bytes.byteLength, "ZIP central-directory name is out of bounds.");
     const nameBytes = bytes.subarray(p + 46, p + 46 + nameLen);
-    const name = new TextDecoder().decode(nameBytes);
+    const name = decodeEntryName(nameBytes, limits);
     validateEntryName(name, limits);
     check(!seen.has(name), "Duplicate ZIP entry name rejected: " + name);
     seen.add(name);
@@ -152,6 +188,9 @@ export async function unzip(input, options) {
     check(u32(dv, localOffset) === LOCAL_SIG, "Bad ZIP local header for " + name + ".");
     const lNameLen = u16(dv, localOffset + 26);
     const lExtraLen = u16(dv, localOffset + 28);
+    check(localOffset + 30 + lNameLen <= bytes.byteLength, "ZIP local header name is out of bounds for " + name + ".");
+    const localNameBytes = bytes.subarray(localOffset + 30, localOffset + 30 + lNameLen);
+    check(bytesEqual(localNameBytes, nameBytes), "ZIP local/central filename mismatch for " + name);
     const dataStart = localOffset + 30 + lNameLen + lExtraLen;
     const dataEnd = dataStart + compressedSize;
     check(dataEnd <= bytes.byteLength, "ZIP entry data is out of bounds: " + name);
