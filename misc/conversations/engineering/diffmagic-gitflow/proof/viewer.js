@@ -1,4 +1,4 @@
-import { API_DEFAULT, CONFIGURED_CONSUMER_REPOS } from './viewer-config.mjs';
+import { API_DEFAULT, CONFIGURED_CONSUMER_REPOS } from './viewer-config.mjs?v=22d84a0417aa8adf1b68e976587194b430af2d80';
 import { createGitHubClient, encodeRepoPath, parseRepo } from './viewer-github.mjs';
 import { assertDistinctRevisions, resolveRevisionSelector } from './viewer-revision.mjs';
 import {
@@ -30,7 +30,7 @@ import {
   canOfferInstall,
   consumerWorkflowTemplate,
   formatPreflightSummary
-} from './viewer-install.mjs';
+} from './viewer-install.mjs?v=76c793035314b6eee19285c45d370de56cd7e308';
 import { executeRepositoryInstall } from './viewer-install-apply.mjs';
 import { analyzeRepositoryInstall } from './viewer-install-inventory.mjs';
 import {
