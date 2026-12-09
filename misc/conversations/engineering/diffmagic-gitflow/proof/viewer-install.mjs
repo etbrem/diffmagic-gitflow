@@ -1,5 +1,6 @@
 import {
   CENTRAL_SLUG,
+  CENTRAL_INSTALL_WORKFLOW_SHA,
   CENTRAL_WORKFLOW_SHA,
   CONSUMER_WORKFLOW_FILENAME,
   REUSABLE_WORKFLOW_PATH
@@ -9,8 +10,8 @@ export const TARGET_WORKFLOW_PATH = `.github/workflows/${CONSUMER_WORKFLOW_FILEN
 export const INSTALL_BRANCH_PREFIX = 'diffmagic/install-';
 
 export function consumerWorkflowTemplate() {
-  return `# Manual-only consumer workflow installed by the Diffmagic viewer.
-# Pin the reusable workflow to a full 40-character commit SHA.
+  return `# Consumer workflow installed by the Diffmagic viewer.
+# Both reusable workflows are pinned to immutable full commit SHAs.
 name: Diffmagic
 
 run-name: diffmagic-req-\${{ inputs.request_id }}
@@ -18,13 +19,21 @@ run-name: diffmagic-req-\${{ inputs.request_id }}
 on:
   workflow_dispatch:
     inputs:
-      before:
-        description: Full 40-character commit SHA for the before side
+      mode:
+        description: Prepare the repository cache, or prepare it and compare commits
         required: true
+        type: choice
+        options:
+          - cache
+          - compare
+        default: compare
+      before:
+        description: Full 40-character commit SHA for the before side (compare mode)
+        required: false
         type: string
       after:
-        description: Full 40-character commit SHA for the after side
-        required: true
+        description: Full 40-character commit SHA for the after side (compare mode)
+        required: false
         type: string
       request_id:
         description: Correlation ID from the Diffmagic viewer (do not set manually)
@@ -35,16 +44,23 @@ permissions:
   contents: read
 
 jobs:
-  diffmagic:
+  prepare-cache:
     permissions:
       contents: read
-    uses: ${CENTRAL_SLUG}/${REUSABLE_WORKFLOW_PATH}@${CENTRAL_WORKFLOW_SHA}
+    uses: etbrem/diffmagic-gitflow/.github/workflows/install-diffmagic.yml@9d8bc906452b28b39754aa773ea3ad2e9123f47c
+
+  diffmagic:
+    if: inputs.mode == 'compare'
+    needs: prepare-cache
+    permissions:
+      contents: read
+    uses: etbrem/diffmagic-gitflow/.github/workflows/run-diffmagic.yml@542e5f204b819a44c5e47e5ba9749fe50f6fde13
     with:
       source_repository: \${{ github.repository }}
       before: \${{ inputs.before }}
       after: \${{ inputs.after }}
       artifact_prefix: \${{ format('req-{0}', inputs.request_id) }}
-`;
+`
 }
 
 export const INSTALL_ARTIFACTS = [
@@ -60,7 +76,7 @@ export const INSTALL_PERMISSIONS_NOTE =
   'Install requires Contents read to list workflow files, Contents write to create branches/commits/update files, and Pull requests write (or equivalent) to open a pull request. Repository rulesets and Actions policy still govern merge and reusable-workflow use.';
 
 export const INSTALL_POLICY_NOTE =
-  `The consumer workflow calls ${CENTRAL_SLUG}/${REUSABLE_WORKFLOW_PATH}@${CENTRAL_WORKFLOW_SHA}. Organization or repository Actions policy may block reusable workflows from private or outside repositories even when the PR merges successfully.`;
+  `The consumer workflow calls the pinned cache builder ${CENTRAL_SLUG}/.github/workflows/install-diffmagic.yml@${CENTRAL_INSTALL_WORKFLOW_SHA}, then the pinned comparison workflow ${CENTRAL_SLUG}/${REUSABLE_WORKFLOW_PATH}@${CENTRAL_WORKFLOW_SHA}. Organization or repository Actions policy may block reusable workflows from private or outside repositories even when the PR merges successfully.`;
 
 const CENTRAL_USES_PREFIX = `${CENTRAL_SLUG}/${REUSABLE_WORKFLOW_PATH}@`;
 
