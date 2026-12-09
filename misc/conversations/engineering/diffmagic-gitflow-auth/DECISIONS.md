@@ -1,96 +1,117 @@
 # Decisions and open questions
 
-Statuses are deliberate: **ACCEPTED FACT** is a verified current-state observation; **PROPOSED** is a recommendation not yet approved; **OPEN** requires user/product or technical resolution.
+Statuses: **VERIFIED FACT**, **PROPOSED**, **OPEN**. A proposal is not an accepted product decision.
 
-## Accepted facts
+## Verified facts
 
-### F-001 — Current reload problem is loss of in-memory token
+### F-001 — Reload defect is in-memory token loss
 
-**Status:** ACCEPTED FACT.
+The deployed callback initializes the viewer with a JavaScript-held GitHub user access token. It does not persist the token or restore it on root-page load. Reload loses the token and triggers sign-in again.
 
-The deployed Pages callback passes the GitHub user token into browser JavaScript and initializes the viewer. The token is not persisted. A reload discards the token and the root page has no restoration path. The defect is missing session persistence, not a broken OAuth exchange.
+### F-002 — Deployed exchange Worker is not a BFF
 
-### F-002 — Existing Worker is an OAuth exchange broker only
+The live Worker source/configuration was inspected in Cloudflare on 2026-12-09. It exchanges an authorization code + PKCE verifier with GitHub and returns access/refresh token fields to the browser. It has no session, token storage, refresh endpoint, GitHub API proxy or DO. Details are in [EVIDENCE.md](EVIDENCE.md).
 
-**Status:** ACCEPTED FACT.
+### F-003 — Worker Origin/CORS and Access are not authentication
 
-The configured `EXCHANGE_URL` is `https://diffmagic-exchange-poc.etbrem3.workers.dev/exchange`. Existing docs and frontend show a fixed callback/code exchange and return of token data to the browser. It is not a GitHub API proxy or BFF. Inspect deployed Worker source before changing this boundary.
+Worker checks exact Origin equality for `https://etbrem.github.io`, but CORS is not a server authentication mechanism and can be bypassed by non-browser clients. The Cloudflare Access application scoped to the Worker hostname has a bypass-everyone policy. GitHub OAuth/PKCE is the actual human authorization path.
 
-### F-003 — PR #21 is an unmerged browser-storage alternative
+### F-004 — Worker currently returns refresh token to browser
 
-**Status:** ACCEPTED FACT (state observed 2026-12-09).
+The deployed Worker returns access_token, expires_in, refresh_token and refresh_token_expires_in. The current callback uses access_token and ignores the refresh fields, but the refresh token is still present in the browser-visible JSON response. A BFF must stop returning both tokens.
 
-PR #21 is OPEN and DRAFT, base `gh-pages`, branch `fix/auth-session-persistence`. It proposes `sessionStorage` for the access token and expiry, with startup `GET /user` validation. It has local tests but no live OAuth/reload or visual review. It has not been merged or deployed.
+### F-005 — Cloudflare account has no custom domain/zone
 
-### F-004 — GitHub OAuth identity and Cloudflare Access identity are separate
+Read-only inspection found zero active zones, no Worker custom domains and no custom-domain binding for this Worker. The account has a workers.dev subdomain. This does not rule out user-owned domains or zones in another account.
 
-**Status:** ACCEPTED FACT.
+### F-006 — Deployed frontend has write operations
 
-GitHub App user authorization authenticates the human to GitHub and limits API access to the intersection of user and App permissions. Cloudflare Access is a separate upstream identity/access gate. Do not assume the T3 VPS Access configuration should be applied wholesale to the public Diffmagic viewer.
+The live `gh-pages` modules perform Actions workflow dispatch and repository setup/install writes (Git refs, blobs, trees, commits, Contents PUT and pull-request creation). `viewer-setup.mjs` declares Actions/Contents/Pull requests/Workflows write plus Metadata read. This conflicts with the parent `GITHUB_PAGES.md` read-only description. Actual GitHub App registration permissions were not inspected. The exact API inventory is in [API_CONTRACT.md](API_CONTRACT.md).
 
-### F-005 — VPS-1 Gate HMAC is a server-to-server pattern
+### F-007 — GitHub user-token refresh rotates both tokens
 
-**Status:** ACCEPTED FACT.
+GitHub documents eight-hour access tokens and six-month refresh tokens by default for expiring GitHub App user tokens. Refreshing returns a new pair and invalidates the old pair. A failure after provider rotation but before durable storage commit can require reauthorization. See [GitHub refresh docs](https://docs.github.com/en/apps/creating-github-apps/authenticating-with-a-github-app/refreshing-user-access-tokens).
 
-The VPS Worker-to-Gate HMAC pattern is useful for authenticating trusted service requests, but its shared secret must never be embedded in public browser JavaScript. Current nonce storage is in-memory and is not durable across process restarts.
+### F-008 — PR #21 is an unmerged tab-storage alternative
+
+PR #21 is OPEN/DRAFT, base `gh-pages`, head `17e9ef422858745a139bdb7da388ed287ea24ef0` when checked. It stores the access token in sessionStorage, validates via `GET /user`, has eight reported local checks and no live OAuth/reload verification. It is not equivalent to HttpOnly and does not persist across normal tab closure. Leave it untouched.
+
+### F-009 — GitHub authorization remains the access boundary
+
+Use GitHub App user access tokens on behalf of the actual user. Effective repository access remains constrained by the intersection of the user's access and App permissions. Never replace it with a broad installation token for the viewer.
 
 ## Proposals
 
-### P-001 — Prefer Worker-managed opaque sessions (BFF)
+### P-001 — Same-origin Cloudflare BFF
 
 **Status:** PROPOSED; user approval required.
 
-Keep GitHub tokens server-side and issue an opaque HttpOnly session cookie. Worker validates session and proxies a narrow allowlisted GitHub API surface. Durable Objects hold per-session state and serialize token refresh.
+Cloudflare holds GitHub tokens server-side, issues a random opaque HttpOnly cookie and exposes a narrow API contract. Durable Objects coordinate transaction consumption, sessions, idempotency and refresh rotation.
 
-Rationale: solves reload persistence without exposing GitHub bearer tokens to browser JavaScript; enables server-side logout/revocation and consistent token rotation. Costs: custom domain/same-origin deployment, backend/API proxy implementation, Durable Object state, CSRF handling and more operational complexity.
-
-### P-002 — Do not implement browser-decryptable token re-wrapping
+### P-002 — No browser-decryptable token relay
 
 **Status:** PROPOSED.
 
-The browser's decryption private key cannot be kept secret if delivered in public JS. If Cloudflare retains the private key, browser cannot decrypt. Returning plaintext token to browser reintroduces the original XSS/token-theft exposure. Encryption envelopes and salt do not make a bearer token non-replayable after decryption.
+Do not encrypt/re-encrypt a GitHub token only to decrypt it in browser JavaScript. Any browser-held private key or HMAC secret is extractable/invocable by same-origin code; plaintext token remains vulnerable to XSS. Salt is not replay protection.
 
-### P-003 — Use AES-GCM for server-side token encryption at rest
-
-**Status:** PROPOSED.
-
-Use a high-entropy server-held key, fresh unique 96-bit IV per encryption, authenticated AAD and key version. Salt is not the AES-GCM nonce and is not replay protection.
-
-### P-004 — Baseline cookie + CSRF before DPoP
+### P-003 — AES-256-GCM token envelopes
 
 **Status:** PROPOSED.
 
-Start with Secure + HttpOnly + SameSite=Lax cookie, strict Origin checks, synchronizer CSRF token, short idle/absolute expiry, rotation and server-side revocation. Consider browser-generated DPoP-like request proof only if the threat model warrants the complexity.
+Use a high-entropy Worker-held key, fresh random 96-bit IV per encryption, AAD bound to session/user/token type, key versioning and fail-closed decryption. Never put encryption keys in browser code.
 
-### P-005 — Use Durable Objects for atomic state
-
-**Status:** PROPOSED.
-
-Use transactional strongly consistent storage for OAuth state consumption, session state, nonce replay tracking and serialized refresh-token rotation. Avoid the in-memory nonce-store limitation found in the VPS Gate.
-
-### P-006 — Use a custom Cloudflare-managed hostname for same-origin BFF
+### P-004 — Baseline cookie + CSRF; defer DPoP
 
 **Status:** PROPOSED.
 
-A custom domain is needed to route the browser frontend and BFF under the same site/origin. Prefer Worker route in front of Pages if preserving GH Pages is straightforward; otherwise evaluate Workers Static Assets. Do not assume `github.io` can be routed through the user's Cloudflare zone.
+Use Secure/HttpOnly/SameSite=Lax cookie, exact Origin checks, synchronizer CSRF, server-side idle/absolute expiry, revocation and DO-backed one-time state. DPoP-like proof adds complexity and does not stop active same-origin XSS; do not implement initially.
 
-## Open decisions
+### P-005 — Durable Objects for atomic state
 
-1. Does the user own/control a domain and Cloudflare DNS zone suitable for the viewer?
-2. Is persistent login across browser restarts required, or is reload/tab persistence enough?
-3. Should sessions survive browser closure? This determines whether GitHub `offline_access` and refresh tokens are needed.
-4. What idle timeout and absolute session lifetime are acceptable?
-5. Should the app remain GitHub Pages-hosted behind a Worker route, or move static assets to Workers Static Assets?
-6. What exact GitHub REST operations does the viewer require today? Confirm from source rather than assuming all listed routes are needed.
-7. Should artifact ZIP bytes be streamed through the Worker, or should the Worker return a short-lived validated redirect capability?
-8. Is the existing deployed Worker source available in a connected Cloudflare account, and what are its current bindings/routes/Access policies?
-9. Is DPoP-like proof-of-possession justified after baseline cookie/CSRF controls?
-10. How should refresh failure after GitHub rotates the token but before durable persistence be handled and tested?
-11. Should GitHub App authorization revocation be invoked explicitly on logout, or should logout only revoke the local BFF session?
-12. What custom hostname should be used, if any? Do not invent or configure one without confirmation.
+**Status:** PROPOSED.
 
-## Not decided
+Use separate transaction and session DO identities. Use transactional state changes for one-time callback consume and idempotency; serialize refresh. Do not copy VPS-1 Gate's in-memory nonce-cache limitation.
 
-- No BFF, Durable Object, API proxy, custom domain, Worker route, DNS, Access policy, or frontend-host migration has been approved.
-- PR #21 has not been accepted as the permanent solution or merged.
-- No additional Cloudflare Access login is required by the current design.
+### P-006 — Fail closed after ambiguous refresh rotation
+
+**Status:** PROPOSED.
+
+If GitHub may have consumed the old refresh token but the new pair was not durably committed, mark reauth_required and require fresh authorization. Do not retry the old token.
+
+### P-007 — Same-origin hosting
+
+**Status:** PROPOSED.
+
+A custom hostname in a Cloudflare-managed zone is required. Worker route preserves Pages as origin; Workers Static Assets provides a cleaner single-origin deployment. Choose only after domain and hosting preference are known.
+
+### P-008 — Support or explicitly remove existing write features
+
+**Status:** PROPOSED.
+
+The current frontend contains write operations. Either keep them behind typed BFF endpoints, CSRF and idempotency with the same user's GitHub permissions, or explicitly remove/split them and retain a read-only BFF. Do not silently change product behavior.
+
+### P-009 — Normal logout revokes only local BFF session
+
+**Status:** PROPOSED.
+
+Do not automatically delete the user's entire GitHub App authorization on ordinary sign-out. GitHub grant deletion revokes all tokens for the app/user and can affect other sessions. A separate explicit disconnect action may be added after product approval.
+
+## Open user decisions
+
+1. **Domain ownership:** Which domain and Cloudflare DNS zone does the user control and want to use? The connected account currently has no zones.
+2. **Browser restart:** Should authentication survive full browser restarts, or only page reloads/new tabs during the current browser session? This decides persistent cookie Max-Age and whether to request `offline_access` and store refresh tokens.
+3. **Viewer features:** Should workflow dispatch and repository-install/setup write features remain? They are present in deployed frontend and require write permissions.
+4. **Session lifetime:** What idle timeout and absolute maximum lifetime are acceptable?
+5. **Hosting:** Keep GitHub Pages behind a Worker route, or move static assets to Workers Static Assets?
+6. **Logout:** Is local BFF-session logout sufficient, with GitHub App disconnect as a separate explicit action?
+7. **Staging:** Is a separate test GitHub App acceptable if staging needs a different callback URI?
+8. **App permission audit:** Can the current GitHub App's actual registered permissions be confirmed before deciding the final read/write scope?
+
+## Explicitly not decided
+
+- BFF implementation or production migration.
+- Domain, DNS, Worker route or custom domain.
+- Durable Object namespace or encryption key creation.
+- GitHub App callback/permission changes.
+- PR #21 acceptance or merge.
+- PR #22 merge.
