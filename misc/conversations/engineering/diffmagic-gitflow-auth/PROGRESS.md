@@ -5,7 +5,7 @@
 ## Repository and PR state
 
 - Repository: `etbrem/diffmagic-gitflow`.
-- Documentation PR: [#22](https://github.com/etbrem/diffmagic-gitflow/pull/22), OPEN, DRAFT, unmerged, mergeable on the final recheck. Branch: `docs/auth-session-architecture`. This update is documentation-only.
+- Documentation PR: [#22](https://github.com/etbrem/diffmagic-gitflow/pull/22), OPEN, DRAFT and unmerged. GitHub metadata calls disagreed on mergeability (one true, one false); recheck in GitHub before any merge. Branch: `docs/auth-session-architecture`. This update is documentation-only.
 - Interim alternative: [#21](https://github.com/etbrem/diffmagic-gitflow/pull/21), OPEN, DRAFT, unmerged, mergeable when checked. Base `gh-pages`; head `17e9ef422858745a139bdb7da388ed287ea24ef0`. Do not merge, close or deploy.
 - Production Pages: `https://etbrem.github.io/diffmagic-gitflow/`; PR #21 base SHA records `gh-pages` at `6f0be001e3c966eba7b13c5492b898370f4b6fed`.
 - Parent workspace: `misc/conversations/engineering/diffmagic-gitflow/`.
