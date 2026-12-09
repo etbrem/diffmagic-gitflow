@@ -1,6 +1,6 @@
 # BFF security and acceptance test plan
 
-**Status:** proposed acceptance gate; NOT RUN. Tests must be executed against an isolated staging Worker/DO and approved test GitHub authorization before production cutover.
+**Status:** staging acceptance gate; NOT RUN. PR #23 adds Node syntax checks and automated tests for crypto/cookies, fixed Pages path mapping and GitHub route/body allowlists. Live OAuth, refresh, Durable Object, browser, private-artifact and end-to-end proxy tests still require isolated staging.
 
 ## 1. OAuth and callback
 
@@ -33,7 +33,7 @@
 | C-07 | Wrong Origin with valid CSRF | Rejected. |
 | C-08 | Correct Origin but missing CSRF | Rejected. |
 | C-09 | Incorrect/replayed CSRF token | Rejected. |
-| C-10 | Cross-site fetch metadata | Rejected when Sec-Fetch-Site is cross-site. |
+| C-10 | Cross-origin Fetch Metadata | Login/API fetches reject cross-site and same-site cross-origin requests; login allows same-origin navigation or direct address-bar navigation. |
 | C-11 | Credentialed CORS from arbitrary origin | No CORS allow-origin/credentials response; no origin reflection. |
 | C-12 | GET endpoint with mutation payload | No state change; GET/HEAD remain side-effect free. |
 | C-13 | Wrong content type / oversized JSON | 415/413; no upstream request. |
@@ -46,14 +46,18 @@
 | S-01 | Reload active session | Viewer restores from cookie and `GET /api/session`; no OAuth redirect. |
 | S-02 | Open second tab | Same active session is usable; CSRF bootstrapping works in both tabs. |
 | S-03 | Browser restart | Persistent cookie restores the same active BFF session after a normal browser restart, provided idle/absolute expiry and GitHub refresh-token validity have not elapsed. |
-| S-04 | Idle expiry | Server rejects session after configured idle timeout, regardless of cookie presence. |
-| S-05 | Absolute expiry | Server rejects session at absolute expiry even if recently active. |
+| S-04 | Idle expiry | Server rejects and deletes session after exactly 30 days without authenticated API/session activity; Durable Object alarm performs cleanup. Static assets do not extend idle expiry. |
+| S-05 | Absolute expiry | Server rejects and deletes session at exactly 180 days from creation even if recently active or refreshed; GitHub refresh-token expiry may shorten this deadline. |
 | S-06 | Expired cookie but active record | No authentication; require fresh login. |
 | S-07 | Server record revoked | Cookie no longer authenticates. |
 | S-08 | Logout | Session marked revoked, tokens removed, cookie cleared; repeat logout is idempotent. |
 | S-09 | Lost logout response | Next request is still rejected because server record is revoked. |
 | S-10 | GitHub App authorization revoked externally | GitHub failure causes local session invalidation and reauthorization prompt. |
-| S-11 | Local logout | Does not delete the user's entire GitHub App grant unless a separately confirmed disconnect operation is selected. |
+| S-11 | Local logout | Revokes only the local BFF session and clears the cookie; does not delete the user's GitHub App grant or installation. App disconnect is separate and explicitly confirmed. |
+| S-12 | Refresh does not extend absolute expiry | Absolute deadline remains anchored to session creation after token rotation. |
+| S-13 | Cookie Max-Age | Persistent Max-Age is bounded by the effective absolute expiry (180 days or earlier provider refresh expiry). |
+| S-14 | Idle alarm rescheduling | Authenticated API activity moves the idle cleanup alarm; no activity leaves the alarm at the idle deadline. |
+| S-15 | Expired record cleanup | At idle/absolute expiry, encrypted access/refresh token envelopes are deleted from the session Durable Object. |
 
 ## 4. Token encryption and key management
 
@@ -128,7 +132,7 @@
 | D-02 | DO unavailable on callback consume | No code exchange and no session. |
 | D-03 | Concurrent consume | Storage transaction permits exactly one winner. |
 | D-04 | Durable idempotency after restart | Duplicate write remains blocked after isolate/Worker restart. |
-| D-05 | Expiry cleanup delayed | Expired session still rejected on request; cleanup is not correctness-critical. |
+| D-05 | Expiry cleanup delayed | Expired session is still rejected on request; alarms clean up at the idle/absolute deadline, and request-time checks remain authoritative. |
 | M-01 | Existing Pages viewer during staging | Continues to sign in and load artifacts unchanged. |
 | M-02 | BFF failure during canary | Existing Pages/exchange path remains available. |
 | M-03 | Cutover rollback | Route/origin can return to Pages; no dependence on new DO/session state. |
@@ -161,3 +165,12 @@ Do not request production cutover until:
 - refresh concurrency and ambiguous crash recovery are demonstrated;
 - no credential appears in browser storage, network payloads, logs or traces;
 - rollback is rehearsed without disabling the existing Pages viewer.
+
+
+## 10. Automated checks present in PR #23
+
+- Node syntax checks cover Worker modules and browser BFF bootstrap modules.
+- Node tests cover AES-GCM round-trip/AAD/tamper rejection, 256-bit opaque token shape, SHA-256, cookie attributes/clearing, JSON no-store headers, Pages root/nested path mapping, path traversal/encoded separator rejection, GitHub route allowlisting, query constraints, immutable-SHA Contents reads and operation-specific write-body validation.
+- GitHub Actions workflow: `.github/workflows/cloudflare-bff-check.yml`.
+- Verify the latest workflow run is for the current PR #23 head; an earlier run passed before later route/session hardening commits.
+- These tests do not replace Cloudflare runtime tests for Durable Object alarms, concurrency, OAuth token refresh, stream cancellation or Pages origin behavior.
