@@ -24,7 +24,7 @@
 
 | ID | Test | Expected result |
 |---|---|---|
-| C-01 | Inspect session Set-Cookie | `__Host-` prefix, Secure, HttpOnly, SameSite=Lax, Path=/, no Domain. |
+| C-01 | Inspect session Set-Cookie | `__Host-` prefix, Secure, HttpOnly, SameSite=Lax, Path=/, no Domain, persistent Max-Age bounded by the configured absolute lifetime. |
 | C-02 | Inspect clearing cookie | Same name/path/security attributes; Max-Age=0. |
 | C-03 | Session cookie fixation | Login rotates to a fresh unpredictable handle; pre-login handle cannot become authenticated. |
 | C-04 | Session cookie entropy | 32 random bytes; no sequential IDs, JWT claims or GitHub token material. |
@@ -45,7 +45,7 @@
 |---|---|---|
 | S-01 | Reload active session | Viewer restores from cookie and `GET /api/session`; no OAuth redirect. |
 | S-02 | Open second tab | Same active session is usable; CSRF bootstrapping works in both tabs. |
-| S-03 | Browser restart | Result matches the user-selected persistence mode; do not assume session-cookie restoration semantics. |
+| S-03 | Browser restart | Persistent cookie restores the same active BFF session after a normal browser restart, provided idle/absolute expiry and GitHub refresh-token validity have not elapsed. |
 | S-04 | Idle expiry | Server rejects session after configured idle timeout, regardless of cookie presence. |
 | S-05 | Absolute expiry | Server rejects session at absolute expiry even if recently active. |
 | S-06 | Expired cookie but active record | No authentication; require fresh login. |
@@ -134,6 +134,21 @@
 | M-03 | Cutover rollback | Route/origin can return to Pages; no dependence on new DO/session state. |
 | M-04 | Old hostname after rollback | User can reauthenticate; custom-host cookie is not assumed to apply to github.io. |
 | M-05 | No production change before approval | DNS, Access, GitHub App and Worker config remain unchanged until explicit approval. |
+
+## 8A. `workers.dev` static-origin proxy
+
+| ID | Test | Expected result |
+|---|---|---|
+| P-01 | Request viewer root on Worker hostname | Worker serves the current GitHub Pages project content without redirecting the browser to `github.io`. |
+| P-02 | Relative and absolute asset URLs | CSS, JS, images, fonts and module imports load from the Worker origin; no mixed-origin dependency is introduced. |
+| P-03 | Pages project path mapping | Root and nested routes map to the fixed `/diffmagic-gitflow/` Pages upstream path without path traversal or arbitrary upstream selection. |
+| P-04 | Pages redirect response | Redirects are validated/rewritten as needed; browser remains on the Worker origin for viewer navigation. |
+| P-05 | Cookie isolation | Session and OAuth cookies are never forwarded to GitHub Pages; Pages Set-Cookie headers are not exposed to the browser. |
+| P-06 | Cache separation | Static assets may use bounded caching; HTML revalidates; `/auth/*`, `/api/*`, callback and personalized responses are `no-store`. |
+| P-07 | No open proxy | Caller-controlled host, scheme or upstream URL cannot change the fixed Pages origin. |
+| P-08 | Git push publication | After a Pages deployment completes, the Worker serves the newly published static version without a separate asset upload/deploy. |
+| P-09 | Error/404 behavior | Pages 404 and Worker errors do not leak upstream internals or unexpectedly send users to the old `github.io` origin. |
+| P-10 | Host-only cookie | Cookie is scoped to the selected `workers.dev` hostname with no Domain attribute; no third-party cookie is needed. |
 
 ## 9. Acceptance gates
 
