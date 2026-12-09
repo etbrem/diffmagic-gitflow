@@ -279,7 +279,13 @@ async function handleGitHubApi(request, env) {
   }
 
   if (route.key === "artifact_zip") {
-    return fetchArtifactZip(request, upstreamUrl, accessToken);
+    const zipResponse = await fetchArtifactZip(request, upstreamUrl, accessToken);
+    if (zipResponse.status === 401) {
+      await session.revoke().catch(() => null);
+      zipResponse.headers.append("Set-Cookie", clearSessionCookie());
+      zipResponse.headers.set("Cache-Control", "no-store");
+    }
+    return zipResponse;
   }
 
   let upstream;
@@ -297,6 +303,10 @@ async function handleGitHubApi(request, env) {
     return jsonResponse({ error: isWrite ? "mutation_outcome_uncertain" : "github_unavailable" }, 503);
   }
 
+  if (upstream.status === 401) {
+    await session.revoke().catch(() => null);
+    return jsonResponse({ error: "reauth_required" }, 401, { "Set-Cookie": clearSessionCookie() });
+  }
   if (upstream.status >= 300 && upstream.status < 400) {
     return jsonResponse({ error: "unexpected_github_redirect" }, 502);
   }
