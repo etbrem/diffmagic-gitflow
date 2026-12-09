@@ -1,4 +1,4 @@
-import { classifyInstallation, consumerWorkflowTemplate, installBranchName } from './viewer-install.mjs';
+import { buildMatureInstallPlan, classifyInstallation, consumerWorkflowTemplate, installBranchName } from './viewer-install.mjs';
 import {
   bootstrapEmptyRepository,
   executeRepositoryInstall,
@@ -13,6 +13,18 @@ const check = (ok, name, detail) => {
 
 const preferredInstallBranch = installBranchName();
 const seed = 1_700_000_000_000;
+
+function makeAssessment({ hasHead, existingPull = null, remoteFiles = {} }) {
+  const rows = classifyInstallation(remoteFiles);
+  const plan = buildMatureInstallPlan({ rows, integrations: [] });
+  return {
+    defaultBranch: 'main',
+    initialized: hasHead,
+    existingPull,
+    plan,
+    rows
+  };
+}
 
 function mockClient(state) {
   const existingRefs = new Set(state.existingRefs || []);
@@ -54,15 +66,15 @@ function mockClient(state) {
         state.lastPut = JSON.parse(init.body);
         return { content: { path: '.github/workflows/diffmagic.yml' } };
       }
-      if (path.endsWith('/pulls') && method === 'POST') {
-        state.pullOpened = JSON.parse(init.body);
-        return { number: 7, html_url: 'https://github.com/acme/populated/pull/7' };
-      }
       throw new Error(`unexpected apiJson ${path} ${method}`);
     },
     async api(path, init = {}) {
       client.calls.push({ kind: 'api', path, init });
       const method = init.method || 'GET';
+      if (path.endsWith('/pulls') && method === 'POST') {
+        state.pullOpened = JSON.parse(init.body);
+        return { ok: true, status: 201, json: async () => ({ number: 7, html_url: 'https://github.com/acme/populated/pull/7' }) };
+      }
       if (path.endsWith('/git/refs') && method === 'POST') {
         const body = JSON.parse(init.body);
         const branch = body.ref.replace('refs/heads/', '');
@@ -80,9 +92,8 @@ function mockClient(state) {
   return client;
 }
 
-const rows = classifyInstallation({});
 const populated = mockClient({ hasHead: true });
-const populatedResult = await executeRepositoryInstall(populated, 'acme/populated', rows);
+const populatedResult = await executeRepositoryInstall(populated, 'acme/populated', makeAssessment({ hasHead: true }));
 check(populatedResult.status === 'pull-request', 'populated-pr', `status=${populatedResult.status}`);
 
 const populatedGitCalls = populated.calls.filter(call => call.path.endsWith('/git/refs') && call.init?.method === 'POST');
@@ -94,9 +105,11 @@ check(JSON.parse(putCall.init.body).branch === preferredInstallBranch, 'populate
 check(populated.state.lastPut?.content?.length > 10, 'populated-put-content', 'Contents PUT carries base64 content');
 check(populated.state.pullOpened?.head === preferredInstallBranch && populated.state.pullOpened?.base === 'main', 'populated-pr-head-base', 'PR uses install head and default base');
 
-const currentRows = classifyInstallation({ '.github/workflows/diffmagic.yml': consumerWorkflowTemplate() });
 const noopClient = mockClient({ hasHead: true });
-const noopResult = await executeRepositoryInstall(noopClient, 'acme/populated', currentRows);
+const noopResult = await executeRepositoryInstall(noopClient, 'acme/populated', makeAssessment({
+  hasHead: true,
+  remoteFiles: { '.github/workflows/diffmagic.yml': consumerWorkflowTemplate() }
+}));
 check(noopResult.status === 'noop', 'current-files-no-write', 'matching template performs no writes');
 check(!noopClient.calls.some(call => call.init?.method === 'PUT'), 'current-files-no-put', 'no Contents PUT for current files');
 
@@ -118,12 +131,12 @@ const raceResult = await resolveInstallBranch(raceClient, 'acme/populated', pref
 check(raceResult.branch === `${preferredInstallBranch}-000001`, 'branch-create-race', `branch=${raceResult.branch}`);
 
 const partialClient = mockClient({ hasHead: true, failPut: true });
-const partialResult = await executeRepositoryInstall(partialClient, 'acme/populated', rows);
+const partialResult = await executeRepositoryInstall(partialClient, 'acme/populated', makeAssessment({ hasHead: true }));
 check(partialResult.status === 'partial', 'partial-write', `status=${partialResult.status}`);
 check(!partialClient.state.pullOpened, 'partial-no-pr', 'partial failure does not open PR');
 
 const empty = mockClient({ hasHead: false });
-const emptyResult = await executeRepositoryInstall(empty, 'acme/empty', classifyInstallation({}));
+const emptyResult = await executeRepositoryInstall(empty, 'acme/empty', makeAssessment({ hasHead: false }));
 check(emptyResult.status === 'bootstrapped', 'empty-bootstrap', `status=${emptyResult.status}`);
 check(/directly on main/.test(emptyResult.message), 'empty-bootstrap-message', 'message explains default-branch commit');
 check(/does not open a pull request/.test(emptyResult.message), 'empty-no-pr-message', 'message explains no PR path');
@@ -143,7 +156,10 @@ check(empty.state.refsCreated[0].sha === 'm'.repeat(40), 'empty-ref-links-commit
 check(empty.state.refsCreated[0].ref === 'refs/heads/main', 'empty-ref-default-branch', 'creates refs/heads/main');
 
 try {
-  await executeRepositoryInstall(populated, 'acme/populated', classifyInstallation({ '.github/workflows/diffmagic.yml': 'stale: true\n' }));
+  await executeRepositoryInstall(populated, 'acme/populated', makeAssessment({
+    hasHead: true,
+    remoteFiles: { '.github/workflows/diffmagic.yml': 'stale: true\n' }
+  }));
   check(false, 'conflict-blocked', 'should reject conflicts');
 } catch (error) {
   check(/blocked/i.test(error.message), 'conflict-blocked', error.message);

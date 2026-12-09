@@ -1,5 +1,12 @@
-import { classifyInstallation, canAutoInstall, consumerWorkflowTemplate } from './viewer-install.mjs';
-import { CENTRAL_WORKFLOW_SHA, CONSUMER_WORKFLOW_FILENAME } from './viewer-config.mjs';
+import {
+  buildMatureInstallPlan,
+  canAutoInstall,
+  classifyInstallation,
+  classifyWorkflowIntegration,
+  consumerWorkflowTemplate,
+  discoverIntegrations
+} from './viewer-install.mjs';
+import { CENTRAL_SLUG, CENTRAL_WORKFLOW_SHA, CONSUMER_WORKFLOW_FILENAME, REUSABLE_WORKFLOW_PATH } from './viewer-config.mjs';
 
 const failures = [];
 const check = (ok, name, detail) => {
@@ -24,6 +31,16 @@ const conflict = classifyInstallation({ [`.github/workflows/${CONSUMER_WORKFLOW_
 check(conflict[0].file.status === 'conflict', 'classify-conflict', 'detects conflicting workflow');
 check(!canAutoInstall(conflict), 'block-conflict', 'auto install blocked on conflict');
 check(canAutoInstall(missing), 'allow-missing', 'auto install allowed when only missing/current');
+
+const centralUses = `uses: ${CENTRAL_SLUG}/${REUSABLE_WORKFLOW_PATH}@${CENTRAL_WORKFLOW_SHA}`;
+check(classifyWorkflowIntegration('.github/workflows/custom.yml', `jobs:\n  x:\n    ${centralUses}\n`).status === 'confirmed', 'integration-confirmed', 'confirmed central reusable reference');
+check(classifyWorkflowIntegration('.github/workflows/diffmagic-ish.yml', 'name: diffmagic-ish\n').status === 'uncertain', 'integration-uncertain', 'uncertain without uses reference');
+
+const customOnly = discoverIntegrations({
+  '.github/workflows/custom.yml': `jobs:\n  x:\n    ${centralUses}\n`
+});
+const blocked = buildMatureInstallPlan({ rows: missing, integrations: customOnly });
+check(!blocked.allowed, 'mature-block-custom-integration', blocked.message || 'blocked');
 
 console.log(`RESULT: ${failures.length ? 'FAIL' : 'PASS'} (${failures.length} failing checks)`);
 if (failures.length) process.exitCode = 1;

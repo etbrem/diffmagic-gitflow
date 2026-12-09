@@ -17,13 +17,15 @@ import {
   validateRunSession
 } from './viewer-run.mjs';
 import {
-  INSTALL_ARTIFACTS,
-  buildInstallPlan,
-  canAutoInstall,
-  classifyInstallation,
-  installationSummary
+  INSTALL_POLICY_NOTE,
+  INSTALL_PERMISSIONS_NOTE,
+  TARGET_WORKFLOW_PATH,
+  canOfferInstall,
+  consumerWorkflowTemplate,
+  formatPreflightSummary
 } from './viewer-install.mjs';
-import { executeRepositoryInstall, fetchRemoteInstallFiles } from './viewer-install-apply.mjs';
+import { executeRepositoryInstall } from './viewer-install-apply.mjs';
+import { analyzeRepositoryInstall } from './viewer-install-inventory.mjs';
 import {
   buildReportFromGithubArtifact,
   buildReportFromLocalZip,
@@ -273,7 +275,7 @@ export function startViewer(token, options = {}) {
 
   function mountInstallMode(panel) {
     panel.append(el('h1', '', 'Install to repository'));
-    panel.append(el('p', 'muted', 'Analyze classifies current/missing/conflict files. Install creates a branch (or bootstraps an empty repo), adds only missing files, and opens a PR when permitted. Contents write is required.'));
+    panel.append(el('p', 'muted', 'Analyze inventories .github/workflows, detects existing Diffmagic integrations, and classifies the target consumer workflow. Initialized repositories are changed only via a dedicated install branch and pull request. Empty repositories can bootstrap the default branch after explicit confirmation.'));
     const repoSelect = el('select', 'repo-select');
     const analyzeButton = button('Analyze installation', 'button primary', analyze);
     const installButton = button('Install missing files', 'button primary', install);
@@ -281,38 +283,46 @@ export function startViewer(token, options = {}) {
     const results = el('div', 'install-results');
     panel.append(labeled('Repository', repoSelect), el('div', 'field-actions', analyzeButton, installButton), results);
     populateRepoSelect(repoSelect, true);
-    let lastRows = null;
+    let lastAssessment = null;
 
     async function install() {
-      if (!lastRows) {
+      if (!lastAssessment) {
         setMessage('Analyze the repository before installing.', 'warning');
         return;
       }
-      const plan = buildInstallPlan(lastRows);
+      const plan = lastAssessment.plan;
       if (!plan.allowed) {
-        setMessage('Installation is blocked while conflicting workflows exist.', 'error');
+        setMessage(plan.message || 'Installation is blocked by the current repository state.', 'error');
         return;
       }
       if (plan.action === 'noop') {
-        setMessage('Nothing to install; tracked files already match the template.', 'info');
+        setMessage('Nothing to install for the current repository state.', 'info');
         return;
       }
-      if (!globalThis.confirm(`Install ${plan.files.length} missing file(s) to ${repoSelect.value}? This writes to GitHub using your account token.`)) {
-        return;
-      }
+      const confirmLines = [
+        ...formatPreflightSummary(lastAssessment),
+        '',
+        INSTALL_PERMISSIONS_NOTE,
+        INSTALL_POLICY_NOTE,
+        '',
+        `Proceed to install ${plan.files.length} missing file(s) on a dedicated branch for ${repoSelect.value}?`
+      ];
+      if (!globalThis.confirm(confirmLines.join('\n'))) return;
       try {
         installButton.disabled = true;
-        const result = await executeRepositoryInstall(client, repoSelect.value, lastRows);
+        const result = await executeRepositoryInstall(client, repoSelect.value, lastAssessment);
         const detail = result.pullUrl ? ` Pull request: ${result.pullUrl}` : (result.message ? ` ${result.message}` : '');
-        setMessage(`Install ${result.status}.${detail}`, 'success');
+        setMessage(`Install ${result.status}.${detail}`, result.status === 'partial' ? 'warning' : 'success');
       } catch (error) {
-        if (String(error.message).includes('denied')) {
-          setMessage('GitHub denied Contents write. Install requires permission to create branches/commits/PRs in this repository.', 'error');
+        if (String(error.message).includes('denied') || error.httpStatus === 403) {
+          setMessage('GitHub denied Contents write or pull request creation. The installer cannot bypass repository rules; confirm your token can create branches, commits, and PRs.', 'error');
+        } else if (error.httpStatus === 422) {
+          setMessage(`${error.message} Repository policy or branch protection may require review before merge; the installer only opens a PR.`, 'error');
         } else {
           setMessage(error.message, 'error');
         }
       } finally {
-        installButton.disabled = !canAutoInstall(lastRows || []);
+        installButton.disabled = !canOfferInstall(lastAssessment?.plan);
       }
     }
 
@@ -322,29 +332,70 @@ export function startViewer(token, options = {}) {
         results.replaceChildren();
         const fullName = repoSelect.value;
         if (!fullName) throw new Error('Select a repository.');
-        const remoteFiles = await fetchRemoteInstallFiles(client, fullName);
-        const rows = classifyInstallation(remoteFiles);
-        lastRows = rows;
-        installButton.disabled = !canAutoInstall(rows);
-        const summary = installationSummary(rows);
-        setMessage(`Install analysis for ${fullName}: ${summary.current || 0} current, ${summary.missing || 0} missing, ${summary.conflict || 0} conflicting.`, 'info');
-        for (const row of rows) {
-          const card = el('section', 'panel install-card');
-          card.append(el('h2', '', row.label));
-          card.append(el('p', '', `Status: ${row.file.status}`));
-          if (row.file.detail) card.append(el('p', 'muted', row.file.detail));
-          const pre = el('pre', 'raw-text', row.content);
-          card.append(el('h3', '', 'Recommended file'), pre);
-          results.append(card);
+        const assessment = await analyzeRepositoryInstall(client, fullName);
+        lastAssessment = assessment;
+        installButton.disabled = !canOfferInstall(assessment.plan);
+        const target = assessment.rows[0];
+        setMessage(
+          `Install analysis for ${fullName}: target ${target.file.status}; ${assessment.inventory.length} workflow file(s); ${assessment.integrations.length} Diffmagic candidate(s).`,
+          'info'
+        );
+
+        const preflight = el('section', 'panel install-card');
+        preflight.append(el('h2', '', 'Preflight'));
+        for (const line of formatPreflightSummary(assessment)) {
+          preflight.append(el('p', '', line));
         }
-        const plan = buildInstallPlan(rows);
-        const actions = el('div', 'field-actions');
-        if (!plan.allowed) {
-          actions.append(el('p', 'warning', 'Install is blocked until conflicting workflows are resolved manually.'));
-        } else if (plan.action === 'noop') {
-          actions.append(el('p', 'muted', 'Install is unnecessary; all tracked files are current.'));
+        preflight.append(el('p', 'muted', INSTALL_PERMISSIONS_NOTE));
+        preflight.append(el('p', 'muted', INSTALL_POLICY_NOTE));
+        results.append(preflight);
+
+        const inventoryCard = el('section', 'panel install-card');
+        inventoryCard.append(el('h2', '', 'Workflow inventory'));
+        if (!assessment.inventory.length) {
+          inventoryCard.append(el('p', 'muted', 'No workflow files were listed under .github/workflows/.'));
         } else {
-          actions.append(el('p', 'muted', `Install will add ${plan.files.length} missing file(s) on a dedicated branch and open a pull request when the API allows it.`));
+          const list = el('ul', 'inventory-list');
+          for (const item of assessment.inventory) {
+            list.append(el('li', '', item.path));
+          }
+          inventoryCard.append(list);
+        }
+        results.append(inventoryCard);
+
+        if (assessment.integrations.length) {
+          const integrationsCard = el('section', 'panel install-card');
+          integrationsCard.append(el('h2', '', 'Diffmagic integration candidates'));
+          for (const item of assessment.integrations) {
+            const block = el('div', 'integration-item');
+            block.append(el('p', '', `${item.path} — ${item.status}`));
+            if (item.detail) block.append(el('p', 'muted', item.detail));
+            integrationsCard.append(block);
+          }
+          results.append(integrationsCard);
+        }
+
+        const targetCard = el('section', 'panel install-card');
+        targetCard.append(el('h2', '', target.label));
+        targetCard.append(el('p', '', `Target path: ${TARGET_WORKFLOW_PATH}`));
+        targetCard.append(el('p', '', `Status: ${target.file.status}`));
+        if (target.file.detail) targetCard.append(el('p', 'muted', target.file.detail));
+        targetCard.append(el('h3', '', 'Recommended file'), el('pre', 'raw-text', target.content));
+        results.append(targetCard);
+
+        const actions = el('div', 'field-actions');
+        const plan = assessment.plan;
+        if (!plan.allowed) {
+          actions.append(el('p', 'warning', plan.message || 'Install is blocked until the repository state is resolved manually.'));
+        } else if (plan.action === 'noop') {
+          actions.append(el('p', 'muted', 'Install is unnecessary for the current target and integration state.'));
+        } else if (assessment.initialized) {
+          actions.append(el('p', 'muted', `Install will add ${plan.files.length} missing file(s) on a dedicated branch from ${assessment.defaultBranch} HEAD and open or reuse a pull request. The default branch is not written directly.`));
+        } else {
+          actions.append(el('p', 'muted', 'Install will bootstrap the empty repository default branch after confirmation.'));
+        }
+        if (assessment.existingPull?.html_url) {
+          actions.append(el('p', 'muted', `Open install PR detected: ${assessment.existingPull.html_url}`));
         }
         results.append(actions);
       } catch (error) {
