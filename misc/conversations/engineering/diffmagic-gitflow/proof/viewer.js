@@ -163,7 +163,7 @@ export function startViewer(token, options = {}) {
       ]);
       revisionSuggestions = [
         ...(branches || []).map(item => ({ value: item.name, label: `branch · ${item.name}` })),
-        ...(commits || []).map(item => ({ value: item.sha, label: `commit · ${item.sha.slice(0, 12)} · ${(item.commit?.message || '').split('\\n')[0].slice(0, 70)}` }))
+        ...(commits || []).map(item => ({ value: item.sha, label: `commit · ${item.sha.slice(0, 12)} · ${(item.commit?.message || '').split('\n')[0].slice(0, 70)}` }))
       ];
       const unique = [...new Map(revisionSuggestions.map(item => [item.value, item])).values()];
       revisionSuggestions = unique;
