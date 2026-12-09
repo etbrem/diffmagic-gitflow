@@ -252,7 +252,7 @@ const reloadClient = {
   dispatchPosts: 0,
   listRunsCalls: 0,
   async apiJson(path) {
-    if (path.includes('/actions/runs?')) {
+    if (path.includes('/actions/workflows/77/runs?')) {
       reloadClient.listRunsCalls += 1;
       return { workflow_runs: realisticRuns };
     }
