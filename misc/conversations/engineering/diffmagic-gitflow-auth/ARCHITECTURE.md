@@ -18,7 +18,7 @@ This is the leading recommendation, not a decision to implement. No Worker, DO, 
 
 ## 2. Current production architecture and defect
 
-The production Pages site is `https://etbrem.github.io/diffmagic-gitflow/`, served from `gh-pages` (PR #21 records base SHA `6f0be001e3c966eba7b13c5492b898370f4b6fed`).
+The production Pages site is `<existing Pages project URL>`, served from `gh-pages` (PR #21 records base SHA `6f0be001e3c966eba7b13c5492b898370f4b6fed`).
 
 Current flow:
 
@@ -78,7 +78,7 @@ Cloudflare Worker: Diffmagic BFF + static-origin proxy
           github.com/login/oauth/access_token
 
   Static fallback for non-API/auth paths:
-    Worker -> https://etbrem.github.io/diffmagic-gitflow/ (GitHub Pages)
+    Worker -> <existing Pages project URL> (GitHub Pages)
 ```
 
 The `workers.dev` hostname is the browser's sole origin for both static content and BFF requests. The Worker must map the viewer's path to the Pages project path, preserve query strings where appropriate, avoid forwarding cookies or authorization headers to Pages, and apply explicit cache rules (never cache `/auth/*`, `/api/*` or personalized responses). Static asset path/base-URL rewriting and redirect behavior must be verified in staging. The hostname is provisional until a non-conflicting Worker script name is selected.
@@ -269,7 +269,7 @@ Use durable idempotency for mutation semantics and one-time DO consumption for O
 
 **User-selected direction:** use a dedicated Worker hostname under the existing `etbrem3.workers.dev` namespace, following the existing `vps1.etbrem3.workers.dev` and `omb.etbrem3.workers.dev` pattern. A provisional example is `diffmagic-gitflow.etbrem3.workers.dev`; check availability/name collision before implementation. No user-owned domain, Cloudflare zone, DNS record or custom-domain route is required.
 
-The Worker hostname is the browser's single origin. The Worker handles /auth/login, /auth/callback, /api/session, /api/logout and the typed /api/github/* façade; it explicitly proxies the static bootstrap module /auth/bootstrap.mjs and rejects other unrecognized /auth/* paths. All remaining safe static requests are reverse-proxied to the fixed Pages project origin https://etbrem.github.io/diffmagic-gitflow/. This makes the session cookie first-party to the Worker hostname while preserving GitHub Pages as the static publishing target. The user continues updating the app by pushing to Git; Pages deployment remains unchanged.
+The Worker hostname is the browser's single origin. The Worker handles /auth/login, /auth/callback, /api/session, /api/logout and the typed /api/github/* façade; it explicitly proxies the static bootstrap module /auth/bootstrap.mjs and rejects other unrecognized /auth/* paths. All remaining safe static requests are reverse-proxied to the fixed Pages project origin <existing Pages project URL>. This makes the session cookie first-party to the Worker hostname while preserving GitHub Pages as the static publishing target. The user continues updating the app by pushing to Git; Pages deployment remains unchanged.
 
 This is not a Cloudflare custom-domain Route in front of a proxied DNS record. It is a `workers.dev` Worker serving as an origin facade/reverse proxy. The Pages project URL is the static upstream. The proxy must:
 
