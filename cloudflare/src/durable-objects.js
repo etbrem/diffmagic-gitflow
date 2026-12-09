@@ -38,19 +38,7 @@ export class OAuthTransaction extends DurableObject {
   }
 
   async alarm() {
-    const record = await this.readRecord();
-    if (!record || record.status !== "active") {
-      await this.ctx.storage.deleteAll();
-      return;
-    }
-    const now = Date.now();
-    const idleMs = Number(this.env.SESSION_IDLE_SECONDS || 2592000) * 1000;
-    if (now >= record.absoluteExpiresAt || now >= record.refreshTokenExpiresAt ||
-        now - record.lastActivityAt >= idleMs) {
-      await this.ctx.storage.deleteAll();
-      return;
-    }
-    await this.ctx.storage.setAlarm(Math.max(now + 1000, Math.min(record.absoluteExpiresAt, record.lastActivityAt + idleMs)));
+    await this.ctx.storage.deleteAll();
   }
 }
 
@@ -270,7 +258,8 @@ export class SessionState extends DurableObject {
       record.refreshState = null;
       delete record.refreshStartedAt;
       await this.ctx.storage.put("session", record);
-      await this.ctx.storage.setAlarm(record.absoluteExpiresAt);
+      const idleMs = Number(this.env.SESSION_IDLE_SECONDS || 2592000) * 1000;
+      await this.ctx.storage.setAlarm(Math.min(record.absoluteExpiresAt, record.lastActivityAt + idleMs));
       return accessToken;
     } catch {
       // GitHub may already have invalidated the previous refresh token. Never retry it.
@@ -324,6 +313,18 @@ export class SessionState extends DurableObject {
   }
 
   async alarm() {
-    await this.ctx.storage.deleteAll();
+    const record = await this.readRecord();
+    if (!record || record.status !== "active") {
+      await this.ctx.storage.deleteAll();
+      return;
+    }
+    const now = Date.now();
+    const idleMs = Number(this.env.SESSION_IDLE_SECONDS || 2592000) * 1000;
+    if (now >= record.absoluteExpiresAt || now >= record.refreshTokenExpiresAt ||
+        now - record.lastActivityAt >= idleMs) {
+      await this.ctx.storage.deleteAll();
+      return;
+    }
+    await this.ctx.storage.setAlarm(Math.max(now + 1000, Math.min(record.absoluteExpiresAt, record.lastActivityAt + idleMs)));
   }
 }
