@@ -6,7 +6,7 @@
 
 Repository: [etbrem/diffmagic-gitflow](https://github.com/etbrem/diffmagic-gitflow)
 
-- Production Pages URL: https://etbrem.github.io/diffmagic-gitflow/
+- Production Pages URL: <existing Pages project URL>
 - PR #21 records base `gh-pages` SHA `6f0be001e3c966eba7b13c5492b898370f4b6fed`.
 - PR #21 was OPEN/DRAFT/unmerged when checked; branch `fix/auth-session-persistence`, head `17e9ef422858745a139bdb7da388ed287ea24ef0`.
 - PR #22 was OPEN/DRAFT/unmerged when checked; branch `docs/auth-session-architecture`, head at start of this documentation update `5bc499864ff948be3c2b429f41a73ac077a2379d`.
@@ -18,7 +18,7 @@ Repository: [etbrem/diffmagic-gitflow](https://github.com/etbrem/diffmagic-gitfl
 
 Worker:
 - Name: `diffmagic-exchange-poc`.
-- Host: `diffmagic-exchange-poc.etbrem3.workers.dev`.
+- Host: `diffmagic-exchange-poc.<account-subdomain>.workers.dev`.
 - Deployment metadata: module Worker, deployed from Wrangler, compatibility date `2025-01-01`, no static assets, no custom route listed.
 - Workers subdomain: `etbrem3`.
 - Current Worker deployment is a Wrangler deployment. The Worker source was downloaded from Cloudflare's script API; the returned module contained the bundled `src/index.js` implementation.
@@ -32,7 +32,7 @@ The settings expose binding names/types only:
 - `CLIENT_SECRET`: secret binding; value not retrieved.
 - `REDIRECT_URI`: plain text.
 
-The configured allowed origin is `https://etbrem.github.io`; the fixed callback URI is under `/diffmagic-gitflow/auth/callback`. No secret values are included.
+The configured allowed origin is `<Pages origin>`; the fixed callback URI is under `/diffmagic-gitflow/auth/callback`. No secret values are included.
 
 ### Source behavior observed
 
