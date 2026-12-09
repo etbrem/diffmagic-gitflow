@@ -174,3 +174,13 @@ a.button.primary { color: var(--dm-accent-text); }
 .autocomplete-value{font:12px/1.4 ui-monospace,SFMono-Regular,Consolas,monospace;overflow-wrap:anywhere}
 .autocomplete-label{color:var(--dm-muted);font-size:11px;font-weight:400;overflow-wrap:anywhere}
 .autocomplete-status{padding:6px 2px;font-weight:400}
+
+/* Unified setup view: keep each action grouped and its check adjacent. */
+.setup-action { margin-top: 12px; }
+.setup-action > .field-actions { justify-content: flex-start; flex-wrap: wrap; }
+.setup-action > h2 { margin-bottom: 6px; }
+.setup-action > p { margin-bottom: 8px; }
+@media (max-width: 480px) {
+  .setup-action > .field-actions { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
+  .setup-action > .field-actions > .button { min-width: 0; }
+}
