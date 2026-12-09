@@ -41,7 +41,7 @@ import {
 } from './viewer-artifact.mjs';
 import { createReportRenderer } from './viewer-report.mjs';
 import { isArtifactSearchCurrent, loadGithubArtifactFromContext } from './viewer-load-flow.mjs';
-import { checkSetup, explainInstallError, isGithubHttpsUrl } from './viewer-setup.mjs';
+import { checkSetup, explainInstallError, isGithubHttpsUrl, INSTALL_NEW_URL } from './viewer-setup.mjs';
 import { button, el } from './viewer-dom.mjs';
 import { createAutocomplete } from './viewer-autocomplete.mjs';
 
@@ -58,7 +58,6 @@ export function startViewer(token, options = {}) {
   let current = null;
   const sourceCache = new Map();
   let activeMode = 'run';
-  let setupAutoCheck = null;
 
   root.replaceChildren();
   const shell = el('div', 'viewer-shell');
@@ -77,7 +76,6 @@ export function startViewer(token, options = {}) {
   const modeBar = el('nav', 'mode-bar');
   const modePanels = {
     run: el('div', 'mode-panel'),
-    install: el('div', 'mode-panel hidden'),
     load: el('div', 'mode-panel hidden'),
     setup: el('div', 'mode-panel hidden')
   };
@@ -95,14 +93,12 @@ export function startViewer(token, options = {}) {
       child.classList.toggle('active', active);
       child.setAttribute('aria-pressed', String(active));
     }
-    if (mode === 'setup') setupAutoCheck?.();
     if (mode === 'run') refreshRevisionSuggestionsForMode?.();
     if (mode === 'load') refreshRunSuggestionsForMode?.();
   }
 
   for (const mode of [
     ['run', 'Run Diffmagic'],
-    ['install', 'Install to repo'],
     ['load', 'Load report'],
     ['setup', 'Setup']
   ]) {
@@ -112,7 +108,7 @@ export function startViewer(token, options = {}) {
     modeBar.append(tab);
   }
 
-  shell.append(top, modeBar, modePanels.run, modePanels.install, modePanels.load, modePanels.setup, message, report);
+  shell.append(top, modeBar, modePanels.run, modePanels.load, modePanels.setup, message, report);
   root.append(shell);
 
   const reportRenderer = createReportRenderer({
@@ -141,9 +137,8 @@ export function startViewer(token, options = {}) {
   let refreshRunSuggestionsForMode = null;
 
   mountRunMode(modePanels.run);
-  mountInstallMode(modePanels.install);
   mountLoadMode(modePanels.load);
-  mountSetupMode(modePanels.setup);
+  mountInstallMode(modePanels.setup);
 
   const resumed = validateRunSession(loadRunSession());
   if (resumed?.dispatched && runResumePolling) {
@@ -400,25 +395,65 @@ export function startViewer(token, options = {}) {
   }
 
   function mountInstallMode(panel) {
-    panel.append(el('h1', '', 'Install to repository'));
-    panel.append(el('p', 'muted', 'Analyze and install the consumer workflow. Once it is present on the default branch, build or refresh the Diffmagic runtime cache in that repository before comparisons.'));
+    panel.append(el('h1', '', 'Setup'));
+    panel.append(el('p', 'muted', 'Install the Diffmagic GitHub App, install the comparison workflow in a repository, and prepare its runtime image. Select the repository once; all checks and actions below use it.'));
     const repoSelect = el('select', 'repo-select');
-    const analyzeButton = button('Analyze installation', 'button primary', analyze);
-    const installButton = button('Install / reinstall workflow', 'button primary', install);
-    const cacheButton = button('Build / refresh Diffmagic cache', 'button primary', buildCache);
-    const refreshCacheButton = button('Refresh cache status', 'button secondary', refreshCacheStatus);
+    const analyzeButton = button('Check workflow', 'button secondary', analyze);
+    const installButton = button('Install workflow', 'button primary', install);
+    const cacheButton = button('Prepare Image', 'button primary', buildCache);
+    const refreshCacheButton = button('Refresh', 'button secondary', refreshCacheStatus);
+    const appInstallLink = el('a', 'button primary', 'Install app');
+    appInstallLink.href = INSTALL_NEW_URL;
+    appInstallLink.target = '_blank';
+    appInstallLink.rel = 'noopener noreferrer';
+    const appCheckButton = button('Check installation', 'button secondary', runAppCheck);
+    const appResults = el('div', 'setup-results');
     installButton.disabled = true;
 
     refreshCacheButton.disabled = true;
     const results = el('div', 'install-results');
     const cacheResults = el('div', 'install-results');
+    async function runAppCheck() {
+      const fullName = repoSelect.value;
+      try {
+        appCheckButton.disabled = true;
+        appResults.replaceChildren(el('p', 'muted', 'Checking GitHub App installation and permissions…'));
+        const result = await checkSetup(client, fullName || null);
+        appResults.replaceChildren();
+        if (result.ok) {
+          appResults.append(el('p', 'setup-success', `GitHub App is installed with the required permissions and access to ${fullName}.`));
+        } else {
+          for (const problem of result.problems) {
+            const card = el('div', 'panel setup-problem');
+            card.append(el('p', '', problem.message));
+            if (problem.code === 'permissions' && problem.missing?.length) {
+              card.append(el('p', 'muted', `Missing: ${problem.missing.map(item => `${item.name} (${item.required})`).join(', ')}`));
+            }
+            for (const item of problem.links || [{ url: problem.url, text: problem.linkText }]) {
+              if (isGithubHttpsUrl(item.url)) {
+                const link = el('a', 'button secondary', item.text || 'Open GitHub settings');
+                link.href = item.url; link.target = '_blank'; link.rel = 'noopener noreferrer';
+                card.append(link);
+              }
+            }
+            appResults.append(card);
+          }
+        }
+        appResults.append(el('p', 'muted', result.tokenHint));
+        setMessage(result.ok ? `GitHub App setup is ready for ${fullName}.` : 'GitHub App setup needs attention.', result.ok ? 'success' : 'warning');
+      } catch (error) {
+        appResults.replaceChildren(el('p', 'warning', error.message));
+        setMessage(error.message, 'error');
+      } finally {
+        appCheckButton.disabled = false;
+      }
+    }
+
     panel.append(
       labeled('Repository', repoSelect),
-      el('div', 'field-actions', analyzeButton, installButton),
-      results,
-      el('h2', '', 'Runtime cache'),
-      el('div', 'field-actions', cacheButton, refreshCacheButton),
-      cacheResults
+      el('section', 'panel setup-action', el('h2', '', 'GitHub App'), el('p', 'muted', 'Install the app on your GitHub account and grant access to the selected repository.'), el('div', 'field-actions', appInstallLink, appCheckButton), appResults),
+      el('section', 'panel setup-action', el('h2', '', 'Workflow'), el('p', 'muted', 'Check the selected repository, then install or update the workflow through a reviewable pull request.'), el('div', 'field-actions', installButton, analyzeButton), results),
+      el('section', 'panel setup-action', el('h2', '', 'Prepare Image'), el('p', 'muted', 'Build or refresh the runtime image and caches required by the comparison pipeline.'), el('div', 'field-actions', cacheButton, refreshCacheButton), cacheResults)
     );
     populateRepoSelect(repoSelect, true);
     let lastAssessment = null;
@@ -437,13 +472,14 @@ export function startViewer(token, options = {}) {
       refreshCacheButton.disabled = true;
       results.replaceChildren();
       cacheResults.replaceChildren();
-      setMessage('Repository changed. Analyze again before installing or building its cache.', 'info');
+      appResults.replaceChildren();
+      setMessage('Repository changed. Re-check the app, workflow, and image preparation for the selected repository.', 'info');
     });
 
     async function install() {
-      if (!lastAssessment) {
-        setMessage('Analyze the repository before installing.', 'warning');
-        return;
+      if (!lastAssessment || lastAssessment.repository?.full_name !== repoSelect.value) {
+        const refreshed = await analyze();
+        if (!refreshed) return;
       }
       const assessment = lastAssessment;
       const installRepo = repoSelect.value;
@@ -512,14 +548,36 @@ export function startViewer(token, options = {}) {
     async function buildCache() {
       const fullName = repoSelect.value;
       if (!fullName) {
-        setMessage('Select a repository before requesting a cache refresh.', 'warning');
+        setMessage('Select a repository before preparing its image.', 'warning');
+        return;
+      }
+      try {
+        const setup = await checkSetup(client, fullName);
+        if (!setup.ok) {
+          setMessage(`${setup.problems.map(problem => problem.message).join(' ')} Install the app and grant repository access first.`, 'error');
+          return;
+        }
+        if (!lastAssessment || lastAssessment.repository?.full_name !== fullName) {
+          const assessment = await analyze();
+          if (!assessment) return;
+        }
+        const workflowStatus = lastAssessment?.rows?.[0]?.file?.status || 'unknown';
+        if (workflowStatus !== 'current') {
+          setMessage(`The comparison workflow is not current in ${fullName} (status: ${workflowStatus}). Install or update the workflow before preparing the image.`, 'warning');
+          return;
+        }
+      } catch (error) {
+        setMessage(error.message || 'Could not verify image preparation prerequisites.', 'error');
         return;
       }
 
       const previous = validateCacheSession(loadCacheSession());
       const workflowStatus = lastAssessment?.rows[0]?.file?.status || 'not analyzed';
+      const alreadyPrepared = previous?.fullName === fullName && previous.status === 'completed' && previous.conclusion === 'success';
       const confirmationLines = [
-        `Build or refresh the Diffmagic runtime cache for ${fullName}?`,
+        alreadyPrepared
+          ? `The runtime image/cache preparation previously succeeded for ${fullName}. Build it again to refresh the prepared image and caches?`
+          : `Prepare the Diffmagic runtime image and caches for ${fullName}?`,
         '',
         'This will dispatch the repository\'s Diffmagic cache-preparation workflow. It builds or refreshes the runtime cache; it does not run a comparison.',
         `Consumer workflow status: ${workflowStatus}.`,
@@ -587,6 +645,7 @@ export function startViewer(token, options = {}) {
         return;
       }
       try {
+        setMessage('Refreshing image preparation status…', 'info');
         refreshCacheButton.disabled = true;
         const { run, method } = await resolveTrackedRun(client, session);
         cacheResults.replaceChildren();
@@ -711,8 +770,10 @@ export function startViewer(token, options = {}) {
           actions.append(el('p', 'warning', assessment.pullListingNote));
         }
         results.append(actions);
+        return assessment;
       } catch (error) {
         if (sequence === analysisSequence) setMessage(error.message, 'error');
+        return null;
       } finally {
         if (sequence === analysisSequence) analyzeButton.disabled = false;
       }
@@ -904,86 +965,40 @@ export function startViewer(token, options = {}) {
     }
   }
 
-  function mountSetupMode(panel) {
-    panel.append(el('h1', '', 'Setup'));
-    panel.append(el('p', 'muted', 'Checks the Diffmagic viewer GitHub App installation for your account and links to the right GitHub settings pages.'));
-    const repoSelect = el('select', 'repo-select');
-    const recheckButton = button('Re-check', 'button primary', runCheck);
-    const results = el('div', 'setup-results');
-    panel.append(labeled('Repository', repoSelect), el('div', 'field-actions', recheckButton), results);
-    populateRepoSelect(repoSelect, true);
-    let setupChecked = false;
-    setupAutoCheck = () => {
-      if (setupChecked) return;
-      setupChecked = true;
-      runCheck();
-    };
-
-    async function runCheck() {
-      try {
-        recheckButton.disabled = true;
-        results.replaceChildren();
-        results.append(el('p', 'muted', 'Checking GitHub App setup…'));
-        const result = await checkSetup(client, repoSelect.value || null);
-        renderResult(result);
-      } catch (error) {
-        results.replaceChildren();
-        setMessage(error.message, 'error');
-      } finally {
-        recheckButton.disabled = false;
-      }
-    }
-
-    function renderResult(result) {
-      results.replaceChildren();
-      if (result.ok) {
-        results.append(el('p', 'setup-success', 'Setup looks good.'));
-      } else {
-        for (const problem of result.problems) {
-          const card = el('div', 'panel setup-problem');
-          card.append(el('p', '', problem.message));
-          if (problem.code === 'permissions' && problem.missing?.length) {
-            card.append(el('p', 'muted', `Missing: ${problem.missing.map(item => `${item.name} (${item.required})`).join(', ')}`));
-          }
-          const links = problem.links || [{ url: problem.url, text: problem.linkText }];
-          for (const item of links) {
-            if (isGithubHttpsUrl(item.url)) card.append(setupLink(item.text || 'Open GitHub settings', item.url));
-          }
-          results.append(card);
-        }
-      }
-      results.append(el('p', 'muted', result.tokenHint));
-    }
-
-    function setupLink(text, href) {
-      const link = el('a', 'button secondary', text);
-      link.rel = 'noopener noreferrer';
-      link.target = '_blank';
-      link.href = href;
-      return link;
-    }
-  }
 
   async function populateRepoSelect(select, includeAllConfigured = false, includeEmpty = false) {
     select.replaceChildren();
     if (includeEmpty) select.append(Object.assign(el('option'), { value: '', textContent: 'No repository check' }));
-    for (const cfg of CONFIGURED_CONSUMER_REPOS) {
-      let accessible = false;
-      try {
-        await client.apiJson(`/repos/${encodeRepoPath(cfg.fullName)}`);
-        accessible = true;
-      } catch {
-        accessible = false;
+    const loading = Object.assign(el('option'), { value: '', textContent: 'Loading repositories…' });
+    loading.disabled = true;
+    select.append(loading);
+    try {
+      const repositories = [];
+      for (let page = 1; page <= 5; page += 1) {
+        const batch = await client.apiJson(`/user/repos?per_page=100&sort=updated&affiliation=owner,collaborator,organization_member&page=${page}`);
+        if (!Array.isArray(batch)) throw new Error('GitHub returned an unexpected repository list.');
+        repositories.push(...batch);
+        if (batch.length < 100) break;
       }
-      if (!accessible && !includeAllConfigured) continue;
-      const option = el('option');
-      option.value = cfg.fullName;
-      option.textContent = `${cfg.fullName}${accessible ? '' : ' (not accessible)'}`;
-      option.disabled = !accessible;
-      select.append(option);
-    }
-    if (!select.children.length) {
-      select.append(Object.assign(el('option'), { value: '', textContent: 'No eligible repositories visible' }));
+      select.replaceChildren();
+      if (includeEmpty) select.append(Object.assign(el('option'), { value: '', textContent: 'No repository check' }));
+      const unique = [...new Map(repositories
+        .filter(repo => typeof repo?.full_name === 'string' && repo.permissions?.pull !== false)
+        .map(repo => [repo.full_name.toLowerCase(), repo])).values()];
+      unique.sort((a, b) => a.full_name.localeCompare(b.full_name));
+      for (const repository of unique) {
+        const option = el('option');
+        option.value = repository.full_name;
+        option.textContent = repository.full_name;
+        select.append(option);
+      }
+      if (!select.children.length || (includeEmpty && select.children.length === 1)) {
+        select.append(Object.assign(el('option'), { value: '', textContent: 'No accessible repositories found' }));
+      }
+    } catch (error) {
+      select.replaceChildren(Object.assign(el('option'), { value: '', textContent: 'Could not load repositories' }));
+      select.title = error.message;
+      throw error;
     }
   }
 
