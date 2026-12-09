@@ -57,7 +57,7 @@ h3 { font-size: 13px; margin-bottom: 8px; }
 .button:disabled { opacity: .55; cursor: wait; }
 .selector-fields { display: grid; grid-template-columns: minmax(0, 2fr) minmax(180px, 1fr); gap: 12px; margin-top: 14px; }
 .field { display: grid; gap: 5px; font-weight: 600; }
-.field input, .artifact-select { min-width: 0; width: 100%; border: 1px solid var(--dm-border); border-radius: 7px; padding: 9px 10px; background: Canvas; color: CanvasText; }
+.field input, .field select, .artifact-select { min-width: 0; width: 100%; border: 1px solid var(--dm-border); border-radius: 7px; padding: 9px 10px; background: Canvas; color: CanvasText; }
 .field-actions, .artifact-actions { display: flex; justify-content: flex-end; gap: 10px; margin-top: 12px; }
 .artifact-actions { justify-content: flex-start; }
 .artifact-select { flex: 1; }
@@ -147,7 +147,7 @@ body { background: var(--dm-bg); color: var(--dm-text); }
   background: color-mix(in srgb, var(--dm-accent) 18%, var(--dm-surface));
   border-color: var(--dm-accent);
 }
-.field input, .artifact-select {
+.field input, .field select, .artifact-select {
   color: var(--dm-text);
   background: var(--dm-surface-raised);
   border-color: var(--dm-border);
