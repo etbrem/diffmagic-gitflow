@@ -32,4 +32,6 @@ jobs:
         run: npm test --prefix cloudflare
       - name: Build Worker without deploying
         working-directory: cloudflare
-        run: npx --yes wrangler@4 deploy --dry-run --config wrangler.toml.example
+        run: |
+          cp wrangler.toml.example wrangler.toml
+          npx --yes wrangler@4 deploy --dry-run --config wrangler.toml
