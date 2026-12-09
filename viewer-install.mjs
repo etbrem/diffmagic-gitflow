@@ -160,11 +160,12 @@ export function buildMatureInstallPlan({ rows }) {
   const conflicts = rows.filter(row => row.file.status === 'conflict');
   if (conflicts.length) {
     return {
-      allowed: false,
-      reason: 'conflict',
+      allowed: true,
+      action: 'replace',
+      reason: 'existing-workflow-differs',
       conflicts,
-      files: [],
-      message: `Target workflow ${TARGET_WORKFLOW_PATH} differs from the recommended template. Resolve it manually before installing.`
+      files: conflicts.map(row => ({ path: row.path, content: row.content })),
+      message: `Target workflow ${TARGET_WORKFLOW_PATH} already exists but differs from the recommended template. Explicit confirmation is required before replacing it on an install branch.`
     };
   }
 
@@ -194,11 +195,11 @@ export function buildInstallPlan(rows) {
 
 export function canAutoInstall(rows) {
   const plan = buildMatureInstallPlan({ rows });
-  return plan.allowed && ['install', 'reinstall'].includes(plan.action);
+  return plan.allowed && ['install', 'reinstall', 'replace'].includes(plan.action);
 }
 
 export function canOfferInstall(plan) {
-  return plan.allowed && ['install', 'reinstall'].includes(plan.action);
+  return plan.allowed && ['install', 'reinstall', 'replace'].includes(plan.action);
 }
 
 export function installBranchName() {
