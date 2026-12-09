@@ -1,0 +1,31 @@
+name: Cloudflare BFF checks
+
+on:
+  pull_request:
+    branches: [gh-pages]
+    paths:
+      - "cloudflare/**"
+      - "auth/**"
+      - "viewer.js"
+      - "viewer-github.mjs"
+      - "viewer-config.mjs"
+      - "index.html"
+      - ".github/workflows/cloudflare-bff-check.yml"
+  push:
+    branches: [feat/cloudflare-bff-session-proxy]
+
+permissions:
+  contents: read
+
+jobs:
+  worker:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Check Worker syntax
+        run: npm run check --prefix cloudflare
+      - name: Test security helpers
+        run: npm test --prefix cloudflare
