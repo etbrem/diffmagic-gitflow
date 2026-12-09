@@ -37,4 +37,4 @@ assert.equal(loadAuthSession(now), null, 'sign-out clears the saved session');
 assert.throws(() => saveAuthSession('', 3_600, now), /valid GitHub access token/);
 assert.throws(() => saveAuthSession('opaque-test-token', 30, now), /valid GitHub access token/);
 
-console.log('PASS auth session persistence (7 checks)');
+console.log('PASS auth session persistence (8 checks)');
