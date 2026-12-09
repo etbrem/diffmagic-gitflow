@@ -89,7 +89,7 @@ export function classifyWorkflowIntegration(path, content) {
     };
   }
 
-  const usesMatch = text.match(new RegExp(\`uses:\\s*\${CENTRAL_SLUG.replace('/', '\\/')}/\${REUSABLE_WORKFLOW_PATH.replace(/\./g, '\\.')}@([^\\s#'"]+)\`, 'i'));
+  const usesMatch = text.match(new RegExp(`uses:\\s*${CENTRAL_SLUG.replace('/', '\\/')}/${REUSABLE_WORKFLOW_PATH.replace(/\./g, '\\.')}@([^\\s#'"]+)`, 'i'));
   if (usesMatch) {
     return {
       path,
