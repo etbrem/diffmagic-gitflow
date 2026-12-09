@@ -97,6 +97,7 @@ test("Pages proxy rejects traversal and encoded path separators", () => {
   assert.throws(() => mapPagesPath("/%2Fetc/passwd", "/diffmagic-gitflow"));
   assert.throws(() => mapPagesPath("/%5cwindows", "/diffmagic-gitflow"));
   assert.throws(() => mapPagesPath("/safe", "/diffmagic-gitflow/../other"));
+  assert.throws(() => mapPagesPath("/", "//untrusted.example"));
 });
 
 import { routeFor, validateBody, validateQuery } from "../src/github-routes.js";
