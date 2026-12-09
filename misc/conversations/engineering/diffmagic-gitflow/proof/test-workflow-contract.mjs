@@ -28,7 +28,7 @@ check(template.includes('prepare-cache:') && template.includes('cache_only: true
 check(template.includes('needs: prepare-cache'), 'comparison-waits-for-cache', 'comparison job waits for cache preparation');
 check(template.includes("if: inputs.mode == 'compare'"), 'cache-only-skips-comparison', 'cache-only dispatch skips comparison job');
 check(template.includes('install-diffmagic.yml@7debca01b74ec93d75aaf62cf205b1d85bcdeaf8'), 'caller-pins-cache-builder', 'cache builder is pinned to immutable full SHA');
-check(template.includes('run-diffmagic.yml@542e5f204b819a44c5e47e5ba9749fe50f6fde13'), 'caller-pins-comparison', 'comparison workflow is pinned to immutable full SHA');
+check(template.includes('run-diffmagic.yml@e9dc4d8ac22ac07f058dc03d4ef2ca3a5cd0c5d2'), 'caller-pins-comparison', 'comparison workflow is pinned to immutable full SHA');
 check(!installer.includes('  push:') && !installer.includes('  pull_request:'), 'installer-manual-only', 'installed consumer workflow has no automatic triggers');
 check(template.includes('diffmagic-req-'), 'caller-run-name', 'consumer template exposes dispatch correlation marker');
 check(template.trimEnd() === consumerWorkflowTemplate().trimEnd(), 'template-parity', 'standalone YAML and embedded installer template are identical');
