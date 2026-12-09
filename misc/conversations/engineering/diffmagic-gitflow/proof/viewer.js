@@ -477,9 +477,10 @@ export function startViewer(token, options = {}) {
           ? `Cache build run ${run.id} completed: ${run.conclusion || 'unknown'}.`
           : `Cache build run ${run.id} is ${run.status || 'in progress'}.`;
         cacheResults.append(el('p', run.status === 'completed' && run.conclusion !== 'success' ? 'warning' : 'muted', detail));
-        if (run.html_url) {
+        const runUrl = run.html_url || `https://github.com/${encodeURIComponent(session.fullName.split('/')[0])}/${encodeURIComponent(session.fullName.split('/')[1])}/actions/runs/${run.id}`;
+        if (/^https:\/\/github\.com\//.test(runUrl)) {
           const link = el('a', 'button secondary', 'Open Actions run');
-          link.href = run.html_url;
+          link.href = runUrl;
           link.target = '_blank';
           link.rel = 'noopener noreferrer';
           cacheResults.append(link);
