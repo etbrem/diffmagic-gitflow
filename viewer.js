@@ -178,8 +178,8 @@ export function startViewer(token, options = {}) {
     repoSelect.addEventListener('change',()=>{suggestionsForRepo='';revisionSuggestions=[];refreshRevisionSuggestions(repoSelect.value).catch(e=>setMessage(`Could not load branch/commit suggestions: ${e.message}`,'error'));});
     const resolvedBox = el('div', 'resolved-box muted');
     const dispatchButton = button('Dispatch workflow', 'button primary', onDispatch);
-    const refreshButton = button('Refresh / resume polling', 'button secondary', onRefresh);
-    const cancelSessionButton = button('Cancel run session', 'button secondary', () => {
+    const refreshButton = button('Refresh', 'button secondary', onRefresh);
+    const cancelSessionButton = button('Cancel', 'button secondary', () => {
       runTrackingController?.abort();
       runTrackingController = null;
       clearRunSession();
@@ -839,6 +839,7 @@ export function startViewer(token, options = {}) {
     let runsForRepo = '';
     let runRequest = 0;
     const runAutocomplete = createAutocomplete(runInput, { getSuggestions: () => knownRuns });
+    runInput.parentElement.replaceChild(runAutocomplete.element, runInput);
     async function refreshRunSuggestions(fullName) {
       if (!fullName) return;
       const request=++runRequest;
@@ -907,6 +908,7 @@ export function startViewer(token, options = {}) {
         loadContext = null;
         artifactSelect.replaceChildren();
         artifactPanel.classList.add('hidden');
+        matchingRunsPanel.classList.add('hidden');
         loadArtifactButton.disabled = true;
         const fullName = parseRepo(requestedRepo);
         if (runsForRepo !== fullName) await refreshRunSuggestions(fullName);
