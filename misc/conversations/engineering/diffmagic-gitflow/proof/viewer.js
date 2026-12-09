@@ -131,6 +131,7 @@ export function startViewer(token, options = {}) {
 
   // --- Run Diffmagic ---
   let runResumePolling = null;
+  let openLoadForRun = null;
 
   mountRunMode(modePanels.run);
   mountInstallMode(modePanels.install);
@@ -280,8 +281,14 @@ export function startViewer(token, options = {}) {
         return;
       }
       setMessage(`Run ${run.id} succeeded. Loading artifacts…`, 'success');
-      await loadArtifactsForRun(session.fullName, run, session.requestId);
-      clearRunSession();
+      try {
+        await loadArtifactsForRun(session.fullName, run, session.requestId);
+        clearRunSession();
+      } catch (error) {
+        setMode('load');
+        if (openLoadForRun) await openLoadForRun(session.fullName, run.id);
+        setMessage(`Run ${run.id} succeeded, but automatic report loading failed: ${error.message} The Load report view is ready with this repository and run prefilled.`, 'warning');
+      }
     }
 
     runResumePolling = resumePolling;
@@ -635,6 +642,14 @@ export function startViewer(token, options = {}) {
 
     let loadContext = null;
     let artifactSearchSequence = 0;
+
+    openLoadForRun = async (fullName, runId) => {
+      setMode('load');
+      repoInput.value = fullName;
+      runInput.value = String(runId);
+      invalidateArtifactSearch();
+      await findArtifacts();
+    };
 
     function invalidateArtifactSearch() {
       artifactSearchSequence += 1;
