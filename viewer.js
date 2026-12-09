@@ -522,8 +522,9 @@ export function startViewer(token, options = {}) {
         lastAssessment = assessment;
         installButton.disabled = !canOfferInstall(assessment.plan);
         const target = assessment.rows[0];
-        cacheButton.disabled = target.file.status !== 'current';
         const cacheSession = validateCacheSession(loadCacheSession());
+        cacheButton.disabled = target.file.status !== 'current'
+          || (cacheSession?.fullName === fullName && cacheSession.status !== 'completed');
         refreshCacheButton.disabled = !cacheSession || cacheSession.fullName !== fullName;
         setMessage(
           `Install analysis for ${fullName}: target ${target.file.status}; ${assessment.inventory.length} workflow file(s) inventoried.`,
