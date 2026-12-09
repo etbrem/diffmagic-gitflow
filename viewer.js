@@ -893,7 +893,7 @@ export function startViewer(token, options = {}) {
       artifactSelect.value = String(preferred[0].id);
       matchingRunsPanel.classList.add('hidden');
       artifactPanel.classList.remove('hidden');
-      await loadArtifact();
+      await loadArtifact({ throwOnError: true });
     };
     populateRepoSelect(zipRepoInput, true, true);
     repoInput.addEventListener('change', () => {
@@ -1004,9 +1004,11 @@ export function startViewer(token, options = {}) {
       await findArtifacts();
     }
 
-    async function loadArtifact() {
+    async function loadArtifact({ throwOnError = false } = {}) {
       if (!loadContext) {
-        setMessage('Find artifacts for a workflow run before loading one.', 'warning');
+        const error = new Error('Find artifacts for a workflow run before loading one.');
+        setMessage(error.message, 'warning');
+        if (throwOnError) throw error;
         return;
       }
       const ctx = loadContext;
@@ -1032,12 +1034,19 @@ export function startViewer(token, options = {}) {
           downloadArtifactZip,
           parseZipBytes
         });
-        if (loaded.outcome === 'stale') return;
+        if (loaded.outcome === 'stale') {
+          if (throwOnError) throw new Error('Automatic report loading was superseded by a repository or Run ID change.');
+          return;
+        }
         showReport(loaded.reportData, ctx.repository, ctx.run);
         setMessage(`Verified artifact ${loaded.listed.name}.`, 'success');
       } catch (error) {
-        if (!isArtifactSearchCurrent({ loadContext, ctx, artifactSearchSequence })) return;
+        if (!isArtifactSearchCurrent({ loadContext, ctx, artifactSearchSequence })) {
+          if (throwOnError) throw error;
+          return;
+        }
         setMessage(error.message, 'error');
+        if (throwOnError) throw error;
       } finally {
         if (isArtifactSearchCurrent({ loadContext, ctx, artifactSearchSequence })) {
           loadArtifactButton.disabled = false;
