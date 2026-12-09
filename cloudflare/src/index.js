@@ -282,8 +282,7 @@ async function handleGitHubApi(request, env) {
     const zipResponse = await fetchArtifactZip(request, upstreamUrl, accessToken);
     if (zipResponse.status === 401) {
       await session.revoke().catch(() => null);
-      zipResponse.headers.append("Set-Cookie", clearSessionCookie());
-      zipResponse.headers.set("Cache-Control", "no-store");
+      return jsonResponse({ error: "reauth_required" }, 401, { "Set-Cookie": clearSessionCookie() });
     }
     return zipResponse;
   }
