@@ -18,6 +18,7 @@ const mountRunAt = viewer.indexOf('mountRunMode(modePanels.run);');
 const resumeAt = viewer.indexOf('runResumePolling(resumed)');
 check(mountRunAt > -1 && resumeAt > mountRunAt, 'resume-after-mount-call', 'resume block runs after mountRunMode is invoked');
 check(!viewer.includes('resumePollingCurrent'), 'no-stale-resume-variable', 'legacy resumePollingCurrent wiring removed');
+check(viewer.includes('getLoadContext') && viewer.includes('getArtifactSearchSequence'), 'load-context-getters', 'artifact load reads live search context');
 check(viewer.includes('artifactSearchSequence'), 'load-search-sequence', 'load mode tracks artifact search generations');
 check(viewer.includes('invalidateArtifactSearch'), 'load-search-invalidate', 'load mode invalidates stale artifact context on input changes');
 check(viewer.includes('Repository or run changed. Find artifacts again'), 'load-artifact-stale-guard', 'artifact load rejects stale repo/run context');

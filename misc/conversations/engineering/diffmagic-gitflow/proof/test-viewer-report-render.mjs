@@ -9,7 +9,12 @@ class FakeElement {
     this.tagName = tag.toUpperCase();
     this.className = '';
     this.children = [];
-    this.classList = { _tokens: new Set(), add: function (...t) { t.forEach(x => this._tokens.add(x)); }, remove: function (...t) { t.forEach(x => this._tokens.delete(x)); }, toggle: function (t, on) { on === false ? this.remove(t) : this.add(t); } };
+    this.classList = {
+      _tokens: new Set(),
+      add(...t) { t.forEach(x => this._tokens.add(x)); },
+      remove(...t) { t.forEach(x => this._tokens.delete(x)); },
+      toggle(t, on) { on === false ? this.remove(t) : this.add(t); }
+    };
     this.listeners = {};
   }
   append(...children) {
@@ -19,6 +24,12 @@ class FakeElement {
   }
   replaceChildren() { this.children = []; }
   addEventListener(type, handler) { this.listeners[type] = handler; }
+  get textContent() {
+    return (this.children || []).map(child => child.textContent ?? '').join('');
+  }
+  set textContent(value) {
+    this.children = [new FakeText(String(value))];
+  }
 }
 
 globalThis.document = {
@@ -28,56 +39,140 @@ globalThis.document = {
 
 const { createReportRenderer } = await import('./viewer-report.mjs');
 
-const reportEl = new FakeElement('section');
-const repository = { full_name: 'acme/demo', owner: { login: 'acme' }, name: 'demo' };
-const reportData = {
-  manifest: {
-    input_references: {
-      source_repository: 'acme/demo',
-      before_sha: 'a'.repeat(40),
-      after_sha: 'b'.repeat(40),
-      statistics: { changed_paths: 0 }
-    },
-    artifact_name: 'demo-artifact'
-  },
-  metadata: { name: 'demo-artifact' },
-  components: [],
-  files: [],
-  allComponentLines: new Map(),
-  provenance: '',
-  patch: ''
-};
-
-const client = {
-  async apiJson() {
-    await new Promise(resolve => setTimeout(resolve, 5));
-    return { content: Buffer.from('line').toString('base64'), encoding: 'base64' };
-  }
-};
-
-const renderer = createReportRenderer({
-  reportEl,
-  getContext: () => ({
-    current: {
-      repository,
-      run: null,
-      report: reportData
-    }
-  }),
-  sourceCache: new Map(),
-  client
-});
-
 function collectText(node) {
   if (!node) return '';
   if (node.nodeType === 3) return node.textContent ?? '';
   return (node.children || []).map(collectText).join('');
 }
 
-renderer.renderReport();
-assert.ok(reportEl.children.length > 0, 'report renders shell sections');
-const rendered = collectText(reportEl);
-assert.match(rendered, /no semantic components/i, 'zero-component report shows guidance');
-assert.match(rendered, /No changed paths/i, 'zero-file report shows explicit empty diff state');
+function findButtons(root) {
+  const out = [];
+  const walk = node => {
+    if (node?.tagName === 'BUTTON') out.push(node);
+    for (const child of node.children || []) walk(child);
+  };
+  walk(root);
+  return out;
+}
+
+const repository = { full_name: 'acme/demo', owner: { login: 'acme' }, name: 'demo' };
+const populatedReport = {
+  manifest: {
+    input_references: {
+      source_repository: 'acme/demo',
+      before_sha: 'a'.repeat(40),
+      after_sha: 'b'.repeat(40),
+      statistics: { changed_paths: 1 }
+    },
+    artifact_name: 'demo-artifact'
+  },
+  metadata: { name: 'demo-artifact' },
+  components: [{
+    ref: 'cmp-000001',
+    name: 'DemoType.run',
+    kind: 'add',
+    changeLabel: 'Addition',
+    changeCount: 1,
+    locations: [{ file: 'src/Demo.java', side: 'after', startLine: 10, endLine: 12 }],
+    nodes: [{ kind: 'Addition', type: 'method', position: '10:1-10:8', file: 'src/Demo.java' }]
+  }],
+  files: [{
+    path: 'src/Demo.java',
+    diff: {
+      hunks: [{
+        lines: [{ type: 'add', text: '+void run() {}', newLineNumber: 10, oldLineNumber: null }]
+      }]
+    }
+  }],
+  allComponentLines: new Map([['src/Demo.java\0after', new Set([10])]]),
+  provenance: 'toolchain',
+  patch: 'diff --git a/src/Demo.java'
+};
+
+const emptyReport = {
+  ...populatedReport,
+  components: [],
+  files: [],
+  allComponentLines: new Map(),
+  manifest: {
+    ...populatedReport.manifest,
+    input_references: { ...populatedReport.manifest.input_references, statistics: { changed_paths: 0 } }
+  }
+};
+
+let fetchCalls = 0;
+let releaseSlowFetch;
+const slowFetchGate = new Promise(resolve => { releaseSlowFetch = resolve; });
+
+function makeRenderer(reportData) {
+  const reportEl = new FakeElement('section');
+  const renderer = createReportRenderer({
+    reportEl,
+    getContext: () => ({ current: { repository, run: { id: 99 }, report: reportData } }),
+    sourceCache: new Map(),
+    client: {
+      async api(path) {
+        fetchCalls += 1;
+        if (fetchCalls === 1) {
+          await slowFetchGate;
+          return {
+            ok: true,
+            status: 200,
+            json: async () => ({ encoding: 'base64', content: Buffer.from('stale source').toString('base64'), size: 12 })
+          };
+        }
+        return {
+          ok: true,
+          status: 200,
+          json: async () => ({ encoding: 'base64', content: Buffer.from('fresh source').toString('base64'), size: 12 })
+        };
+      }
+    }
+  });
+  return { reportEl, renderer };
+}
+
+{
+  const { reportEl, renderer } = makeRenderer(emptyReport);
+  renderer.renderReport();
+  const rendered = collectText(reportEl);
+  assert.match(rendered, /no semantic components/i, 'zero-component report shows guidance');
+  assert.match(rendered, /No changed paths/i, 'zero-file report shows explicit empty diff state');
+  console.log('PASS empty-report-composition');
+}
+
+{
+  const { reportEl, renderer } = makeRenderer(populatedReport);
+  renderer.renderReport();
+  const rendered = collectText(reportEl);
+  assert.match(rendered, /DemoType\.run/, 'populated report lists semantic component');
+  assert.match(rendered, /Additions \(1\)/, 'component group rendered');
+  const miscButton = findButtons(reportEl).find(btn => collectText(btn).includes('Miscellaneous'));
+  assert.ok(miscButton, 'misc filter control exists');
+  miscButton.listeners.click();
+  assert.match(collectText(reportEl), /Unassigned diff lines/, 'misc selection updates detail heading');
+  const allButton = findButtons(reportEl).find(btn => collectText(btn).startsWith('Show all changes'));
+  allButton.listeners.click();
+  assert.match(collectText(reportEl), /Complete diff/, 'all-changes selection updates detail heading');
+  console.log('PASS populated-report-filters');
+}
+
+{
+  fetchCalls = 0;
+  const { reportEl, renderer } = makeRenderer(populatedReport);
+  renderer.renderReport();
+  const componentButton = findButtons(reportEl).find(btn => collectText(btn) === 'DemoType.run');
+  assert.ok(componentButton, 'component choice rendered');
+  componentButton.listeners.click();
+  renderer.renderReport();
+  const allButtonAfter = findButtons(reportEl).find(btn => collectText(btn).startsWith('Show all changes'));
+  allButtonAfter.listeners.click();
+  renderer.renderReport();
+  releaseSlowFetch();
+  await new Promise(resolve => setTimeout(resolve, 20));
+  const sourceText = collectText(reportEl);
+  assert.equal(sourceText.includes('stale source'), false, 'superseded source fetch does not paint stale text');
+  console.log('PASS source-fetch-supersession');
+}
 
 console.log('PASS test-viewer-report-render.mjs');

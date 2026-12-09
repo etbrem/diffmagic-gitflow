@@ -33,6 +33,7 @@ import {
   parseZipBytes
 } from './viewer-artifact.mjs';
 import { createReportRenderer } from './viewer-report.mjs';
+import { isArtifactSearchCurrent, loadGithubArtifactFromContext } from './viewer-load-flow.mjs';
 import { button, el } from './viewer-dom.mjs';
 
 export function startViewer(token, options = {}) {
@@ -500,9 +501,11 @@ export function startViewer(token, options = {}) {
         loadArtifactButton.disabled = !artifacts.length;
         setMessage(artifacts.length ? `Found ${artifacts.length} artifact(s).` : 'No unexpired artifacts.', artifacts.length ? 'success' : 'warning');
       } catch (error) {
+        if (sequence !== artifactSearchSequence) return;
+        if (repoInput.value.trim() !== requestedRepo || runInput.value.trim() !== requestedRunId) return;
         setMessage(error.message, 'error');
       } finally {
-        findButton.disabled = false;
+        if (sequence === artifactSearchSequence) findButton.disabled = false;
       }
     }
 
@@ -524,23 +527,26 @@ export function startViewer(token, options = {}) {
           throw new Error('Repository or run changed. Find artifacts again before loading.');
         }
         const artifactId = Number(artifactSelect.value);
-        const listed = ctx.artifacts.find(item => Number(item.id) === artifactId);
-        if (!listed) throw new Error('Select an artifact from the current workflow run.');
-        const owner = ctx.repository.owner.login;
-        const repoName = ctx.repository.name;
-        const metadata = await client.apiJson(`/repos/${encodeRepoPath(ctx.repository.full_name)}/actions/artifacts/${artifactId}`);
-        if (loadContext !== ctx || ctx.sequence !== artifactSearchSequence) return;
-        if (Number(metadata.workflow_run?.id) !== Number(ctx.run.id)) throw new Error('Artifact belongs to a different workflow run.');
-        const zipBytes = await downloadArtifactZip(client, owner, repoName, artifactId);
-        const { entries } = await parseZipBytes(zipBytes);
-        if (loadContext !== ctx || ctx.sequence !== artifactSearchSequence) return;
-        const reportData = await buildReportFromGithubArtifact({ zipBytes, entries, metadata, repository: ctx.repository, run: ctx.run });
-        showReport(reportData, ctx.repository, ctx.run);
-        setMessage(`Verified artifact ${listed.name}.`, 'success');
+        const loaded = await loadGithubArtifactFromContext({
+          client,
+          ctx,
+          artifactId,
+          getLoadContext: () => loadContext,
+          getArtifactSearchSequence: () => artifactSearchSequence,
+          buildReportFromGithubArtifact,
+          downloadArtifactZip,
+          parseZipBytes
+        });
+        if (loaded.outcome === 'stale') return;
+        showReport(loaded.reportData, ctx.repository, ctx.run);
+        setMessage(`Verified artifact ${loaded.listed.name}.`, 'success');
       } catch (error) {
+        if (!isArtifactSearchCurrent({ loadContext, ctx, artifactSearchSequence })) return;
         setMessage(error.message, 'error');
       } finally {
-        loadArtifactButton.disabled = false;
+        if (isArtifactSearchCurrent({ loadContext, ctx, artifactSearchSequence })) {
+          loadArtifactButton.disabled = false;
+        }
       }
     }
 
