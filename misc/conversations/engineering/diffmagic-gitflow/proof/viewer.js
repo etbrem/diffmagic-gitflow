@@ -149,8 +149,31 @@ export function startViewer(token, options = {}) {
     panel.append(el('h1', '', 'Run Diffmagic'));
     panel.append(el('p', 'muted', `Dispatch uses the repository default branch as workflow ref (not the head commit). A run session is saved before the dispatch POST; refresh/resume correlates or polls that session and never dispatches twice.`));
     const repoSelect = el('select', 'repo-select');
-    const baseInput = Object.assign(el('input'), { placeholder: 'Before branch or commit', autocomplete: 'off' });
-    const headInput = Object.assign(el('input'), { placeholder: 'After branch or commit', autocomplete: 'off' });
+    const baseInput = Object.assign(el('input'), { placeholder: 'Before branch or commit', autocomplete: 'off', list: 'before-revision-suggestions' });
+    const headInput = Object.assign(el('input'), { placeholder: 'After branch or commit', autocomplete: 'off', list: 'after-revision-suggestions' });
+    const beforeSuggestions = el('datalist'); beforeSuggestions.id = 'before-revision-suggestions';
+    const afterSuggestions = el('datalist'); afterSuggestions.id = 'after-revision-suggestions';
+    let revisionSuggestions = [];
+    let suggestionsForRepo = '';
+    async function refreshRevisionSuggestions(fullName) {
+      if (!fullName) return;
+      const [branches, commits] = await Promise.all([
+        client.apiJson(`/repos/${encodeRepoPath(fullName)}/branches?per_page=100`),
+        client.apiJson(`/repos/${encodeRepoPath(fullName)}/commits?per_page=100`)
+      ]);
+      revisionSuggestions = [
+        ...(branches || []).map(item => ({ value: item.name, label: `branch · ${item.name}` })),
+        ...(commits || []).map(item => ({ value: item.sha, label: `commit · ${item.sha.slice(0, 12)} · ${(item.commit?.message || '').split('\\n')[0].slice(0, 70)}` }))
+      ];
+      const unique = [...new Map(revisionSuggestions.map(item => [item.value, item])).values()];
+      revisionSuggestions = unique;
+      suggestionsForRepo = fullName;
+      renderDatalist(beforeSuggestions, revisionSuggestions, baseInput.value);
+      renderDatalist(afterSuggestions, revisionSuggestions, headInput.value);
+    }
+    baseInput.addEventListener('input', () => renderDatalist(beforeSuggestions, revisionSuggestions, baseInput.value));
+    headInput.addEventListener('input', () => renderDatalist(afterSuggestions, revisionSuggestions, headInput.value));
+    repoSelect.addEventListener('change', () => { suggestionsForRepo = ''; revisionSuggestions = []; refreshRevisionSuggestions(repoSelect.value).catch(() => {}); });
     const resolvedBox = el('div', 'resolved-box muted');
     const dispatchButton = button('Dispatch workflow', 'button primary', onDispatch);
     const refreshButton = button('Refresh / resume polling', 'button secondary', onRefresh);
@@ -165,12 +188,15 @@ export function startViewer(token, options = {}) {
       labeled('After revision', headInput)
     );
     const runActions = el('div', 'field-actions');
-    panel.append(fields, resolvedBox, el('div', 'field-actions', dispatchButton, refreshButton, cancelSessionButton), runActions);
-    populateRepoSelect(repoSelect);
+    panel.append(fields, beforeSuggestions, afterSuggestions, resolvedBox, el('div', 'field-actions', dispatchButton, refreshButton, cancelSessionButton), runActions);
+    populateRepoSelect(repoSelect).then(() => refreshRevisionSuggestions(repoSelect.value)).catch(() => {});
 
     async function resolvePair() {
       const fullName = repoSelect.value;
       if (!fullName) throw new Error('Select a consumer repository.');
+      if (suggestionsForRepo !== fullName) await refreshRevisionSuggestions(fullName);
+      baseInput.value = completeUniqueSuggestion(baseInput.value, revisionSuggestions);
+      headInput.value = completeUniqueSuggestion(headInput.value, revisionSuggestions);
       const base = await resolveRevisionSelector(client, fullName, baseInput.value, 'Before');
       const head = await resolveRevisionSelector(client, fullName, headInput.value, 'After');
       assertDistinctRevisions(base, head);
@@ -620,19 +646,30 @@ export function startViewer(token, options = {}) {
   function mountLoadMode(panel) {
     panel.append(el('h1', '', 'Load report'));
     panel.append(el('p', 'muted', 'Open an artifact from GitHub Actions or validate a downloaded artifact ZIP locally.'));
-    const repoInput = Object.assign(el('input'), { placeholder: 'OWNER/REPOSITORY', autocomplete: 'off' });
-    const runInput = Object.assign(el('input'), { placeholder: 'Workflow run ID', inputMode: 'numeric', autocomplete: 'off' });
+    const repoInput = el('select', 'repo-select');
+    const runInput = Object.assign(el('input'), { placeholder: 'Workflow run ID', inputMode: 'numeric', autocomplete: 'off', list: 'workflow-run-suggestions' });
+    const runSuggestions = el('datalist'); runSuggestions.id = 'workflow-run-suggestions';
+    let knownRuns = [];
+    let runsForRepo = '';
+    async function refreshRunSuggestions(fullName) {
+      if (!fullName) return;
+      const result = await client.apiJson(`/repos/${encodeRepoPath(fullName)}/actions/runs?per_page=100`);
+      knownRuns = (result.workflow_runs || []).map(run => ({ value: String(run.id), label: `#${run.id} · ${run.name || run.display_title || 'Workflow'} · ${run.status || ''} · ${run.created_at || ''}` }));
+      runsForRepo = fullName;
+      renderDatalist(runSuggestions, knownRuns, runInput.value);
+    }
     const findButton = button('Find artifacts', 'button primary', findArtifacts);
     const artifactPanel = el('section', 'panel hidden');
     const artifactSelect = el('select', 'artifact-select');
     const loadArtifactButton = button('Load selected artifact', 'button primary', loadArtifact);
     artifactPanel.append(el('h2', '', 'Artifacts'), el('div', 'artifact-actions', artifactSelect, loadArtifactButton));
     const zipInput = Object.assign(el('input'), { type: 'file', accept: '.zip,application/zip' });
-    const zipRepoInput = Object.assign(el('input'), { placeholder: 'Optional OWNER/REPO for manifest check', autocomplete: 'off' });
+    const zipRepoInput = el('select', 'repo-select');
     const loadZipButton = button('Load local ZIP', 'button secondary', loadZip);
     panel.append(
       el('h2', '', 'From GitHub Actions'),
       el('div', 'selector-fields', labeled('Repository', repoInput), labeled('Run ID', runInput)),
+      runSuggestions,
       el('div', 'field-actions', findButton),
       artifactPanel,
       el('h2', '', 'From local ZIP'),
@@ -642,6 +679,16 @@ export function startViewer(token, options = {}) {
 
     let loadContext = null;
     let artifactSearchSequence = 0;
+    populateRepoSelect(repoInput, true);
+    populateRepoSelect(zipRepoInput, true, true);
+    repoInput.addEventListener('change', () => {
+      invalidateArtifactSearch();
+      runsForRepo = '';
+      knownRuns = [];
+      refreshRunSuggestions(repoInput.value).catch(() => {});
+    });
+    runInput.addEventListener('input', () => renderDatalist(runSuggestions, knownRuns, runInput.value));
+    setTimeout(() => { if (repoInput.value) refreshRunSuggestions(repoInput.value).catch(() => {}); }, 0);
 
     openLoadForRun = async (fullName, runId) => {
       setMode('load');
@@ -659,7 +706,6 @@ export function startViewer(token, options = {}) {
       loadArtifactButton.disabled = true;
     }
 
-    repoInput.addEventListener('input', invalidateArtifactSearch);
     runInput.addEventListener('input', invalidateArtifactSearch);
 
     async function findArtifacts() {
@@ -674,7 +720,9 @@ export function startViewer(token, options = {}) {
         artifactPanel.classList.add('hidden');
         loadArtifactButton.disabled = true;
         const fullName = parseRepo(requestedRepo);
-        const runId = requestedRunId;
+        if (runsForRepo !== fullName) await refreshRunSuggestions(fullName);
+        runInput.value = completeUniqueSuggestion(requestedRunId, knownRuns);
+        const runId = runInput.value.trim();
         if (!/^\d{1,20}$/.test(runId)) throw new Error('Enter a numeric workflow run ID.');
         const [repository, run, artifactList] = await Promise.all([
           client.apiJson(`/repos/${encodeRepoPath(fullName)}`),
@@ -829,8 +877,9 @@ export function startViewer(token, options = {}) {
     }
   }
 
-  async function populateRepoSelect(select, includeAllConfigured = false) {
+  async function populateRepoSelect(select, includeAllConfigured = false, includeEmpty = false) {
     select.replaceChildren();
+    if (includeEmpty) select.append(Object.assign(el('option'), { value: '', textContent: 'No repository check' }));
     for (const cfg of CONFIGURED_CONSUMER_REPOS) {
       let accessible = false;
       try {
@@ -849,6 +898,27 @@ export function startViewer(token, options = {}) {
     if (!select.children.length) {
       select.append(Object.assign(el('option'), { value: '', textContent: 'No eligible repositories visible' }));
     }
+  }
+
+  function renderDatalist(datalist, suggestions, query = '') {
+    const needle = String(query || '').trim().toLowerCase();
+    datalist.replaceChildren();
+    const matches = !needle ? suggestions : suggestions.filter(item => item.value.toLowerCase().includes(needle) || item.label.toLowerCase().includes(needle));
+    for (const item of matches.slice(0, 100)) {
+      const option = el('option');
+      option.value = item.value;
+      option.label = item.label;
+      datalist.append(option);
+    }
+  }
+
+  function completeUniqueSuggestion(value, suggestions) {
+    const raw = String(value || '').trim();
+    if (!raw) return raw;
+    const exact = suggestions.find(item => item.value.toLowerCase() === raw.toLowerCase());
+    if (exact) return exact.value;
+    const matches = suggestions.filter(item => item.value.toLowerCase().startsWith(raw.toLowerCase()));
+    return matches.length === 1 ? matches[0].value : raw;
   }
 
   function labeled(text, control) {
