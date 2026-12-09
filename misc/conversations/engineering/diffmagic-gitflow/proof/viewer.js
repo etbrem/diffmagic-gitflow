@@ -529,7 +529,7 @@ export function startViewer(token, options = {}) {
           ? 'A previous cache build is still pending or running. Confirming will dispatch another refresh.'
           : ''
       ].filter(Boolean);
-      if (!globalThis.confirm(confirmationLines.join('\\n'))) {
+      if (!globalThis.confirm(confirmationLines.join('\n'))) {
         setMessage(`Cache refresh cancelled for ${fullName}; no workflow was dispatched.`, 'info');
         return;
       }
@@ -573,6 +573,8 @@ export function startViewer(token, options = {}) {
         }
       } finally {
         cacheDispatchInFlight = false;
+        const trackedCacheSession = validateCacheSession(loadCacheSession());
+        refreshCacheButton.disabled = !trackedCacheSession || trackedCacheSession.fullName !== repoSelect.value;
       }
     }
 
