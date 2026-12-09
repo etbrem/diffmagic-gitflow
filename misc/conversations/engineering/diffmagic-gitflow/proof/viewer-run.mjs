@@ -178,7 +178,8 @@ export function buildPendingDispatchSession({
     workflowRunId: null,
     workflowId,
     dispatchRef,
-    dispatchRefSha
+    dispatchRefSha,
+    correlationStartedAt: dispatchedAt
   };
 }
 
@@ -360,15 +361,20 @@ export async function waitForTrackedRun(client, session, options = {}) {
   const timeoutMs = options.timeoutMs ?? session.correlationTimeoutMs ?? DEFAULT_CORRELATION_TIMEOUT_MS;
   const startedAtMs = Date.parse(session.correlationStartedAt || session.dispatchedAt);
   if (!Number.isFinite(startedAtMs)) throw new Error('The saved dispatch timestamp is invalid.');
+  let retryStartedAtMs = now();
   let intervalMs = options.initialIntervalMs ?? DEFAULT_CORRELATION_POLL_INITIAL_MS;
   const maxIntervalMs = options.maxIntervalMs ?? DEFAULT_CORRELATION_POLL_MAX_MS;
   let lastRetryableError = null;
   while (true) {
     throwIfAborted(signal);
-    const remainingMs = startedAtMs + timeoutMs - now();
+    const remainingMs = session.workflowRunId
+      ? timeoutMs - (now() - retryStartedAtMs)
+      : startedAtMs + timeoutMs - now();
     if (remainingMs <= 0) {
-      const error = new Error(`Timed out waiting for workflow run (${Math.round(timeoutMs / 60000)} minutes)${lastRetryableError ? `; last GitHub error: ${lastRetryableError.message}` : ''}. Refresh to retry discovery; the saved dispatch will not be repeated.`);
-      error.code = 'RUN_DISCOVERY_TIMEOUT';
+      const error = session.workflowRunId
+        ? new Error(`Timed out retrieving saved workflow run ${session.workflowRunId}${lastRetryableError ? `; last GitHub error: ${lastRetryableError.message}` : ''}. The run ID remains saved; refresh to retry.`)
+        : new Error(`Timed out waiting for workflow run (${Math.round(timeoutMs / 60000)} minutes)${lastRetryableError ? `; last GitHub error: ${lastRetryableError.message}` : ''}. Refresh to retry discovery; the saved dispatch will not be repeated.`);
+      error.code = session.workflowRunId ? 'RUN_LOOKUP_TIMEOUT' : 'RUN_DISCOVERY_TIMEOUT';
       throw error;
     }
     try {
