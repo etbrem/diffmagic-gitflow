@@ -379,7 +379,9 @@ export function startViewer(token, options = {}) {
         INSTALL_POLICY_NOTE,
         '',
         assessment.initialized
-          ? `Proceed to install ${plan.files.length} missing file(s) on a dedicated branch for ${repoSelect.value}?`
+          ? (plan.action === 'replace'
+            ? `The workflow already exists but differs from the recommended template. Replace it on a dedicated branch for ${repoSelect.value} and open a pull request for review?`
+            : `Proceed to install ${plan.files.length} missing file(s) on a dedicated branch for ${repoSelect.value}?`)
           : `Proceed to bootstrap ${plan.files.length} missing file(s) directly on the empty repository default branch (${repoSelect.value})? No pull request will be created.`
       ];
       if (!globalThis.confirm(confirmLines.join('\n'))) return;
