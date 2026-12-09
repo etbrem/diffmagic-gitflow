@@ -288,14 +288,12 @@ export function startViewer(token, options = {}) {
         setMessage('No in-progress run session. Dispatch or select revisions first.', 'warning');
         return;
       }
-      try {
-        refreshButton.disabled = true;
-        await resumePolling(session);
-      } catch (error) {
-        setMessage(error.message, 'error');
-      } finally {
-        refreshButton.disabled = false;
-      }
+      // Update the UI synchronously; do not leave the button disabled while
+      // GitHub's run lookup is pending. A later click replaces this refresh.
+      setMessage('Refreshing workflow status…', 'info');
+      resumePolling(session, { isRefresh: true }).catch(error => {
+        setMessage(`Could not refresh workflow status: ${error.message}`, 'error');
+      });
     }
 
     async function handleCompletedRun(session, run) {
@@ -314,7 +312,7 @@ export function startViewer(token, options = {}) {
       }
     }
 
-    async function resumePolling(session) {
+    async function resumePolling(session, { isRefresh = false } = {}) {
       runTrackingController?.abort();
       const controller = new AbortController();
       runTrackingController = controller;
@@ -328,7 +326,7 @@ export function startViewer(token, options = {}) {
           openRun.target = '_blank';
           openRun.rel = 'noopener noreferrer';
           runActions.replaceChildren(openRun);
-          setMessage(`GitHub accepted workflow run ${session.workflowRunId}; waiting for run details to become available…`, 'info');
+          if (!isRefresh) setMessage(`GitHub accepted workflow run ${session.workflowRunId}; waiting for run details to become available…`, 'info');
         }
         const { run, method } = await waitForTrackedRun(client, session, { signal: controller.signal });
         if (controller.signal.aborted) return;
