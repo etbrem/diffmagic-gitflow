@@ -32,11 +32,11 @@ def extract_identity_gate(workflow: str) -> str:
 def extract_step_script(workflow: str, step_name: str) -> str:
     marker = f"- name: {step_name}"
     start = workflow.index(marker)
-    run_marker = "        run: |\\n"
+    run_marker = "        run: |\n"
     run_start = workflow.index(run_marker, start) + len(run_marker)
-    end = workflow.index("\\n      - name:", run_start)
+    end = workflow.index("\n      - name:", run_start)
     lines = workflow[run_start:end].splitlines()
-    return "\\n".join(line[10:] if line.startswith("          ") else line for line in lines)
+    return "\n".join(line[10:] if line.startswith("          ") else line for line in lines)
 
 
 def run_runtime_guard(script: str, root: Path, cache_hit: str) -> subprocess.CompletedProcess:
@@ -60,12 +60,12 @@ def prepare_runtime_dependencies(root: Path, include_networkx: bool = True) -> N
     maven_bin = root / "Diffmagic/runtime/apache-maven-3.8.7/bin"
     maven_bin.mkdir(parents=True, exist_ok=True)
     mvn = maven_bin / "mvn"
-    mvn.write_text("#!/bin/sh\\necho 'Apache Maven 3.8.7'\\n", encoding="utf-8")
+    mvn.write_text("#!/bin/sh\necho 'Apache Maven 3.8.7'\n", encoding="utf-8")
     mvn.chmod(0o755)
     if include_networkx:
         package = root / "Diffmagic/runtime/python-site-packages/networkx"
         package.mkdir(parents=True, exist_ok=True)
-        (package / "__init__.py").write_text("__version__ = '2.8.8'\\n", encoding="utf-8")
+        (package / "__init__.py").write_text("__version__ = '2.8.8'\n", encoding="utf-8")
 
 
 def run_gate(script: str, repository: str, sha: str) -> subprocess.CompletedProcess:
