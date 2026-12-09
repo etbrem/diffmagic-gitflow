@@ -19,6 +19,7 @@ The proposed script name is diffmagic-gitflow, giving the candidate host diffmag
 - **Provider cap:** effective absolute expiry is the earlier of the 180-day limit and the current GitHub refresh-token expiry.
 - **Cookie persistence:** __Host-dm_session is Secure, HttpOnly, SameSite=Lax, Path=/, has no Domain attribute, and receives a persistent Max-Age bounded by the effective absolute expiry. Browser restarts therefore do not end a valid session.
 - Static asset requests do not extend the idle lifetime. Authenticated /api/* calls do.
+- The session Durable Object schedules cleanup at the earlier of the idle and absolute expiry deadlines; authenticated activity moves the idle alarm, and the alarm deletes the encrypted token envelopes when the session expires.
 - GitHub App user access tokens normally last eight hours; refresh tokens last six months and rotate when used. The Worker refreshes server-side before access-token expiry and commits the new encrypted pair before using it.
 - If the refresh request may have consumed the old refresh token but the replacement pair cannot be durably committed, the session is marked reauth_required. The old refresh token is never retried.
 
@@ -82,13 +83,15 @@ The proxy:
 - does not cache /auth/* or /api/*;
 - returns a generic upstream error rather than exposing internal origin details.
 
-The direct github.io Pages URL remains the static origin and is not an authenticated application origin. Users must open the Worker hostname. The Worker is the sole supported browser origin for the BFF session cookie.
+The direct github.io Pages URL remains the static origin and is not an authenticated application origin. Users must open the Worker hostname. The Worker is the sole supported browser origin for the BFF session cookie. The only static path reserved under /auth is /auth/bootstrap.mjs; other /auth/* paths are handled by the Worker or rejected.
 
 ## BFF API and security boundaries
 
 The Worker exposes a finite route allowlist matching the existing viewer's current read and write operations. It does not accept arbitrary GitHub paths, methods or URLs. It uses the GitHub user access token, never an installation token, so repository access remains bounded by both the user's access and the App's permissions.
 
-Writes require exact Origin validation, a synchronizer CSRF header and an idempotency key. Idempotency records are stored in the session Durable Object. Ambiguous upstream write outcomes remain pending and are not automatically replayed.
+Login and API fetches reject cross-origin Fetch Metadata; unsafe requests additionally require the exact Origin, a synchronizer CSRF header and an idempotency key. Idempotency records are stored in the session Durable Object. Ambiguous upstream write outcomes remain pending and are not automatically replayed.
+
+Upstream requests have bounded timeouts (15 seconds for OAuth/refresh, 30 seconds for ordinary GitHub API calls, 20 seconds for Pages fetches and 120 seconds for artifact transfer). Client cancellation is propagated. Ambiguous write timeouts remain pending rather than being replayed.
 
 Artifact ZIP requests are handled server-side: the Worker obtains the GitHub redirect manually, accepts only HTTPS Azure Blob Storage hostnames, does not forward GitHub Authorization to storage, and streams with a 50 MiB cap. Signed artifact URLs never reach browser JavaScript.
 
