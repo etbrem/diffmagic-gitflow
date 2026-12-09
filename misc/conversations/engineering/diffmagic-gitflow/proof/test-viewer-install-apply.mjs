@@ -292,15 +292,23 @@ check(empty.state.lastCommit.parents.length === 0, 'empty-commit-parentless', 'i
 check(empty.state.refsCreated[0].sha === 'm'.repeat(40), 'empty-ref-links-commit', 'default branch ref targets commit sha');
 check(empty.state.refsCreated[0].ref === 'refs/heads/main', 'empty-ref-default-branch', 'creates refs/heads/main');
 
-try {
-  await executeRepositoryInstall(populated, 'acme/populated', makeAssessment({
-    hasHead: true,
-    remoteFiles: { '.github/workflows/diffmagic.yml': 'stale: true\n' }
-  }));
-  check(false, 'conflict-blocked', 'should reject conflicts');
-} catch (error) {
-  check(/blocked|differs from the recommended|Resolve it manually/i.test(error.message), 'conflict-blocked', error.message);
-}
+const replaceClient = mockClient({
+  hasHead: true,
+  branchFiles: {
+    [preferredInstallBranch]: {
+      [TARGET_WORKFLOW_PATH]: { content: 'stale: true\n', sha: 'sha-existing-workflow' }
+    }
+  }
+});
+const replaceResult = await executeRepositoryInstall(replaceClient, 'acme/populated', makeAssessment({
+  hasHead: true,
+  remoteFiles: { [TARGET_WORKFLOW_PATH]: 'stale: true\n' }
+}));
+check(replaceResult.status === 'pull-request', 'confirmed-replace-pr', `status=${replaceResult.status}`);
+check(replaceClient.state.puts?.length === 1, 'confirmed-replace-put', 'existing workflow is updated on the install branch');
+check(replaceClient.state.puts[0].body.sha === 'sha-existing-workflow', 'confirmed-replace-existing-sha', 'replacement uses the existing branch file SHA');
+check(replaceClient.state.pullOpened?.title === 'Update Diffmagic consumer workflow', 'confirmed-replace-pr-title', 'replacement PR is clearly identified as an update');
+check(/explicit user confirmation/.test(replaceClient.state.pullOpened?.body || ''), 'confirmed-replace-pr-body', 'replacement PR records the confirmation context');
 
 const bootstrapOnly = mockClient({ hasHead: false });
 await bootstrapEmptyRepository(bootstrapOnly, 'acme/empty', 'main', [{ path: '.github/workflows/diffmagic.yml', content: consumerWorkflowTemplate() }]);
