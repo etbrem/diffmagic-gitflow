@@ -1,141 +1,167 @@
 # Evidence and references
 
-Research snapshot: 2026-12-09. Re-check live source, GitHub documentation and Cloudflare behavior before implementation.
+**Research snapshot:** 2026-12-09. Secret values intentionally excluded. Evidence distinguishes live control-plane/source inspection from older reported browser tests.
 
-## A. Diffmagic GitHub repository
+## A. Repository, branches and pull requests
 
-Repository: https://github.com/etbrem/diffmagic-gitflow
+Repository: [etbrem/diffmagic-gitflow](https://github.com/etbrem/diffmagic-gitflow)
 
-### Current configuration inspected
+- Production Pages URL: https://etbrem.github.io/diffmagic-gitflow/
+- PR #21 records base `gh-pages` SHA `6f0be001e3c966eba7b13c5492b898370f4b6fed`.
+- PR #21 was OPEN/DRAFT/unmerged when checked; branch `fix/auth-session-persistence`, head `17e9ef422858745a139bdb7da388ed287ea24ef0`.
+- PR #22 was OPEN/DRAFT/unmerged when checked; branch `docs/auth-session-architecture`, head at start of this documentation update `5bc499864ff948be3c2b429f41a73ac077a2379d`.
+- PR #22 contains this workspace. Updates are documentation-only; no code or configuration changes are part of this investigation.
 
-File: [proof/auth/auth-config.js](../diffmagic-gitflow/proof/auth/auth-config.js)
+## B. Deployed Cloudflare exchange Worker — live inspection
 
-- GitHub App client ID is public frontend configuration.
-- Redirect URI points to the GitHub Pages callback.
-- Exchange URL points to the Cloudflare `workers.dev` Worker.
-- The App client secret is not in the frontend config.
+**Status: VERIFIED by read-only Cloudflare account inspection on 2026-12-09.**
 
-### Current callback inspected
+Worker:
+- Name: `diffmagic-exchange-poc`.
+- Host: `diffmagic-exchange-poc.etbrem3.workers.dev`.
+- Deployment metadata: module Worker, deployed from Wrangler, compatibility date `2025-01-01`, no static assets, no custom route listed.
+- Workers subdomain: `etbrem3`.
+- Current Worker deployment is a Wrangler deployment. The Worker source was downloaded from Cloudflare's script API; the returned module contained the bundled `src/index.js` implementation.
+- No Durable Object binding, session store or GitHub API proxy was present.
 
-File: [proof/auth/callback/index.html](../diffmagic-gitflow/proof/auth/callback/index.html)
+### Non-secret bindings
 
-- Reads OAuth `code`, `state` and error query parameters.
-- Removes OAuth query parameters from browser history.
-- Checks state against tab-scoped storage and consumes stored state/verifier.
-- POSTs `{code, code_verifier}` to the exchange Worker.
-- Receives token response, calls `GET https://api.github.com/user` and initializes the viewer with the access token.
-- Does not persist the access token; token remains in JS memory through viewer initialization.
+The settings expose binding names/types only:
+- `ALLOWED_ORIGIN`: plain text.
+- `CLIENT_ID`: secret binding; value not retrieved.
+- `CLIENT_SECRET`: secret binding; value not retrieved.
+- `REDIRECT_URI`: plain text.
 
-The callback and config were inspected on `main` during this research. The production Pages branch was separately reported/checked at `6f0be001e3c966eba7b13c5492b898370f4b6fed`. Re-inspect both refs before coding because Pages and `main` are distinct deployment/source lines.
+The configured allowed origin is `https://etbrem.github.io`; the fixed callback URI is under `/diffmagic-gitflow/auth/callback`. No secret values are included.
 
-### Existing parent documentation
+### Source behavior observed
 
-- [GITHUB_PAGES.md](../diffmagic-gitflow/GITHUB_PAGES.md) records the exchange-only Worker and browser proof.
-- [SECURITY.md](../diffmagic-gitflow/SECURITY.md) records current pipeline security constraints.
-- [PROGRESS.md](../diffmagic-gitflow/PROGRESS.md) is canonical for parent project status.
+- Allows only `POST` and `OPTIONS`, after exact Origin equality check.
+- Accepts paths `/` and `/exchange`; rejects other paths.
+- CORS permits `POST, OPTIONS`, `Content-Type`, max-age 600, and sets `Vary: Origin`.
+- Requires JSON; rejects body text longer than 2,048 characters; requires exactly `code` and `code_verifier`.
+- Code format regex: 8–128 alphanumeric/underscore/hyphen characters.
+- PKCE verifier format regex: 43–128 URL-safe verifier characters.
+- Exchanges with fixed `https://github.com/login/oauth/access_token`, fixed client ID/secret bindings and fixed redirect URI binding.
+- Successful JSON includes `access_token`, `expires_in`, `refresh_token`, `refresh_token_expires_in`; response includes `Cache-Control: no-store`.
+- It does not accept/validate state, persist the verifier, consume OAuth transactions, establish a session, refresh tokens, proxy GitHub REST or apply a server-side rate limit.
+- CORS Origin check is not authentication. A non-browser client can send an Origin header; security of the exchange still relies on one-time GitHub code and PKCE verifier.
 
-### PR #21 inspected
+### Cloudflare Access and logging metadata
 
-https://github.com/etbrem/diffmagic-gitflow/pull/21
+- An Access self-hosted application is scoped to the Worker hostname and its policy decision is `bypass` with `everyone` included. This is not an Access login gate.
+- Worker settings: `logpush=false`, no tail consumers, observability settings unset/null.
+- Deployed source contains no explicit `console.*` logging.
+- This does not prove platform-level diagnostic records are impossible; it records only inspected Worker settings and source.
 
-Observed:
-- OPEN, DRAFT, base `gh-pages`, head `fix/auth-session-persistence`.
-- Head SHA: `17e9ef422858745a139bdb7da388ed287ea24ef0`.
-- Adds tab-scoped `sessionStorage` persistence, root bootstrap and GitHub `/user` validation.
-- PR reports 8 local session tests and syntax checks passing.
-- Live OAuth/reload test and visual browser review remain outstanding.
-- Do not assume this PR's code is on `main` or deployed Pages.
+### Domain and routing availability
 
-## B. VPS-1 Gate in personal34/bots-backup
+- Connected Cloudflare account returned zero active zones.
+- Worker domains list returned empty.
+- Worker script metadata had no custom routes.
+- No custom domain is currently configured for the exchange Worker.
+- A workers.dev subdomain exists, but it is not a first-party same-origin host for GitHub Pages.
 
-Repository: https://github.com/personal34/bots-backup
+No Cloudflare settings were changed.
 
-Relevant files:
-- [Worker entry point](https://github.com/personal34/bots-backup/blob/main/vps/worker-vps1/src/index.js)
-- [Worker HMAC implementation](https://github.com/personal34/bots-backup/blob/main/vps/worker-vps1/src/worker_hmac.js)
-- [Access identity validation](https://github.com/personal34/bots-backup/blob/main/vps/worker-vps1/src/access_identity.js)
-- [Python HMAC verifier](https://github.com/personal34/bots-backup/blob/main/shared/lib/appkit/gate/worker_hmac.py)
-- [Gate session helper](https://github.com/personal34/bots-backup/blob/main/shared/lib/appkit/gate/session.py)
-- [VPS Gate server](https://github.com/personal34/bots-backup/blob/main/vps/gate/run.py)
-- [VPS operations documentation](https://github.com/personal34/bots-backup/blob/main/vps/README.md)
+## C. Deployed GitHub Pages frontend — source inspection
 
-Architecture observed:
-- Browser → Cloudflare Access → Worker → VPS Gate → T3 loopback.
-- T3 MCP is loopback-only at `127.0.0.1:3773`; Gate upstream is loopback-only.
-- Worker validates Cloudflare Access JWT (issuer, audience, expiry/not-before and signature/JWKS or Access proof).
-- Worker strips user-supplied identity headers and attaches a verified identity assertion.
-- Worker-to-Gate request HMAC binds HTTP method, path plus query, timestamp, random nonce and body SHA-256.
-- Gate enforces a bounded time window (documented implementation: up to 60 seconds old and 30 seconds future skew), verifies HMAC and rejects reused nonces.
-- Secrets are separated by purpose, including hop, HMAC, identity assertion and Gate session keys. Minimum secret length and fail-closed validation are used.
-- The public-facing Worker-to-Gate hop is separate from the local Slack Socket Mode integration; Slack does not depend on Cloudflare Access.
+**Status: VERIFIED by reading current files on `gh-pages`.**
 
-Security lesson:
-- This is a strong trusted service-to-service pattern. It is not a browser authentication pattern: a static HMAC secret in public JavaScript is not secret.
-- The current Gate nonce cache is in-memory and bounded; it loses replay history on restart and therefore has a restart-related replay window. For a BFF, use Durable Object or another durable/transactional nonce store if request replay tracking is required.
-- Cloudflare Access is not the same identity provider as GitHub OAuth. T3 uses Access to establish a trusted user/service identity at the edge; Diffmagic needs GitHub user authorization to preserve per-user repository permissions.
+Files inspected:
+- `index.html`
+- `auth/index.html`
+- `auth/auth-config.js`
+- `auth/callback/index.html`
+- `viewer.js`
+- `viewer-github.mjs`
+- `viewer-run.mjs`
+- `viewer-artifact.mjs`
+- `viewer-install-apply.mjs`
+- `viewer-install-inventory.mjs`
+- `viewer-setup.mjs`
+- `viewer-revision.mjs`
+- `viewer-load-flow.mjs`
+- `viewer-config.mjs`
 
-## C. OAuth and replay standards
+Findings:
+1. `auth/index.html` generates state and PKCE S256 values in browser `sessionStorage`.
+2. `auth/callback/index.html` reads/consumes state and verifier in the browser, exchanges code/verifier with the Worker, then calls GitHub `GET /user`.
+3. Callback initializes viewer with access token in JavaScript memory; no token restore on root page.
+4. Worker response's refresh-token fields are not used by callback but are returned to browser.
+5. `viewer-github.mjs` sends GitHub bearer token directly to `api.github.com` and sets `redirect: 'follow'`.
+6. Artifact ZIP uses GitHub's 302 redirect and reads the final response body.
+7. Source reads use Contents API with explicit immutable SHA in `ref`.
+8. Deployed UI includes workflow dispatch and repository-install/setup write paths. The UI's `REQUIRED_PERMISSIONS` declares Actions, Contents, Pull requests and Workflows write plus Metadata read. Actual GitHub App registration settings were not inspected.
+9. Parent `GITHUB_PAGES.md` describes the viewer as read-only; that statement is inconsistent with the deployed source inspected here and must be reconciled before implementation.
 
-### OAuth 2.0 Security Best Current Practice — RFC 9700
+Exact methods/paths are catalogued in [API_CONTRACT.md](API_CONTRACT.md).
 
-https://www.rfc-editor.org/rfc/rfc9700.html
+## D. PR #21 — tab-scoped sessionStorage alternative
 
-Relevant guidance:
-- Use Authorization Code flow with PKCE for public clients.
-- Public-client refresh tokens must be sender-constrained or use refresh-token rotation/replay detection.
-- Sender-constrained access tokens (e.g. DPoP) reduce value of stolen bearer tokens when correctly enforced.
-- Use the current BCP as the baseline rather than inventing custom token encryption/replay schemes.
+[PR #21](https://github.com/etbrem/diffmagic-gitflow/pull/21), “Persist GitHub sign-in across page reloads”.
 
-### Demonstrating Proof of Possession (DPoP) — RFC 9449
+Patch inspection confirms:
+- Adds `auth/session.mjs` with `saveAuthSession`, `loadAuthSession`, `clearAuthSession`.
+- Stores access token and expiry in `sessionStorage`, never refresh token.
+- Root page restores token and verifies it using GitHub `GET /user`.
+- 401 clears session; transient network/non-401 failures retain it and offer Retry.
+- Callback redirects to root after saving.
+- Reports eight local session tests and syntax checks passing.
+- Live OAuth/reload and visual review remain outstanding in PR body.
 
-https://www.rfc-editor.org/rfc/rfc9449.html
+Assessment: addresses same-tab reload only; JavaScript-readable bearer token remains vulnerable to same-origin XSS; no robust browser-restart persistence. Keep PR #21 open, draft and untouched.
 
-A DPoP proof binds a request to a client-held asymmetric key and includes method, URI, issued-at time, unique `jti`, optional server nonce and (for access-token-bound proofs) token hash. The server must validate proof signature/claims and detect replay. A proof key in browser WebCrypto can reduce offline key extraction, but same-origin XSS can still invoke the key.
+## E. Existing parent architecture and live browser evidence
 
-## D. GitHub App user-token lifecycle
+Parent workspace:
+- `misc/conversations/engineering/diffmagic-gitflow/GITHUB_PAGES.md`
+- `misc/conversations/engineering/diffmagic-gitflow/SECURITY.md`
+- `misc/conversations/engineering/diffmagic-gitflow/LIVE_TESTS.md`
 
-Official docs:
-- [Generating a user access token](https://docs.github.com/en/apps/creating-github-apps/authenticating-with-a-github-app/generating-a-user-access-token-for-a-github-app)
-- [About authentication with a GitHub App](https://docs.github.com/en/apps/creating-github-apps/authenticating-with-a-github-app/about-authentication-with-a-github-app)
+Prior live browser proof (recorded in parent docs) demonstrated:
+- GitHub artifact download endpoint redirects to Azure Blob storage.
+- Browser followed redirect and read ZIP under CORS.
+- ZIP parsing and checksum validation succeeded.
+- Contents API returned source at an immutable SHA.
+- The real Pages origin was used in the later proof; GitHub App token flow was reported in Round 4/5.
 
-Research findings at snapshot:
-- GitHub App user access tokens are short-lived (8 hours by default).
-- When expiring tokens are enabled and `offline_access` is requested, refresh tokens last six months.
-- Refreshing rotates the refresh token and invalidates the previous token pair.
-- User token permissions/resources are constrained by the intersection of App permissions and the user's own access.
-- Current viewer is documented as using Actions: read, Contents: read and required Metadata: read; it should not use an installation token as a substitute for human authorization.
+These are historical/current-browser-path facts, not proof of BFF streaming. BFF redirect handling must be tested separately.
 
-Refresh-token rotation introduces a crash window: GitHub may invalidate the old refresh token before the new pair is durably stored. Serialize refresh and design explicit reauthorization recovery.
+## F. GitHub official references
 
-## E. Cloudflare platform references
+- [GitHub App user access token generation](https://docs.github.com/en/apps/creating-github-apps/authenticating-with-a-github-app/generating-a-user-access-token-for-a-github-app)
+- [Refreshing user access tokens](https://docs.github.com/en/apps/creating-github-apps/authenticating-with-a-github-app/refreshing-user-access-tokens): eight-hour access token, six-month refresh token, rotation invalidates old pair.
+- [REST API: Actions artifacts](https://docs.github.com/en/rest/actions/artifacts): artifact download returns 302 with a temporary URL that expires after one minute; Actions read for GitHub App user access token.
+- [REST API: Contents](https://docs.github.com/en/rest/repos/contents): immutable ref support and Contents permissions.
+- [REST API: OAuth authorizations](https://docs.github.com/en/rest/apps/oauth-applications): app token/grant revocation semantics.
+- [Token expiration and revocation](https://docs.github.com/en/authentication/keeping-your-account-and-data-secure/token-expiration-and-revocation).
 
-- [Durable Objects storage](https://developers.cloudflare.com/durable-objects/api/storage-api/) — storage and transactional consistency.
-- [Durable Objects concepts](https://developers.cloudflare.com/durable-objects/concepts/what-are-durable-objects/) — single-instance coordination model.
-- [Worker custom domains](https://developers.cloudflare.com/workers/configuration/routing/custom-domains/) — custom domains route hostnames to Workers and require a Cloudflare-managed zone.
-- [Worker routes](https://developers.cloudflare.com/workers/configuration/routing/routes/) — route Worker traffic for a hostname/path when fronting an existing origin.
-- [Workers Static Assets](https://developers.cloudflare.com/workers/static-assets/) — option to deploy static frontend assets alongside Worker code.
-- [HttpOnly cookie guidance](https://developer.mozilla.org/en-US/docs/Web/HTTP/Headers/Set-Cookie) — HttpOnly prevents JS cookie reads but does not prevent XSS from issuing same-origin requests.
+## G. Cloudflare official references
 
-Cloudflare architecture options:
-1. Custom domain + Worker route that fronts existing GitHub Pages assets and handles auth/API paths.
-2. Move static assets to Workers Static Assets and have the same Worker handle auth/API paths.
+- [Worker custom domains](https://developers.cloudflare.com/workers/configuration/routing/custom-domains/): requires an active Cloudflare zone; Cloudflare creates DNS/certificates for the custom domain.
+- [Worker routes](https://developers.cloudflare.com/workers/configuration/routing/routes/): Worker runs in front of an existing origin; requires proxied DNS record.
+- [Workers Static Assets](https://developers.cloudflare.com/workers/static-assets/): assets-first by default, selective `run_worker_first` for API/auth middleware.
+- [Workers Static Assets routing](https://developers.cloudflare.com/workers/static-assets/routing/worker-script/).
+- [Durable Object storage](https://developers.cloudflare.com/durable-objects/api/storage-api/).
+- [Durable Objects storage best practices](https://developers.cloudflare.com/durable-objects/best-practices/access-durable-objects-storage/): per-object private, transactional and strongly consistent storage.
 
-The `github.io` hostname is not in a user-controlled Cloudflare zone, so it cannot itself be routed through the user's Worker. A custom hostname is required for a first-party cookie design.
+## H. VPS-1 Gate lessons
 
-## F. Cryptographic design notes
+The `personal34/bots-backup` VPS-1 Gate uses useful server-to-server patterns:
+- purpose-separated secrets;
+- canonical HMAC binding method/path/query/timestamp/nonce/body digest;
+- strict timestamp and nonce validation;
+- strip caller identity headers and attach verified identity;
+- fail-closed behavior.
 
-- Use a vetted authenticated-encryption primitive (AES-256-GCM) for tokens at rest.
-- Generate a unique 96-bit IV for each encryption under a given key.
-- Store key version and bind ciphertext with AAD (e.g. session ID, user ID, token type).
-- Use a random high-entropy server-held key, not a password-derived key.
-- Salt is a KDF concept; it is not a substitute for the AES-GCM IV and does not prevent replay.
-- HMAC only authenticates a message when its key is secret and protected. It cannot protect a static browser app if the shared key is shipped to the browser.
-- Replay prevention requires freshness and state: timestamp plus unique request ID/nonce, with atomic server-side consume/reject. Encryption alone does not stop replay.
+Do not reuse its browser-facing patterns as-is. A shared HMAC secret in Pages JavaScript is extractable. Its current nonce cache is in-memory and loses replay history on process restart. BFF replay/transaction/idempotency state belongs in durable transactional storage.
 
-## G. Research limitations
+## I. Limitations and unverified items
 
-- This workspace records architecture research and source inspection, not a security audit or penetration test.
-- The deployed exchange Worker source and live Cloudflare configuration were not inspected in this phase. Existing frontend config and parent documentation were inspected.
-- The Durable Object consistency and custom-domain details should be revalidated against current Cloudflare docs and the selected plan/runtime before implementation.
-- The exact GitHub API endpoints used by the current viewer need a source-level inventory before building an allowlist.
-- Browser third-party-cookie behavior varies; avoid relying on cross-site cookies from Pages to `workers.dev`.
+- GitHub App registration settings/actual permissions were not inspected.
+- No second independent GitHub user was used in this session to verify unauthorized-repository denial.
+- No BFF code, DO, AES-GCM envelope, refresh failure injection or streaming proxy was implemented or tested.
+- No Cloudflare zone/custom domain was available in the connected account; a domain in another account or DNS provider may exist.
+- The exact production Pages branch head was not independently queried in this session; PR #21 base SHA is recorded above.
+- No Cloudflare Access policy, DNS, Worker route, GitHub App registration or production setting was changed.
