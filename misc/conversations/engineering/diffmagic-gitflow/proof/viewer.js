@@ -682,7 +682,7 @@ export function startViewer(token, options = {}) {
         throw error;
       }
     }
-    const findButton = button('Find artifacts'    const findButton = button('Find artifacts', 'button primary', findArtifacts);
+    const findButton = button('Find artifacts', 'button primary', findArtifacts);
     const artifactPanel = el('section', 'panel hidden');
     const artifactSelect = el('select', 'artifact-select');
     const loadArtifactButton = button('Load selected artifact', 'button primary', loadArtifact);
