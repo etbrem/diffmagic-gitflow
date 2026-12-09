@@ -396,3 +396,10 @@ The source-to-schema mapping above is a proposed deterministic algorithm, not im
 - a validation test that a report with any forbidden field or unknown key is rejected.
 
 This is a separate report-projection task. It is not permission to change the semantic pipeline, `materialize.py`, the artifact staging script or any workflow.
+
+
+## Current minimal viewer POC note (2026-12-09)
+
+This proposal remains a future producer-side report contract. The minimal viewer POC on `viewer/minimal-report` does **not** implement or require `report.json`; it validates the existing schema-v2 ZIP in the browser and projects the verified `diff_components.json`, `diff_nodes.json` and `precomputed_diffs.json` into its UI. Do not treat the proposed schema as the current artifact format.
+
+The real `tmptest` artifact also confirms an important semantic rule: `changes[].from` and `changes[].to` are graph endpoints, not a guaranteed old/new pair. The viewer determines the source side from `changes[].kind` (`Removal` = before, `Addition` = after), consistent with the legacy viewer's behavior. The same rule applies to the node `kind` field. Textual diff lines not covered by semantic ranges remain visible as miscellaneous changes.

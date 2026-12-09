@@ -1,0 +1,987 @@
+import { API_DEFAULT, CONFIGURED_CONSUMER_REPOS } from './viewer-config.mjs';
+import { createGitHubClient, encodeRepoPath, parseRepo } from './viewer-github.mjs';
+import { assertDistinctRevisions, resolveRevisionSelector } from './viewer-revision.mjs';
+import {
+  CENTRAL_PIN_DISPLAY,
+  clearRunSession,
+  clearCacheSession,
+  createRequestId,
+  DISPATCH_UNCERTAIN_RECOVERY_HINT,
+  buildPendingDispatchSession,
+  buildPendingCacheSession,
+  finalizeDispatchSession,
+  isExplicitDispatchFailure,
+  loadRunSession,
+  loadCacheSession,
+  postConsumerDispatch,
+  prepareConsumerDispatch,
+  prepareConsumerCacheDispatch,
+  waitForTrackedRun,
+  waitForRunCompletion,
+  saveRunSession,
+  saveCacheSession,
+  validateRunSession,
+  validateCacheSession
+} from './viewer-run.mjs';
+import {
+  INSTALL_POLICY_NOTE,
+  INSTALL_PERMISSIONS_NOTE,
+  TARGET_WORKFLOW_PATH,
+  canOfferInstall,
+  consumerWorkflowTemplate,
+  formatPreflightSummary
+} from './viewer-install.mjs';
+import { executeRepositoryInstall } from './viewer-install-apply.mjs';
+import { analyzeRepositoryInstall } from './viewer-install-inventory.mjs';
+import {
+  buildReportFromGithubArtifact,
+  buildReportFromLocalZip,
+  downloadArtifactZip,
+  parseZipBytes
+} from './viewer-artifact.mjs';
+import { createReportRenderer } from './viewer-report.mjs';
+import { isArtifactSearchCurrent, loadGithubArtifactFromContext } from './viewer-load-flow.mjs';
+import { checkSetup, explainInstallError, isGithubHttpsUrl } from './viewer-setup.mjs';
+import { button, el } from './viewer-dom.mjs';
+import { createAutocomplete } from './viewer-autocomplete.mjs';
+
+export function startViewer(token, options = {}) {
+  const root = options.root || document.getElementById('app');
+  if (!root) throw new Error('Viewer root element is missing.');
+  if (typeof token !== 'string' || !token) throw new Error('GitHub authorization is missing.');
+
+  const client = createGitHubClient(token, {
+    apiBase: options.apiBase || API_DEFAULT,
+    onUnauthorized: options.onUnauthorized
+  });
+
+  let current = null;
+  const sourceCache = new Map();
+  let activeMode = 'run';
+  let setupAutoCheck = null;
+
+  root.replaceChildren();
+  const shell = el('div', 'viewer-shell');
+  const top = el('header', 'viewer-topbar');
+  const brand = el('div', 'viewer-brand');
+  brand.append(el('strong', '', 'Diffmagic'), el('span', 'muted', options.userLogin ? `Signed in as @${options.userLogin}` : 'Semantic report viewer'));
+  const logout = button('Sign out', 'button secondary', () => {
+    client.clearToken();
+    current = null;
+    sourceCache.clear();
+    clearRunSession();
+    options.onSignOut?.();
+  });
+  top.append(brand, logout);
+
+  const modeBar = el('nav', 'mode-bar');
+  const modePanels = {
+    run: el('div', 'mode-panel'),
+    install: el('div', 'mode-panel hidden'),
+    load: el('div', 'mode-panel hidden'),
+    setup: el('div', 'mode-panel hidden')
+  };
+  const message = el('div', 'message');
+  message.setAttribute('role', 'status');
+  const report = el('section', 'report hidden');
+
+  function setMode(mode) {
+    activeMode = mode;
+    for (const [key, panel] of Object.entries(modePanels)) {
+      panel.classList.toggle('hidden', key !== mode);
+    }
+    for (const child of modeBar.children) {
+      const active = child.dataset.mode === mode;
+      child.classList.toggle('active', active);
+      child.setAttribute('aria-pressed', String(active));
+    }
+    if (mode === 'setup') setupAutoCheck?.();
+    if (mode === 'run') refreshRevisionSuggestionsForMode?.();
+    if (mode === 'load') refreshRunSuggestionsForMode?.();
+  }
+
+  for (const mode of [
+    ['run', 'Run Diffmagic'],
+    ['install', 'Install to repo'],
+    ['load', 'Load report'],
+    ['setup', 'Setup']
+  ]) {
+    const tab = button(mode[1], `mode-tab ${mode[0] === 'run' ? 'active' : ''}`, () => setMode(mode[0]));
+    tab.dataset.mode = mode[0];
+    tab.setAttribute('aria-pressed', String(mode[0] === 'run'));
+    modeBar.append(tab);
+  }
+
+  shell.append(top, modeBar, modePanels.run, modePanels.install, modePanels.load, modePanels.setup, message, report);
+  root.append(shell);
+
+  const reportRenderer = createReportRenderer({
+    reportEl: report,
+    getContext: () => ({ current }),
+    sourceCache,
+    client
+  });
+
+  function setMessage(text, type = 'info') {
+    message.className = `message ${type}`;
+    message.textContent = text;
+  }
+
+  function showReport(reportData, repository, run) {
+    current = { repository, run: run || null, report: reportData };
+    reportRenderer.resetSelection();
+    reportRenderer.renderReport();
+  }
+
+  // --- Run Diffmagic ---
+  let runResumePolling = null;
+  let runTrackingController = null;
+  let openLoadForRun = null;
+  let refreshRevisionSuggestionsForMode = null;
+  let refreshRunSuggestionsForMode = null;
+
+  mountRunMode(modePanels.run);
+  mountInstallMode(modePanels.install);
+  mountLoadMode(modePanels.load);
+  mountSetupMode(modePanels.setup);
+
+  const resumed = validateRunSession(loadRunSession());
+  if (resumed?.dispatched && runResumePolling) {
+    setMode('run');
+    setMessage('Resuming workflow polling from the previous session…', 'info');
+    runResumePolling(resumed).catch(error => setMessage(error.message, 'error'));
+  }
+
+  function mountRunMode(panel) {
+    panel.append(el('h1', '', 'Run Diffmagic'));
+    panel.append(el('p', 'muted', `Dispatch uses the repository default branch as workflow ref (not the head commit). A run session is saved before the dispatch POST; refresh/resume correlates or polls that session and never dispatches twice.`));
+    const repoSelect = el('select', 'repo-select');
+    const baseInput = Object.assign(el('input'), { placeholder: 'Before branch or commit', autocomplete: 'off' });
+    const headInput = Object.assign(el('input'), { placeholder: 'After branch or commit', autocomplete: 'off' });
+    let revisionSuggestions = [];
+    let suggestionsForRepo = '';
+    let revisionRequest = 0;
+    const baseAutocomplete = createAutocomplete(baseInput, { getSuggestions: () => revisionSuggestions });
+    const headAutocomplete = createAutocomplete(headInput, { getSuggestions: () => revisionSuggestions });
+    async function refreshRevisionSuggestions(fullName) {
+      if (!fullName) return;
+      const request = ++revisionRequest;
+      baseAutocomplete.setState('loading'); headAutocomplete.setState('loading');
+      try {
+        const [branches, commits] = await Promise.all([
+          client.apiJson(`/repos/${encodeRepoPath(fullName)}/branches?per_page=100`),
+          client.apiJson(`/repos/${encodeRepoPath(fullName)}/commits?per_page=100`)
+        ]);
+        if (!Array.isArray(branches) || !Array.isArray(commits)) throw new Error('GitHub returned an unexpected branches/commits response.');
+        if (request !== revisionRequest || repoSelect.value !== fullName) return;
+        revisionSuggestions = [
+          ...branches.filter(x => typeof x?.name === 'string').map(x => ({value:x.name,label:`branch · ${x.name}`})),
+          ...commits.filter(x => typeof x?.sha === 'string').map(x => ({value:x.sha,label:`commit · ${x.sha.slice(0,12)} · ${(x.commit?.message||'').split(/\r?\n/)[0].slice(0,70)}`}))
+        ];
+        revisionSuggestions = [...new Map(revisionSuggestions.map(x=>[x.value,x])).values()];
+        suggestionsForRepo=fullName;
+        const state=revisionSuggestions.length?'ready':'empty';
+        baseAutocomplete.setState(state); headAutocomplete.setState(state);
+        baseAutocomplete.refresh(); headAutocomplete.refresh();
+      } catch(error) {
+        if(request===revisionRequest){suggestionsForRepo='';baseAutocomplete.setState('error',error.message);headAutocomplete.setState('error',error.message);}
+        throw error;
+      }
+    }
+    refreshRevisionSuggestionsForMode=()=>{if(repoSelect.value)refreshRevisionSuggestions(repoSelect.value).catch(e=>setMessage(`Could not load branch/commit suggestions: ${e.message}`,'error'));};
+    repoSelect.addEventListener('change',()=>{suggestionsForRepo='';revisionSuggestions=[];refreshRevisionSuggestions(repoSelect.value).catch(e=>setMessage(`Could not load branch/commit suggestions: ${e.message}`,'error'));});
+    const resolvedBox = el('div', 'resolved-box muted');
+    const dispatchButton = button('Dispatch workflow', 'button primary', onDispatch);
+    const refreshButton = button('Refresh / resume polling', 'button secondary', onRefresh);
+    const cancelSessionButton = button('Cancel run session', 'button secondary', () => {
+      runTrackingController?.abort();
+      runTrackingController = null;
+      clearRunSession();
+      runActions.replaceChildren();
+      setMessage('Cancelled run tracking and cleared the saved run session. The GitHub workflow itself is not cancelled.', 'info');
+    });
+    const fields = el('div', 'selector-fields');
+    fields.append(
+      labeled('Consumer repository', repoSelect),
+      labeled('Before revision', baseAutocomplete.element),
+      labeled('After revision', headAutocomplete.element)
+    );
+    const runActions = el('div', 'field-actions');
+    panel.append(fields, resolvedBox, el('div', 'field-actions', dispatchButton, refreshButton, cancelSessionButton), runActions);
+    populateRepoSelect(repoSelect).then(() => refreshRevisionSuggestions(repoSelect.value)).catch(e => setMessage(`Could not load branch/commit suggestions: ${e.message}`,'error'));
+
+    async function resolvePair() {
+      const fullName = repoSelect.value;
+      if (!fullName) throw new Error('Select a consumer repository.');
+      if (suggestionsForRepo !== fullName) await refreshRevisionSuggestions(fullName);
+      baseInput.value = completeUniqueSuggestion(baseInput.value, revisionSuggestions);
+      headInput.value = completeUniqueSuggestion(headInput.value, revisionSuggestions);
+      const base = await resolveRevisionSelector(client, fullName, baseInput.value, 'Before');
+      const head = await resolveRevisionSelector(client, fullName, headInput.value, 'After');
+      assertDistinctRevisions(base, head);
+      resolvedBox.textContent = `Before ${base.sha} · ${base.message} | After ${head.sha} · ${head.message}`;
+      return { fullName, base, head };
+    }
+
+    async function onDispatch() {
+      const active = validateRunSession(loadRunSession());
+      if (active?.dispatched) {
+        const hint = active.dispatchPending
+          ? `Dispatch may already be in flight for request ${active.requestId}. ${DISPATCH_UNCERTAIN_RECOVERY_HINT}`
+          : 'A run session is already active. Refresh to resume or cancel the session before dispatching again.';
+        setMessage(hint, 'warning');
+        return;
+      }
+      try {
+        dispatchButton.disabled = true;
+        cancelSessionButton.disabled = true;
+        report.classList.add('hidden');
+        runActions.replaceChildren();
+        const { fullName, base, head } = await resolvePair();
+        const requestId = createRequestId();
+        setMessage('Preparing workflow dispatch…');
+        const prepared = await prepareConsumerDispatch(client, fullName, {
+          beforeSha: base.sha,
+          afterSha: head.sha,
+          requestId
+        });
+        const pendingSession = buildPendingDispatchSession({
+          fullName,
+          beforeSha: base.sha,
+          afterSha: head.sha,
+          requestId,
+          workflowId: prepared.workflow.id,
+          dispatchRef: prepared.ref,
+          dispatchRefSha: prepared.dispatchRefSha
+        });
+        saveRunSession(pendingSession);
+        setMessage('Dispatching consumer workflow…');
+        const posted = await postConsumerDispatch(client, fullName, prepared);
+        const session = finalizeDispatchSession(pendingSession, posted);
+        saveRunSession(session);
+        const idNote = session.workflowRunId ? `workflow run ${session.workflowRunId}` : `request ID ${requestId}`;
+        setMessage(`Dispatched ${fullName} on ref ${prepared.ref}; tracking ${idNote}.`, 'success');
+        cancelSessionButton.disabled = false;
+        await resumePolling(session);
+      } catch (error) {
+        const pending = validateRunSession(loadRunSession());
+        if (pending?.dispatchPending && !isExplicitDispatchFailure(error)) {
+          setMessage(
+            `Dispatch outcome uncertain (${error.message}). ${DISPATCH_UNCERTAIN_RECOVERY_HINT}`,
+            'warning'
+          );
+        } else if (pending?.dispatchPending && isExplicitDispatchFailure(error)) {
+          clearRunSession();
+          setMessage(error.message || 'Dispatch failed.', 'error');
+        } else {
+          setMessage(error.message || 'Dispatch failed.', 'error');
+        }
+      } finally {
+        dispatchButton.disabled = false;
+        cancelSessionButton.disabled = false;
+      }
+    }
+
+    async function onRefresh() {
+      const session = validateRunSession(loadRunSession());
+      if (!session) {
+        setMessage('No in-progress run session. Dispatch or select revisions first.', 'warning');
+        return;
+      }
+      try {
+        refreshButton.disabled = true;
+        await resumePolling(session);
+      } catch (error) {
+        setMessage(error.message, 'error');
+      } finally {
+        refreshButton.disabled = false;
+      }
+    }
+
+    async function handleCompletedRun(session, run) {
+      if (run.conclusion !== 'success') {
+        setMessage(`Run ${run.id} completed with conclusion: ${run.conclusion || 'unknown'}.`, 'warning');
+        return;
+      }
+      setMessage(`Run ${run.id} succeeded. Loading artifacts…`, 'success');
+      try {
+        await loadArtifactsForRun(session.fullName, run, session.requestId);
+        clearRunSession();
+      } catch (error) {
+        setMode('load');
+        if (openLoadForRun) await openLoadForRun(session.fullName, run.id);
+        setMessage(`Run ${run.id} succeeded, but automatic report loading failed: ${error.message} The Load report view is ready with this repository and run prefilled.`, 'warning');
+      }
+    }
+
+    async function resumePolling(session) {
+      runTrackingController?.abort();
+      const controller = new AbortController();
+      runTrackingController = controller;
+      let statusTrackingStarted = false;
+      try {
+        if (session.workflowRunId) {
+          const savedUrl = session.workflowRunUrl || `https://github.com/${encodeURIComponent(session.fullName.split('/')[0])}/${encodeURIComponent(session.fullName.split('/')[1])}/actions/runs/${session.workflowRunId}`;
+          saveRunSession({ ...session, workflowRunUrl: savedUrl });
+          const openRun = el('a', 'button secondary', `Open run ${session.workflowRunId}`);
+          openRun.href = savedUrl;
+          openRun.target = '_blank';
+          openRun.rel = 'noopener noreferrer';
+          runActions.replaceChildren(openRun);
+          setMessage(`GitHub accepted workflow run ${session.workflowRunId}; waiting for run details to become available…`, 'info');
+        }
+        const { run, method } = await waitForTrackedRun(client, session, { signal: controller.signal });
+        if (controller.signal.aborted) return;
+        const runUrl = run.html_url || session.workflowRunUrl || `https://github.com/${encodeURIComponent(session.fullName.split('/')[0])}/${encodeURIComponent(session.fullName.split('/')[1])}/actions/runs/${run.id}`;
+        const nextSession = {
+          ...session,
+          workflowRunId: session.workflowRunId || run.id,
+          workflowRunUrl: runUrl,
+          workflowRunIdSource: session.workflowRunId ? session.workflowRunIdSource : 'run-list',
+          correlationMethod: method
+        };
+        saveRunSession(nextSession);
+        if (/^https:\/\/github\.com\//.test(runUrl)) {
+          const openRun = el('a', 'button secondary', `Open run ${run.id}`);
+          openRun.href = runUrl;
+          openRun.target = '_blank';
+          openRun.rel = 'noopener noreferrer';
+          runActions.replaceChildren(openRun);
+        }
+        if (run.status === 'completed') {
+          await handleCompletedRun(nextSession, run);
+          return;
+        }
+        setMessage(`Run ${run.id} is ${run.status || 'in progress'}. Its ID and URL are saved; tracking completion automatically…`, 'info');
+        statusTrackingStarted = true;
+        waitForRunCompletion(client, nextSession, run, {
+          signal: controller.signal,
+          onUpdate: latest => setMessage(`Run ${latest.id} is ${latest.status || 'in progress'}; tracking completion…`, 'info')
+        }).then(finalRun => handleCompletedRun(nextSession, finalRun)).catch(error => {
+          if (!controller.signal.aborted) setMessage(error.message, 'warning');
+        }).finally(() => {
+          if (runTrackingController === controller) runTrackingController = null;
+        });
+      } catch (error) {
+        if (!controller.signal.aborted) {
+          if (error.code === 'RUN_DISCOVERY_TIMEOUT') {
+            saveRunSession({ ...session, correlationStartedAt: new Date().toISOString() });
+            setMessage(`${error.message} The saved request is retained; refresh or reopen to retry discovery.`, 'warning');
+          } else {
+            setMessage(error.message, 'error');
+          }
+        }
+      } finally {
+        if (!statusTrackingStarted && runTrackingController === controller) runTrackingController = null;
+      }
+    }
+
+    runResumePolling = resumePolling;
+
+    async function loadArtifactsForRun(fullName, run, requestId) {
+      const repository = await client.apiJson(`/repos/${encodeRepoPath(fullName)}`);
+      const artifactList = await client.apiJson(`/repos/${encodeRepoPath(fullName)}/actions/runs/${run.id}/artifacts?per_page=100`);
+      const artifacts = (artifactList.artifacts || []).filter(item => item.expired !== true);
+      if (!artifacts.length) throw new Error('The workflow run completed but no unexpired artifacts were found.');
+      const prefix = `req-${requestId}`.toLowerCase();
+      const preferred = artifacts.filter(a => String(a.name || '').toLowerCase().startsWith(prefix));
+      if (preferred.length !== 1) {
+        throw new Error(preferred.length > 1
+          ? 'Multiple artifacts matched the request ID prefix.'
+          : `No artifact name starts with ${prefix}. Expected artifact_prefix req-<request_id> in the consumer workflow.`);
+      }
+      const chosen = preferred[0];
+      const metadata = await client.apiJson(`/repos/${encodeRepoPath(fullName)}/actions/artifacts/${chosen.id}`);
+      const zipBytes = await downloadArtifactZip(client, repository.owner.login, repository.name, chosen.id);
+      const { entries } = await parseZipBytes(zipBytes);
+      const reportData = await buildReportFromGithubArtifact({ zipBytes, entries, metadata, repository, run });
+      showReport(reportData, repository, run);
+      setMessage(`Verified artifact ${metadata.name} from run ${run.id}.`, 'success');
+    }
+
+  }
+
+  function mountInstallMode(panel) {
+    panel.append(el('h1', '', 'Install to repository'));
+    panel.append(el('p', 'muted', 'Analyze and install the consumer workflow. Once it is present on the default branch, build or refresh the Diffmagic runtime cache in that repository before comparisons.'));
+    const repoSelect = el('select', 'repo-select');
+    const analyzeButton = button('Analyze installation', 'button primary', analyze);
+    const installButton = button('Install / reinstall workflow', 'button primary', install);
+    const cacheButton = button('Build / refresh Diffmagic cache', 'button primary', buildCache);
+    const refreshCacheButton = button('Refresh cache status', 'button secondary', refreshCacheStatus);
+    installButton.disabled = true;
+    cacheButton.disabled = true;
+    refreshCacheButton.disabled = true;
+    const results = el('div', 'install-results');
+    const cacheResults = el('div', 'install-results');
+    panel.append(
+      labeled('Repository', repoSelect),
+      el('div', 'field-actions', analyzeButton, installButton),
+      results,
+      el('h2', '', 'Runtime cache'),
+      el('div', 'field-actions', cacheButton, refreshCacheButton),
+      cacheResults
+    );
+    populateRepoSelect(repoSelect, true);
+    let lastAssessment = null;
+    let analysisSequence = 0;
+
+    function setupBlockMessage(setup) {
+      return `${setup.problems.map(problem => problem.message).join(' ')} Open the Setup tab to resolve app setup.`;
+    }
+
+    repoSelect.addEventListener('change', () => {
+      analysisSequence += 1;
+      lastAssessment = null;
+      installButton.disabled = true;
+      cacheButton.disabled = true;
+      refreshCacheButton.disabled = true;
+      results.replaceChildren();
+      cacheResults.replaceChildren();
+      setMessage('Repository changed. Analyze again before installing or building its cache.', 'info');
+    });
+
+    async function install() {
+      if (!lastAssessment) {
+        setMessage('Analyze the repository before installing.', 'warning');
+        return;
+      }
+      const assessment = lastAssessment;
+      const installRepo = repoSelect.value;
+      const plan = assessment.plan;
+      if (!plan.allowed) {
+        setMessage(plan.message || 'Installation is blocked by the current repository state.', 'error');
+        return;
+      }
+      if (plan.action === 'reinstall') {
+        const alreadyInstalled = [
+          ...formatPreflightSummary(assessment),
+          '',
+          `The Diffmagic consumer workflow is already installed on the default branch and exactly matches the recommended template.`,
+          `No file needs to be replaced. Continue to verify the installation state?`
+        ];
+        if (!globalThis.confirm(alreadyInstalled.join('\n'))) return;
+        setMessage(`The Diffmagic workflow is already installed and current in ${installRepo}; no repository changes are necessary.`, 'success');
+        return;
+      }
+      try {
+        const setup = await checkSetup(client, installRepo);
+        if (!setup.ok) {
+          setMessage(setupBlockMessage(setup), 'error');
+          return;
+        }
+      } catch (error) {
+        setMessage(error.message, 'error');
+        return;
+      }
+      const confirmLines = [
+        ...formatPreflightSummary(lastAssessment),
+        '',
+        INSTALL_PERMISSIONS_NOTE,
+        INSTALL_POLICY_NOTE,
+        '',
+        assessment.initialized
+          ? (plan.action === 'replace'
+            ? `The workflow already exists but differs from the recommended template. Replace it on a dedicated branch for ${repoSelect.value} and open a pull request for review?`
+            : `Proceed to install ${plan.files.length} missing file(s) on a dedicated branch for ${repoSelect.value}?`)
+          : `Proceed to bootstrap ${plan.files.length} missing file(s) directly on the empty repository default branch (${repoSelect.value})? No pull request will be created.`
+      ];
+      if (!globalThis.confirm(confirmLines.join('\n'))) return;
+      try {
+        installButton.disabled = true;
+        analyzeButton.disabled = true;
+        repoSelect.disabled = true;
+        const result = await executeRepositoryInstall(client, installRepo, assessment);
+        const detail = result.pullUrl ? ` Pull request: ${result.pullUrl}` : (result.message ? ` ${result.message}` : '');
+        const outcomeType = ['partial', 'branch-only'].includes(result.status) ? 'warning' : 'success';
+        setMessage(`Install ${result.status}.${detail}`, outcomeType);
+      } catch (error) {
+        if (String(error.message).includes('denied') || error.httpStatus === 403) {
+          setMessage(`${explainInstallError(error)} The installer cannot bypass repository rules; confirm your token can create branches, commits, and PRs.`, 'error');
+        } else if (error.httpStatus === 422) {
+          setMessage(`${explainInstallError(error)} Repository policy or branch protection may require review before merge; the installer only opens a PR.`, 'error');
+        } else {
+          setMessage(explainInstallError(error), 'error');
+        }
+      } finally {
+        repoSelect.disabled = false;
+        analyzeButton.disabled = false;
+        installButton.disabled = !canOfferInstall(lastAssessment?.plan);
+      }
+    }
+
+    async function buildCache() {
+      const fullName = repoSelect.value;
+      if (!lastAssessment || lastAssessment.rows[0]?.file?.status !== 'current') {
+        setMessage('Install and merge the consumer workflow, then analyze again before building the cache.', 'warning');
+        return;
+      }
+      const previous = validateCacheSession(loadCacheSession());
+      if (previous?.fullName === fullName && previous.status !== 'completed') {
+        setMessage('A cache build is already pending or running. Refresh its status instead of dispatching another build.', 'warning');
+        refreshCacheButton.disabled = false;
+        return;
+      }
+      try {
+        cacheButton.disabled = true;
+        refreshCacheButton.disabled = true;
+        const requestId = createRequestId();
+        setMessage(`Preparing cache-only workflow dispatch for ${fullName}…`);
+        const prepared = await prepareConsumerCacheDispatch(client, fullName, { requestId });
+        const pending = buildPendingCacheSession({
+          fullName,
+          requestId,
+          workflowId: prepared.workflow.id,
+          dispatchRef: prepared.ref,
+          dispatchRefSha: prepared.dispatchRefSha
+        });
+        saveCacheSession(pending);
+        setMessage('Dispatching cache-only build in the consumer repository…');
+        const posted = await postConsumerDispatch(client, fullName, prepared);
+        const session = finalizeDispatchSession(pending, posted);
+        saveCacheSession(session);
+        refreshCacheButton.disabled = false;
+        await refreshCacheStatus();
+      } catch (error) {
+        const pending = validateCacheSession(loadCacheSession());
+        if (pending?.dispatchPending && !isExplicitDispatchFailure(error)) {
+          setMessage(`Cache dispatch outcome uncertain (${error.message}). Use Refresh cache status before retrying.`, 'warning');
+          refreshCacheButton.disabled = false;
+        } else if (pending?.dispatchPending && isExplicitDispatchFailure(error)) {
+          clearCacheSession();
+          setMessage(error.message || 'Cache build dispatch failed.', 'error');
+          cacheButton.disabled = false;
+        } else {
+          setMessage(error.message || 'Cache build dispatch failed.', 'error');
+          cacheButton.disabled = false;
+        }
+      }
+    }
+
+    async function refreshCacheStatus() {
+      const session = validateCacheSession(loadCacheSession());
+      if (!session) {
+        setMessage('No cache build has been dispatched from this viewer session.', 'warning');
+        return;
+      }
+      if (session.fullName !== repoSelect.value) {
+        setMessage(`The tracked cache build belongs to ${session.fullName}. Select that repository to refresh its status.`, 'warning');
+        return;
+      }
+      try {
+        refreshCacheButton.disabled = true;
+        const { run, method } = await resolveTrackedRun(client, session);
+        cacheResults.replaceChildren();
+        if (!run) {
+          cacheResults.append(el('p', 'muted', `Waiting for cache build diffmagic-req-${session.requestId} to appear in GitHub Actions…`));
+          setMessage('Cache build dispatch accepted; waiting for GitHub Actions run details.', 'info');
+          return;
+        }
+        const updated = {
+          ...session,
+          workflowRunId: session.workflowRunId || run.id,
+          correlationMethod: method,
+          status: run.status || 'unknown',
+          conclusion: run.conclusion || null
+        };
+        saveCacheSession(updated);
+        const detail = run.status === 'completed'
+          ? `Cache build run ${run.id} completed: ${run.conclusion || 'unknown'}.`
+          : `Cache build run ${run.id} is ${run.status || 'in progress'}.`;
+        cacheResults.append(el('p', run.status === 'completed' && run.conclusion !== 'success' ? 'warning' : 'muted', detail));
+        const runUrl = run.html_url || `https://github.com/${encodeURIComponent(session.fullName.split('/')[0])}/${encodeURIComponent(session.fullName.split('/')[1])}/actions/runs/${run.id}`;
+        if (/^https:\/\/github\.com\//.test(runUrl)) {
+          const link = el('a', 'button secondary', 'Open Actions run');
+          link.href = runUrl;
+          link.target = '_blank';
+          link.rel = 'noopener noreferrer';
+          cacheResults.append(link);
+        }
+        if (run.status === 'completed' && run.conclusion === 'success') {
+          setMessage(`Diffmagic cache build succeeded in ${session.fullName}. The comparison workflow can now restore these cache entries.`, 'success');
+          cacheButton.disabled = false;
+        } else if (run.status === 'completed') {
+          setMessage(`Diffmagic cache build finished with conclusion: ${run.conclusion || 'unknown'}.`, 'warning');
+          cacheButton.disabled = false;
+        } else {
+          setMessage(detail, 'info');
+        }
+      } catch (error) {
+        setMessage(error.message || 'Could not refresh cache build status.', 'error');
+      } finally {
+        refreshCacheButton.disabled = false;
+      }
+    }
+
+    async function analyze() {
+      const sequence = ++analysisSequence;
+      const fullName = repoSelect.value;
+      try {
+        analyzeButton.disabled = true;
+        lastAssessment = null;
+        installButton.disabled = true;
+        results.replaceChildren();
+        if (!fullName) throw new Error('Select a repository.');
+        const setup = await checkSetup(client, fullName);
+        if (sequence !== analysisSequence || repoSelect.value !== fullName) return;
+        if (!setup.ok) {
+          setMessage(setupBlockMessage(setup), 'error');
+          return;
+        }
+        const assessment = await analyzeRepositoryInstall(client, fullName);
+        if (sequence !== analysisSequence || repoSelect.value !== fullName) return;
+        lastAssessment = assessment;
+        installButton.disabled = !canOfferInstall(assessment.plan);
+        const target = assessment.rows[0];
+        const cacheSession = validateCacheSession(loadCacheSession());
+        cacheButton.disabled = target.file.status !== 'current'
+          || (cacheSession?.fullName === fullName && cacheSession.status !== 'completed');
+        refreshCacheButton.disabled = !cacheSession || cacheSession.fullName !== fullName;
+        setMessage(
+          `Install analysis for ${fullName}: target ${target.file.status}; ${assessment.inventory.length} workflow file(s) inventoried.`,
+          'info'
+        );
+
+        const preflight = el('section', 'panel install-card');
+        preflight.append(el('h2', '', 'Preflight'));
+        for (const line of formatPreflightSummary(assessment)) {
+          preflight.append(el('p', '', line));
+        }
+        preflight.append(el('p', 'muted', INSTALL_PERMISSIONS_NOTE));
+        preflight.append(el('p', 'muted', INSTALL_POLICY_NOTE));
+        results.append(preflight);
+
+        const inventoryCard = el('section', 'panel install-card');
+        inventoryCard.append(el('h2', '', 'Workflow inventory'));
+        if (!assessment.inventory.length) {
+          inventoryCard.append(el('p', 'muted', 'No workflow files were listed under .github/workflows/.'));
+        } else {
+          const list = el('ul', 'inventory-list');
+          for (const item of assessment.inventory) {
+            list.append(el('li', '', item.path));
+          }
+          inventoryCard.append(list);
+        }
+        results.append(inventoryCard);
+
+        const targetCard = el('section', 'panel install-card');
+        targetCard.append(el('h2', '', target.label));
+        targetCard.append(el('p', '', `Target path: ${TARGET_WORKFLOW_PATH}`));
+        targetCard.append(el('p', '', `Status: ${target.file.status}`));
+        if (target.file.detail) targetCard.append(el('p', 'muted', target.file.detail));
+        targetCard.append(el('h3', '', 'Recommended file'), el('pre', 'raw-text', target.content));
+        results.append(targetCard);
+
+        const actions = el('div', 'field-actions');
+        const plan = assessment.plan;
+        if (!plan.allowed) {
+          actions.append(el('p', 'warning', plan.message || 'Install is blocked until the repository state is resolved manually.'));
+        } else if (plan.action === 'reinstall') {
+          actions.append(el('p', 'muted', 'The workflow is already installed and matches the recommended template. Select Install / reinstall to confirm the current installation; no repository change will be made.'));
+        } else if (plan.action === 'replace') {
+          actions.append(el('p', 'warning', 'A workflow already exists at the installation path but differs from the template. Install / reinstall will ask before replacing it on a dedicated branch and opening a pull request.'));
+        } else if (assessment.initialized) {
+          actions.append(el('p', 'muted', `Install will add ${plan.files.length} missing file(s) on a dedicated branch from ${assessment.defaultBranch} HEAD and open or reuse a pull request. The default branch is not written directly.`));
+        } else {
+          actions.append(el('p', 'muted', 'Install will bootstrap the empty repository default branch after confirmation.'));
+        }
+        if (assessment.reusablePull?.html_url) {
+          actions.append(el('p', 'muted', `Reusable install PR on this repository: ${assessment.reusablePull.html_url}`));
+        } else if (assessment.existingPull?.ambiguous) {
+          actions.append(el('p', 'warning', 'Multiple or incomplete open install PR matches were detected; a new install branch may be created.'));
+        }
+        if (assessment.pullListingNote) {
+          actions.append(el('p', 'warning', assessment.pullListingNote));
+        }
+        results.append(actions);
+      } catch (error) {
+        if (sequence === analysisSequence) setMessage(error.message, 'error');
+      } finally {
+        if (sequence === analysisSequence) analyzeButton.disabled = false;
+      }
+    }
+  }
+
+  function mountLoadMode(panel) {
+    panel.append(el('h1', '', 'Load report'));
+    panel.append(el('p', 'muted', 'Open an artifact from GitHub Actions or validate a downloaded artifact ZIP locally.'));
+    const repoInput = el('select', 'repo-select');
+    const runInput = Object.assign(el('input'), { placeholder: 'Workflow run ID', inputMode: 'numeric', autocomplete: 'off' });
+    let knownRuns = [];
+    let runsForRepo = '';
+    let runRequest = 0;
+    const runAutocomplete = createAutocomplete(runInput, { getSuggestions: () => knownRuns });
+    async function refreshRunSuggestions(fullName) {
+      if (!fullName) return;
+      const request=++runRequest;
+      runAutocomplete.setState('loading');
+      try {
+        const result=await client.apiJson(`/repos/${encodeRepoPath(fullName)}/actions/runs?per_page=100`);
+        if(!Array.isArray(result.workflow_runs))throw new Error('GitHub returned an unexpected workflow-runs response.');
+        if(request!==runRequest||repoInput.value!==fullName)return;
+        knownRuns=result.workflow_runs.filter(x=>x&&x.id!==undefined).map(x=>({value:String(x.id),label:`#${x.id} · ${x.name||x.display_title||'Workflow'} · ${x.status||''} · ${x.created_at||''}`}));
+        runsForRepo=fullName;
+        runAutocomplete.setState(knownRuns.length?'ready':'empty');runAutocomplete.refresh();
+      } catch(error) {
+        if(request===runRequest){runsForRepo='';runAutocomplete.setState('error',error.message);}
+        throw error;
+      }
+    }
+    const findButton = button('Find artifacts', 'button primary', findArtifacts);
+    const artifactPanel = el('section', 'panel hidden');
+    const artifactSelect = el('select', 'artifact-select');
+    const loadArtifactButton = button('Load selected artifact', 'button primary', loadArtifact);
+    artifactPanel.append(el('h2', '', 'Artifacts'), el('div', 'artifact-actions', artifactSelect, loadArtifactButton));
+    const zipInput = Object.assign(el('input'), { type: 'file', accept: '.zip,application/zip' });
+    const zipRepoInput = el('select', 'repo-select');
+    const loadZipButton = button('Load local ZIP', 'button secondary', loadZip);
+    panel.append(
+      el('h2', '', 'From GitHub Actions'),
+      el('div', 'selector-fields', labeled('Repository', repoInput), labeled('Run ID', runAutocomplete.element)),
+      el('div', 'field-actions', findButton),
+      artifactPanel,
+      el('h2', '', 'From local ZIP'),
+      el('div', 'selector-fields', labeled('Artifact ZIP', zipInput), labeled('Repository (optional)', zipRepoInput)),
+      el('div', 'field-actions', loadZipButton)
+    );
+
+    let loadContext = null;
+    let artifactSearchSequence = 0;
+    populateRepoSelect(repoInput, true).then(() => {
+      if (repoInput.value) refreshRunSuggestions(repoInput.value).catch(e => setMessage(`Could not load workflow run suggestions: ${e.message}`,'error'));
+    });
+    populateRepoSelect(zipRepoInput, true, true);
+    repoInput.addEventListener('change', () => {
+      invalidateArtifactSearch();
+      runsForRepo = '';
+      knownRuns = [];
+      refreshRunSuggestions(repoInput.value).catch(e => setMessage(`Could not load workflow run suggestions: ${e.message}`,'error'));
+    });
+    refreshRunSuggestionsForMode=()=>{if(repoInput.value)refreshRunSuggestions(repoInput.value).catch(e=>setMessage(`Could not load workflow run suggestions: ${e.message}`,'error'));};
+    openLoadForRun = async (fullName, runId) => {
+      setMode('load');
+      repoInput.value = fullName;
+      runInput.value = String(runId);
+      invalidateArtifactSearch();
+      if (runsForRepo !== fullName) await refreshRunSuggestions(fullName);
+      await findArtifacts();
+    };
+
+    function invalidateArtifactSearch() {
+      artifactSearchSequence += 1;
+      loadContext = null;
+      artifactSelect.replaceChildren();
+      artifactPanel.classList.add('hidden');
+      loadArtifactButton.disabled = true;
+    }
+
+    runInput.addEventListener('input', invalidateArtifactSearch);
+
+    async function findArtifacts() {
+      const sequence = ++artifactSearchSequence;
+      const requestedRepo = repoInput.value.trim();
+      let requestedRunId = runInput.value.trim();
+      try {
+        findButton.disabled = true;
+        report.classList.add('hidden');
+        loadContext = null;
+        artifactSelect.replaceChildren();
+        artifactPanel.classList.add('hidden');
+        loadArtifactButton.disabled = true;
+        const fullName = parseRepo(requestedRepo);
+        if (runsForRepo !== fullName) await refreshRunSuggestions(fullName);
+        runInput.value = completeUniqueSuggestion(requestedRunId, knownRuns);
+        requestedRunId = runInput.value.trim();
+        const runId = requestedRunId;
+        if (!/^\d{1,20}$/.test(runId)) throw new Error('Enter a numeric workflow run ID.');
+        const [repository, run, artifactList] = await Promise.all([
+          client.apiJson(`/repos/${encodeRepoPath(fullName)}`),
+          client.apiJson(`/repos/${encodeRepoPath(fullName)}/actions/runs/${encodeURIComponent(runId)}`),
+          client.apiJson(`/repos/${encodeRepoPath(fullName)}/actions/runs/${encodeURIComponent(runId)}/artifacts?per_page=100`)
+        ]);
+        if (sequence !== artifactSearchSequence) return;
+        if (repoInput.value.trim() !== requestedRepo || runInput.value.trim() !== requestedRunId) return;
+        const artifacts = (artifactList.artifacts || []).filter(item => item.expired !== true);
+        loadContext = { repository, run, artifacts, sequence };
+        artifactSelect.replaceChildren();
+        for (const artifact of artifacts) {
+          const option = el('option');
+          option.value = String(artifact.id);
+          option.textContent = `${artifact.name} · ${artifact.size_in_bytes} bytes`;
+          artifactSelect.append(option);
+        }
+        artifactPanel.classList.toggle('hidden', !artifacts.length);
+        loadArtifactButton.disabled = !artifacts.length;
+        setMessage(artifacts.length ? `Found ${artifacts.length} artifact(s).` : 'No unexpired artifacts.', artifacts.length ? 'success' : 'warning');
+      } catch (error) {
+        if (sequence !== artifactSearchSequence) return;
+        if (repoInput.value.trim() !== requestedRepo || runInput.value.trim() !== requestedRunId) return;
+        setMessage(error.message, 'error');
+      } finally {
+        if (sequence === artifactSearchSequence) findButton.disabled = false;
+      }
+    }
+
+    async function loadArtifact() {
+      if (!loadContext) {
+        setMessage('Find artifacts for a workflow run before loading one.', 'warning');
+        return;
+      }
+      const ctx = loadContext;
+      try {
+        loadArtifactButton.disabled = true;
+        const fullName = parseRepo(repoInput.value);
+        const runId = runInput.value.trim();
+        if (!/^\d{1,20}$/.test(runId)) throw new Error('Enter a numeric workflow run ID.');
+        if (loadContext !== ctx || ctx.sequence !== artifactSearchSequence) {
+          throw new Error('Repository or run changed. Find artifacts again before loading.');
+        }
+        if (ctx.repository.full_name !== fullName || String(ctx.run.id) !== runId) {
+          throw new Error('Repository or run changed. Find artifacts again before loading.');
+        }
+        const artifactId = Number(artifactSelect.value);
+        const loaded = await loadGithubArtifactFromContext({
+          client,
+          ctx,
+          artifactId,
+          getLoadContext: () => loadContext,
+          getArtifactSearchSequence: () => artifactSearchSequence,
+          buildReportFromGithubArtifact,
+          downloadArtifactZip,
+          parseZipBytes
+        });
+        if (loaded.outcome === 'stale') return;
+        showReport(loaded.reportData, ctx.repository, ctx.run);
+        setMessage(`Verified artifact ${loaded.listed.name}.`, 'success');
+      } catch (error) {
+        if (!isArtifactSearchCurrent({ loadContext, ctx, artifactSearchSequence })) return;
+        setMessage(error.message, 'error');
+      } finally {
+        if (isArtifactSearchCurrent({ loadContext, ctx, artifactSearchSequence })) {
+          loadArtifactButton.disabled = false;
+        }
+      }
+    }
+
+    async function loadZip() {
+      try {
+        loadZipButton.disabled = true;
+        report.classList.add('hidden');
+        const file = zipInput.files?.[0];
+        if (!file) throw new Error('Choose an artifact ZIP file.');
+        if (file.size > 50 * 1024 * 1024) throw new Error('Artifact ZIP exceeds the 50 MiB download limit.');
+        const zipBytes = new Uint8Array(await file.arrayBuffer());
+        const { entries } = await parseZipBytes(zipBytes);
+        const repoHint = zipRepoInput.value.trim() ? parseRepo(zipRepoInput.value) : '';
+        const repository = repoHint
+          ? await client.apiJson(`/repos/${encodeRepoPath(repoHint)}`)
+          : { full_name: 'unknown/unknown', owner: { login: 'unknown' }, name: 'unknown' };
+        const reportData = await buildReportFromLocalZip({ zipBytes, entries, repositoryFullName: repoHint || null });
+        showReport(reportData, repository, null);
+        setMessage('Local artifact ZIP validated (manifest checksums).', 'success');
+      } catch (error) {
+        setMessage(error.message, 'error');
+      } finally {
+        loadZipButton.disabled = false;
+      }
+    }
+  }
+
+  function mountSetupMode(panel) {
+    panel.append(el('h1', '', 'Setup'));
+    panel.append(el('p', 'muted', 'Checks the Diffmagic viewer GitHub App installation for your account and links to the right GitHub settings pages.'));
+    const repoSelect = el('select', 'repo-select');
+    const recheckButton = button('Re-check', 'button primary', runCheck);
+    const results = el('div', 'setup-results');
+    panel.append(labeled('Repository', repoSelect), el('div', 'field-actions', recheckButton), results);
+    populateRepoSelect(repoSelect, true);
+    let setupChecked = false;
+    setupAutoCheck = () => {
+      if (setupChecked) return;
+      setupChecked = true;
+      runCheck();
+    };
+
+    async function runCheck() {
+      try {
+        recheckButton.disabled = true;
+        results.replaceChildren();
+        results.append(el('p', 'muted', 'Checking GitHub App setup…'));
+        const result = await checkSetup(client, repoSelect.value || null);
+        renderResult(result);
+      } catch (error) {
+        results.replaceChildren();
+        setMessage(error.message, 'error');
+      } finally {
+        recheckButton.disabled = false;
+      }
+    }
+
+    function renderResult(result) {
+      results.replaceChildren();
+      if (result.ok) {
+        results.append(el('p', 'setup-success', 'Setup looks good.'));
+      } else {
+        for (const problem of result.problems) {
+          const card = el('div', 'panel setup-problem');
+          card.append(el('p', '', problem.message));
+          if (problem.code === 'permissions' && problem.missing?.length) {
+            card.append(el('p', 'muted', `Missing: ${problem.missing.map(item => `${item.name} (${item.required})`).join(', ')}`));
+          }
+          const links = problem.links || [{ url: problem.url, text: problem.linkText }];
+          for (const item of links) {
+            if (isGithubHttpsUrl(item.url)) card.append(setupLink(item.text || 'Open GitHub settings', item.url));
+          }
+          results.append(card);
+        }
+      }
+      results.append(el('p', 'muted', result.tokenHint));
+    }
+
+    function setupLink(text, href) {
+      const link = el('a', 'button secondary', text);
+      link.rel = 'noopener noreferrer';
+      link.target = '_blank';
+      link.href = href;
+      return link;
+    }
+  }
+
+  async function populateRepoSelect(select, includeAllConfigured = false, includeEmpty = false) {
+    select.replaceChildren();
+    if (includeEmpty) select.append(Object.assign(el('option'), { value: '', textContent: 'No repository check' }));
+    for (const cfg of CONFIGURED_CONSUMER_REPOS) {
+      let accessible = false;
+      try {
+        await client.apiJson(`/repos/${encodeRepoPath(cfg.fullName)}`);
+        accessible = true;
+      } catch {
+        accessible = false;
+      }
+      if (!accessible && !includeAllConfigured) continue;
+      const option = el('option');
+      option.value = cfg.fullName;
+      option.textContent = `${cfg.fullName}${accessible ? '' : ' (not accessible)'}`;
+      option.disabled = !accessible;
+      select.append(option);
+    }
+    if (!select.children.length) {
+      select.append(Object.assign(el('option'), { value: '', textContent: 'No eligible repositories visible' }));
+    }
+  }
+
+  function completeUniqueSuggestion(value, suggestions) {
+    const raw = String(value || '').trim();
+    if (!raw) return raw;
+    const exact = suggestions.find(item => item.value.toLowerCase() === raw.toLowerCase());
+    if (exact) return exact.value;
+    const matches = suggestions.filter(item => item.value.toLowerCase().startsWith(raw.toLowerCase()));
+    return matches.length === 1 ? matches[0].value : raw;
+  }
+
+  function labeled(text, control) {
+    const label = el('label', 'field');
+    label.append(el('span', '', text), control);
+    return label;
+  }
+}

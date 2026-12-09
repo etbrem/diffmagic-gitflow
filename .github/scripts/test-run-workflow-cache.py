@@ -76,11 +76,11 @@ def main() -> None:
                 if line.strip().startswith("key:")]
     install_keys = [line.strip().split("key: ", 1)[1] for line in install_workflow.splitlines()
                     if line.strip().startswith("key:")]
-    normalize = lambda value: (value.replace("steps.source.outputs.difftastic_revision", "steps.source-revisions.outputs.difftastic_revision")
-        .replace("steps.source.outputs.difftastic_cache_fingerprint", "steps.source-revisions.outputs.difftastic_cache_fingerprint")
-        .replace("steps.source.outputs.java_revision", "steps.source-revisions.outputs.java_revision")
-        .replace("steps.maven.outputs.version", "steps.maven-version.outputs.version")
-        .replace(".diffmagic-central/pom.xml", "pom.xml"))
+    normalize = lambda value: (value
+        .replace("steps.source-revisions.outputs.difftastic_revision", "steps.source.outputs.difftastic_revision")
+        .replace("steps.source-revisions.outputs.difftastic_cache_fingerprint", "steps.source.outputs.difftastic_cache_fingerprint")
+        .replace("steps.source-revisions.outputs.java_revision", "steps.source.outputs.java_revision")
+        .replace("steps.maven-version.outputs.version", "steps.maven.outputs.version"))
     assert len(run_keys) == 2 and len(install_keys) >= 2
     assert [normalize(x) for x in run_keys] == install_keys[:2], "compiled cache key formulas differ from install workflow"
 

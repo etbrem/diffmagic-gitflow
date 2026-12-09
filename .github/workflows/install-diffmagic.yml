@@ -1,6 +1,13 @@
 name: Validate public Diffmagic installation
 
 on:
+  workflow_call:
+    inputs:
+      cache_only:
+        description: Build/restore consumer-repository caches without running the Kafka validation fixture
+        required: false
+        type: boolean
+        default: true
   workflow_dispatch:
     inputs:
       run_kafka:
@@ -24,6 +31,8 @@ on:
       - ".github/scripts/test-run-workflow-cache.py"
       - ".github/workflows/run-diffmagic.yml"
       - ".github/workflows/diffmagic-issue-comment.yml"
+      - "templates/consumer-diffmagic.yml"
+      - "misc/conversations/engineering/diffmagic-gitflow/proof/**"
 
 permissions:
   contents: read
@@ -33,7 +42,173 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  # Reusable cache-preparation path. Because this job runs in the caller's
+  # repository context, actions/cache writes entries visible to that consumer.
+  build-consumer-cache:
+    if: inputs.cache_only == true
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - name: Validate reusable workflow identity
+        env:
+          CENTRAL_REPOSITORY: ${{ job.workflow_repository }}
+          CENTRAL_SHA: ${{ job.workflow_sha }}
+        run: |
+          set -euo pipefail
+          [[ "$CENTRAL_REPOSITORY" =~ ^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$ ]]
+          [[ "$CENTRAL_SHA" =~ ^[0-9a-f]{40}$ ]]
+
+      - name: Checkout central build inputs at the pinned workflow commit
+        uses: actions/checkout@v4
+        with:
+          repository: ${{ job.workflow_repository }}
+          ref: ${{ job.workflow_sha }}
+          path: .diffmagic-central
+          persist-credentials: false
+          sparse-checkout: |
+            pom.xml
+
+      - name: Verify central Maven build input
+        env:
+          CENTRAL_SHA: ${{ job.workflow_sha }}
+        run: |
+          set -euo pipefail
+          test -s .diffmagic-central/pom.xml
+          test "$(git -C .diffmagic-central rev-parse HEAD)" = "$CENTRAL_SHA"
+
+      - name: Install runtime prerequisites
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y git curl build-essential pkg-config libssl-dev python3 python3-pip python3-networkx maven
+
+      - name: Set up Java 21 and Maven dependency cache
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "21"
+          cache: maven
+          cache-dependency-path: .diffmagic-central/pom.xml
+
+      - name: Install Rust 1.75.0
+        uses: dtolnay/rust-toolchain@master
+        with:
+          toolchain: "1.75.0"
+
+      - name: Resolve exact public source revisions
+        id: source
+        shell: bash
+        run: |
+          set -euo pipefail
+          revision="$(git ls-remote https://github.com/peleghila/difftastic_for_diffmagic.git refs/heads/diffmagic | awk 'NR == 1 {print $1}')"
+          test -n "$revision"
+          if [ "$revision" = "c83b1885c57b4fa3ff568e78a789f1ec072904dd" ]; then
+            fingerprint="24bcd2baceadf646e19b0120ea9efe62b6a62676e7c1913addbc1cd5c030c394"
+          else
+            fingerprint="source-$revision"
+          fi
+          echo "difftastic_revision=$revision" >> "$GITHUB_OUTPUT"
+          echo "difftastic_cache_fingerprint=$fingerprint" >> "$GITHUB_OUTPUT"
+          echo "java_revision=aa35f2546c879a247102c7b7365a818cab32f572" >> "$GITHUB_OUTPUT"
+
+      - name: Record Maven version for exact cache identity
+        id: maven
+        run: |
+          version="$(mvn -version | head -n 1 | tr -cs 'A-Za-z0-9._-' '-')"
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+
+      - name: Prepare exact cache destinations
+        run: |
+          mkdir -p Diffmagic/difftastic_for_diffmagic/target/release
+          mkdir -p Diffmagic/diffmagic/diffmagicmaven/target/classes
+
+      - name: Restore customized Difftastic executable
+        id: difftastic-cache
+        uses: actions/cache@v4
+        with:
+          path: Diffmagic/difftastic_for_diffmagic/target/release/difft
+          key: ${{ runner.os }}-${{ runner.arch }}-difftastic-release-v1-rust-1.75.0-${{ steps.source.outputs.difftastic_revision }}-${{ steps.source.outputs.difftastic_cache_fingerprint }}
+
+      - name: Build customized Difftastic on cache miss
+        if: steps.difftastic-cache.outputs.cache-hit != 'true'
+        env:
+          SOURCE_REVISION: ${{ steps.source.outputs.difftastic_revision }}
+        run: |
+          set -euo pipefail
+          repo="$GITHUB_WORKSPACE/Diffmagic/difftastic_for_diffmagic"
+          git -C "$repo" init
+          git -C "$repo" remote add origin https://github.com/peleghila/difftastic_for_diffmagic.git
+          git -C "$repo" fetch --depth=1 origin "$SOURCE_REVISION"
+          git -C "$repo" checkout --detach FETCH_HEAD
+          test "$(git -C "$repo" rev-parse HEAD)" = "$SOURCE_REVISION"
+          cargo build --manifest-path "$repo/Cargo.toml" --release
+
+      - name: Validate cached or freshly built Difftastic binary
+        run: |
+          set -euo pipefail
+          test -x Diffmagic/difftastic_for_diffmagic/target/release/difft
+          Diffmagic/difftastic_for_diffmagic/target/release/difft --version
+
+      - name: Restore Maven compiled outputs
+        id: maven-cache
+        uses: actions/cache@v4
+        with:
+          path: |
+            Diffmagic/diffmagic/diffmagicmaven/target/classes
+            Diffmagic/diffmagic/diffmagicmaven/cp.txt
+          key: ${{ runner.os }}-maven-build-v1-java-21-${{ hashFiles('.diffmagic-central/pom.xml') }}-${{ hashFiles('.diffmagic-central/pom.xml') }}-537c593de0d0445b8209e0d117db79f6dbcf4dcaf9ccc11d5aa6fcb7cb4f2dde-${{ hashFiles('.diffmagic-central/pom.xml') }}--${{ steps.source.outputs.java_revision }}-${{ steps.maven.outputs.version }}
+
+      - name: Build Java/Maven outputs on cache miss
+        if: steps.maven-cache.outputs.cache-hit != 'true'
+        env:
+          SOURCE_REVISION: ${{ steps.source.outputs.java_revision }}
+        run: |
+          set -euo pipefail
+          repo="$GITHUB_WORKSPACE/Diffmagic/diffmagic"
+          git -C "$repo" init
+          git -C "$repo" remote add origin https://github.com/Bitroix1/diffmagic.git
+          git -C "$repo" sparse-checkout init --cone
+          git -C "$repo" sparse-checkout set diffmagicmaven
+          git -C "$repo" fetch --depth=1 origin "$SOURCE_REVISION"
+          git -C "$repo" checkout --detach FETCH_HEAD
+          test "$(git -C "$repo" rev-parse HEAD)" = "$SOURCE_REVISION"
+          install -D -m 0644 "$GITHUB_WORKSPACE/.diffmagic-central/pom.xml" "$repo/diffmagicmaven/pom.xml"
+          cmp "$GITHUB_WORKSPACE/.diffmagic-central/pom.xml" "$repo/diffmagicmaven/pom.xml"
+          cd "$repo/diffmagicmaven"
+          mvn -B -q package dependency:build-classpath -Dmdep.outputFile=cp.txt
+
+      - name: Validate cached or freshly built Maven outputs
+        run: |
+          set -euo pipefail
+          test -s Diffmagic/diffmagic/diffmagicmaven/target/classes/Main.class
+          find Diffmagic/diffmagic/diffmagicmaven/target/classes -type f -name '*.class' -print -quit | grep -q .
+          test -s Diffmagic/diffmagic/diffmagicmaven/cp.txt
+          python3 - <<'PY'
+          from pathlib import Path
+          import os
+          cp = Path("Diffmagic/diffmagic/diffmagicmaven/cp.txt").read_text(encoding="utf-8").strip()
+          entries = [item for item in cp.split(os.pathsep) if item]
+          missing = [item for item in entries if not Path(item).is_file()]
+          if not entries or missing:
+              raise SystemExit(f"Invalid cached Maven classpath: {len(entries)} entries, missing={missing[:10]}")
+          print(f"Validated {len(entries)} cached Maven dependency paths.")
+          PY
+
+      - name: Report consumer cache readiness
+        env:
+          DIFFTASTIC_HIT: ${{ steps.difftastic-cache.outputs.cache-hit }}
+          MAVEN_HIT: ${{ steps.maven-cache.outputs.cache-hit }}
+          DIFFTASTIC_KEY: ${{ steps.difftastic-cache.outputs.cache-primary-key }}
+          MAVEN_KEY: ${{ steps.maven-cache.outputs.cache-primary-key }}
+        run: |
+          {
+            echo "## Consumer Diffmagic cache ready"
+            echo "Repository: $GITHUB_REPOSITORY"
+            echo "Difftastic cache: ${DIFFTASTIC_HIT:-miss} ($DIFFTASTIC_KEY)"
+            echo "Maven cache: ${MAVEN_HIT:-miss} ($MAVEN_KEY)"
+          } | tee -a "$GITHUB_STEP_SUMMARY"
+
   build-and-smoke-test:
+    if: inputs.cache_only != true
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     outputs:
@@ -49,6 +224,16 @@ jobs:
 
       - name: Test reusable workflow cache-hit and cache-miss contract
         run: python3 .github/scripts/test-run-workflow-cache.py
+ 
+      - name: Test viewer cache dispatch and workflow template contract
+        run: |
+          set -euo pipefail
+          node --check misc/conversations/engineering/diffmagic-gitflow/proof/viewer.js
+          node --check misc/conversations/engineering/diffmagic-gitflow/proof/viewer-run.mjs
+          node --check misc/conversations/engineering/diffmagic-gitflow/proof/viewer-install.mjs
+          node misc/conversations/engineering/diffmagic-gitflow/proof/test-viewer-dispatch.mjs
+          node misc/conversations/engineering/diffmagic-gitflow/proof/test-viewer-install.mjs
+          node misc/conversations/engineering/diffmagic-gitflow/proof/test-workflow-contract.mjs
 
       - name: Smoke-test live before/after commit comparison (empty diff)
         env:

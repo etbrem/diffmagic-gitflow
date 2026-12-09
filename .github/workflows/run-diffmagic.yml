@@ -134,6 +134,7 @@ jobs:
           distribution: temurin
           java-version: "21"
           cache: maven
+          cache-dependency-path: .diffmagic-central/pom.xml
 
       - name: Resolve exact Difftastic source revision
         id: source
