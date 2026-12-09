@@ -1,6 +1,6 @@
 # Decisions and open questions
 
-Statuses: **VERIFIED FACT**, **PROPOSED**, **OPEN**. A proposal is not an accepted product decision.
+Statuses: **VERIFIED FACT**, **USER-DECIDED**, **IMPLEMENTED IN PR #23**, **OPEN**. The implementation PR is draft and not deployed.
 
 ## Verified facts
 
@@ -44,45 +44,45 @@ Use GitHub App user access tokens on behalf of the actual user. Effective reposi
 
 ### P-001 — Same-origin Cloudflare BFF
 
-**Status:** PROPOSED; user approval required.
+**Status:** USER-APPROVED FOR IMPLEMENTATION; implemented in draft PR #23, not deployed.
 
 Cloudflare holds GitHub tokens server-side, issues a random opaque HttpOnly cookie and exposes a narrow API contract. Durable Objects coordinate transaction consumption, sessions, idempotency and refresh rotation.
 
 ### P-002 — No browser-decryptable token relay
 
-**Status:** PROPOSED.
+**Status:** IMPLEMENTED IN PR #23.
 
 Do not encrypt/re-encrypt a GitHub token only to decrypt it in browser JavaScript. Any browser-held private key or HMAC secret is extractable/invocable by same-origin code; plaintext token remains vulnerable to XSS. Salt is not replay protection.
 
 ### P-003 — AES-256-GCM token envelopes
 
-**Status:** PROPOSED.
+**Status:** IMPLEMENTED IN PR #23.
 
 Use a high-entropy Worker-held key, fresh random 96-bit IV per encryption, AAD bound to session/user/token type, key versioning and fail-closed decryption. Never put encryption keys in browser code.
 
 ### P-004 — Baseline cookie + CSRF; defer DPoP
 
-**Status:** PROPOSED.
+**Status:** IMPLEMENTED IN PR #23.
 
 Use Secure/HttpOnly/SameSite=Lax cookie, exact Origin checks, synchronizer CSRF, server-side idle/absolute expiry, revocation and DO-backed one-time state. DPoP-like proof adds complexity and does not stop active same-origin XSS; do not implement initially.
 
 ### P-005 — Durable Objects for atomic state
 
-**Status:** PROPOSED.
+**Status:** IMPLEMENTED IN PR #23.
 
 Use separate transaction and session DO identities. Use transactional state changes for one-time callback consume and idempotency; serialize refresh. Do not copy VPS-1 Gate's in-memory nonce-cache limitation.
 
 ### P-006 — Fail closed after ambiguous refresh rotation
 
-**Status:** PROPOSED.
+**Status:** IMPLEMENTED IN PR #23.
 
 If GitHub may have consumed the old refresh token but the new pair was not durably committed, mark reauth_required and require fresh authorization. Do not retry the old token.
 
 ### P-007 — `workers.dev` origin with GitHub Pages reverse-proxy
 
-**Status:** USER-SELECTED DIRECTION; implementation details remain to verify.
+**Status:** USER-SELECTED; implementation is in draft PR #23; staging hostname and integration checks remain.
 
-Use a dedicated Worker hostname under the existing `etbrem3.workers.dev` namespace, following the existing `vps1.etbrem3.workers.dev` and `omb.etbrem3.workers.dev` pattern. The Worker itself is the browser-facing origin: it handles `/auth/*` and `/api/*`, and proxies all static-site requests to the existing GitHub Pages project URL. This makes the cookie first-party/same-origin without a user-owned custom domain or Cloudflare zone. Continue publishing static assets by pushing to GitHub Pages. This is a Worker-hosted reverse proxy/origin facade, not a custom-domain Cloudflare Route; verify path/base-URL rewriting, caching and redirects before cutover.
+Use a dedicated Worker hostname under the existing `etbrem3.workers.dev` namespace, following the existing `vps1.etbrem3.workers.dev` and `omb.etbrem3.workers.dev` pattern. PR #23 implements a Worker-hosted origin facade: it handles OAuth and BFF API routes, then proxies static paths to the fixed GitHub Pages project origin/path. Root and nested paths are mapped, Pages redirects within the project are rewritten to the Worker origin, credentials/cookies are stripped, HTML revalidates and static assets have a five-minute cache policy. The candidate script name `diffmagic-gitflow` and hostname remain unverified; no deployment has occurred.
 
 ### P-008 — Preserve existing write features in the initial BFF
 
@@ -92,30 +92,36 @@ Keep workflow dispatch and repository setup/install write features in the initia
 
 ### P-009 — Normal logout revokes only local BFF session
 
-**Status:** PROPOSED.
+**Status:** USER-DECIDED; implemented in PR #23.
 
-Do not automatically delete the user's entire GitHub App authorization on ordinary sign-out. GitHub grant deletion revokes all tokens for the app/user and can affect other sessions. A separate explicit disconnect action may be added after product approval.
+Ordinary sign-out revokes only the current local BFF session, deletes its encrypted token envelopes and clears the host-only cookie. It does not revoke the user's GitHub App authorization or remove the App installation. A future GitHub App disconnect action must be separate and explicitly confirmed.
 
 ## User decisions recorded
 
 1. **Hosting namespace:** Use a dedicated hostname under the existing `etbrem3.workers.dev` namespace, following the existing `vps1` and `omb` Worker-host pattern. No user-owned domain/zone is required for this architecture. Exact Worker script name is not yet selected or checked for collision.
-2. **Browser restart:** Persistent login across browser restarts is the preferred behavior. The BFF should retain and rotate the refresh token server-side and issue a persistent HttpOnly cookie. Exact idle and absolute lifetimes remain open.
+2. **Browser restart:** Persistent login across browser restarts is selected, subject to server-side idle/absolute expiry and GitHub refresh-token validity. The cookie is persistent and HttpOnly.
 3. **Viewer features:** Preserve existing workflow dispatch and repository setup/install writes in the initial BFF. Making them optional and reducing permissions is future work.
 4. **Static hosting:** Keep GitHub Pages as the static origin and have the browser-facing Worker proxy static requests. Git pushes remain the deployment mechanism.
 
 ## Remaining decisions and implementation gates
 
-1. **Session lifetime:** Confirm idle and absolute maximum lifetime. Suggested starting point is 30-day idle timeout and 180-day absolute lifetime, capped by GitHub refresh-token expiry. This is a proposal, not yet approved.
-2. **Logout:** Confirm ordinary logout revokes only the local BFF session; GitHub App disconnect remains a separate explicit action (recommended).
-3. **Staging App:** Confirm whether a separate test GitHub App is acceptable if the current App callback configuration cannot support a safe staging callback.
-4. **GitHub App permissions:** Inspect the actual registered permissions before implementation. Preserve current write capabilities; do not assume UI-declared permissions equal registered App permissions.
-5. **Worker hostname and proxy details:** Choose/check the exact Worker script name and verify path/base-URL rewriting, static asset paths, redirects, cache policy and Pages deployment propagation.
+1. **Staging App:** Before live OAuth tests, use a dedicated staging GitHub App unless the user explicitly approves adding a staging callback to the existing App. No App has been created or changed.
+2. **GitHub App permissions:** Inspect the actual registered permissions before staging. Preserve current write capabilities; do not assume UI-declared permissions equal registered App permissions.
+3. **Worker hostname:** Check whether the candidate script name `diffmagic-gitflow` is available under `etbrem3.workers.dev`; fill the exact origin and Pages project values in local Wrangler configuration.
+4. **Integration validation:** Run the latest CI, test all viewer read/write routes, OAuth, refresh, artifact streaming, proxy redirects/caching and browser restart/logout against isolated staging.
 
 ## Explicitly not decided
 
-- BFF implementation or production migration.
-- Exact Worker script name and any deployment configuration.
-- Durable Object namespace or encryption key creation.
-- GitHub App callback/permission changes.
+- Production deployment or cutover.
+- Exact Worker hostname availability and populated Wrangler configuration.
+- Creation of Cloudflare Durable Object namespaces or production encryption secrets.
+- GitHub App callback/permission changes or staging App creation.
 - PR #21 acceptance or merge.
-- PR #22 merge.
+- PR #22 or PR #23 merge.
+
+
+### P-010 — Session expiry policy
+
+**Status:** USER-DECIDED; implemented in PR #23.
+
+Use a 30-day idle timeout and a 180-day absolute lifetime. Authenticated API/session activity updates the idle deadline; static asset requests do not. Refresh-token rotation does not extend the absolute deadline. The effective absolute deadline is the earlier of 180 days and the GitHub refresh-token expiry. A persistent Secure, HttpOnly, SameSite=Lax `__Host-dm_session` cookie has Max-Age bounded by that deadline. Durable Object alarms clean up at idle or absolute expiry.
