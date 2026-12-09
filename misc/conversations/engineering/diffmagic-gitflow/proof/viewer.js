@@ -188,7 +188,7 @@ export function startViewer(token, options = {}) {
     }
     refreshRevisionSuggestionsForMode=()=>{if(repoSelect.value&&suggestionsForRepo!==repoSelect.value)refreshRevisionSuggestions(repoSelect.value).catch(e=>setMessage(`Could not load branch/commit suggestions: ${e.message}`,'error'));};
     repoSelect.addEventListener('change',()=>{suggestionsForRepo='';revisionSuggestions=[];refreshRevisionSuggestions(repoSelect.value).catch(e=>setMessage(`Could not load branch/commit suggestions: ${e.message}`,'error'));});
-    const resolvedBox = el('div', 'resolved-box muted');    const resolvedBox = el('div', 'resolved-box muted');
+    const resolvedBox = el('div', 'resolved-box muted');
     const dispatchButton = button('Dispatch workflow', 'button primary', onDispatch);
     const refreshButton = button('Refresh / resume polling', 'button secondary', onRefresh);
     const cancelSessionButton = button('Cancel run session', 'button secondary', () => {
