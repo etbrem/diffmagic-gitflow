@@ -1,67 +1,67 @@
 # Progress
 
-**Status as of 2026-12-09:** Investigation and architecture brainstorming completed; BFF is the leading proposal. No BFF implementation or Cloudflare configuration changes have been made.
+**As of 2026-12-09:** deployed Worker and deployed frontend inspected; API contract and BFF specification drafted. No implementation or infrastructure changes made. User decisions are the remaining product gates.
 
-## Current repository and production state
+## Repository and PR state
 
-- Repository: `etbrem/diffmagic-gitflow`; default branch `main`.
-- Pages URL: https://etbrem.github.io/diffmagic-gitflow/
-- Reported deployed `gh-pages` head: `6f0be001e3c966eba7b13c5492b898370f4b6fed`; this was checked during the investigation and matched the supplied production state.
-- Existing App configuration in `misc/conversations/engineering/diffmagic-gitflow/proof/auth/auth-config.js`:
-  - GitHub App client ID: `Iv23liffgOVpWvJfex2o` (public identifier, not a secret).
-  - Callback: `https://etbrem.github.io/diffmagic-gitflow/auth/callback`.
-  - Exchange endpoint: `https://diffmagic-exchange-poc.etbrem3.workers.dev/exchange`.
-- Existing deployed flow: GitHub App web authorization with state and PKCE S256; callback posts one-time code and verifier to the exchange Worker; Worker uses its server-side App client secret to exchange with GitHub; browser receives the user access token and calls GitHub APIs directly.
-- The current deployed callback uses the token in memory and does not persist it. Root entry page does not restore a session. Reload therefore loses the token and restarts sign-in.
-- Existing GitHub token behavior documented in the parent workspace: 8-hour access token; expiring tokens enabled. The browser design does not request `offline_access` and does not persist refresh tokens.
+- Repository: `etbrem/diffmagic-gitflow`.
+- Documentation PR: [#22](https://github.com/etbrem/diffmagic-gitflow/pull/22), OPEN, DRAFT, unmerged, mergeable when checked. Branch: `docs/auth-session-architecture`. This update is documentation-only.
+- Interim alternative: [#21](https://github.com/etbrem/diffmagic-gitflow/pull/21), OPEN, DRAFT, unmerged, mergeable when checked. Base `gh-pages`; head `17e9ef422858745a139bdb7da388ed287ea24ef0`. Do not merge, close or deploy.
+- Production Pages: `https://etbrem.github.io/diffmagic-gitflow/`; PR #21 base SHA records `gh-pages` at `6f0be001e3c966eba7b13c5492b898370f4b6fed`.
+- Parent workspace: `misc/conversations/engineering/diffmagic-gitflow/`.
 
-## Browser persistence PR (alternative, not selected)
+## Verified current frontend behavior
 
-[PR #21](https://github.com/etbrem/diffmagic-gitflow/pull/21) — “Persist GitHub sign-in across page reloads”:
-- State: OPEN, DRAFT, mergeable; base `gh-pages`; head branch `fix/auth-session-persistence`.
-- Head SHA observed: `17e9ef422858745a139bdb7da388ed287ea24ef0`.
-- Proposes storing the access token and expiry in tab-scoped `sessionStorage`, validating with `GET /user` on startup, preserving sessions on transient network errors and clearing invalid/expired sessions.
-- Reported local validation: 8 session tests plus JavaScript syntax checks pass.
-- Live OAuth/reload browser testing and visual review remain outstanding according to the PR.
-- This is not equivalent to an HttpOnly cookie: same-origin JavaScript and XSS can read the token. It also keeps the direct-browser-to-GitHub API architecture.
-- Do not merge, close or deploy PR #21 without explicit direction. Evaluate it as a lower-complexity interim option only.
+The deployed `gh-pages` source was inspected, including `auth/index.html`, `auth/callback/index.html`, `auth/auth-config.js`, `viewer.js`, `viewer-github.mjs`, `viewer-run.mjs`, `viewer-artifact.mjs`, `viewer-install-apply.mjs`, `viewer-install-inventory.mjs`, `viewer-setup.mjs`, `viewer-revision.mjs` and `viewer-load-flow.mjs`.
 
-## Leading architecture proposal
+- OAuth state/verifier are generated in browser `sessionStorage`; callback validates them client-side and exchanges code + verifier.
+- Callback receives access and refresh token fields from Worker, uses access token to call `GET /user`, and initializes viewer. It does not persist the access token.
+- Browser GitHub client attaches bearer token to GitHub API requests and follows redirects.
+- The viewer performs repository discovery, workflow/run polling, artifact metadata/download, immutable-SHA Contents reads and source rendering.
+- Deployed UI also has workflow dispatch and setup/install functions that create refs, blobs, trees, commits, Contents files and pull requests. Parent `GITHUB_PAGES.md`'s read-only description is stale relative to this source. Actual GitHub App registration permissions were not inspected.
 
-A Worker-managed BFF should keep GitHub access and refresh tokens server-side and give the browser only an opaque, revocable, Secure + HttpOnly session cookie. Durable Objects are the leading per-session coordination/storage primitive. See [ARCHITECTURE.md](ARCHITECTURE.md).
+See [API_CONTRACT.md](API_CONTRACT.md) for the complete method/path inventory.
 
-## VPS-1 Gate patterns reviewed
+## Verified deployed exchange Worker
 
-The `personal34/bots-backup` VPS-1 Gate implementation provides useful service-to-service patterns:
-- Cloudflare Access JWT verification at the Worker boundary.
-- Separate hop HMAC and identity assertion secrets.
-- HMAC request signatures bind method, path/query, timestamp, nonce and body digest.
-- Gate enforces a narrow timestamp window and nonce uniqueness, failing closed.
-- Worker strips caller-supplied identity headers and attaches a verified assertion.
-- Loopback-only Gate/T3 upstream and purpose-separated secrets.
+Live Cloudflare inspection of `diffmagic-exchange-poc` found:
 
-Important caveat: the current Gate nonce store is in-memory and bounded; replay history is lost on process restart. Do not copy this weakness into a durable browser session protocol. Full references and limitations are in [EVIDENCE.md](EVIDENCE.md).
+- `workers.dev` host `diffmagic-exchange-poc.etbrem3.workers.dev`; deployed via Wrangler.
+- Module Worker, compatibility date `2025-01-01`, no custom routes, no assets, no DO bindings.
+- Bindings: fixed allowed-origin and redirect-URI text settings plus client-ID/client-secret secret bindings. Secret values were not retrieved.
+- Source allows POST/OPTIONS on `/` and `/exchange`; exact Origin equality check; JSON body limited to `code` and `code_verifier`; 2,048-character limit; fixed GitHub token endpoint/client/callback.
+- CORS permits POST/OPTIONS and Content-Type for `https://etbrem.github.io`; responses are `Cache-Control: no-store`.
+- Successful response includes access token, expiry and refresh-token fields. It is not a BFF and does not validate/consume state server-side, keep sessions, refresh tokens or proxy APIs.
+- Cloudflare Access app for the Worker host has a bypass-everyone policy; no Access human login is required.
+- No application logging in the source; Logpush false, no tail consumers and observability settings unset in the inspected Worker metadata.
+- Worker has no custom domain. Connected Cloudflare account has zero active zones and zero Worker custom domains. Only the `etbrem3` workers.dev subdomain was present.
 
-## Constraints and safety gates
+No secrets, secret values, account identifiers or Access policy identifiers are included here.
 
-- No implementation, configuration, OAuth registration or deployment work was authorized in the brainstorming phase.
-- No merge/deploy is authorized by this documentation task.
-- Keep GitHub App access read-only: Actions: read, Contents: read and required Metadata: read.
-- Never put a shared HMAC secret, private decryption key or GitHub token in public Pages JavaScript.
-- Do not confuse Cloudflare Access identity with the human's GitHub OAuth identity.
-- The existing Worker is an exchange-only broker, not yet a BFF/API proxy. Inspect its deployed source and configuration before proposing a migration.
-- Keep the browser's access to artifact ZIPs and source files authorized as the actual GitHub user. Do not replace the user token with a broad installation token that bypasses their permissions.
+## PR #21 interim assessment
+
+PR #21 stores access token + expiry in tab-scoped `sessionStorage`, validates with `GET /user` on startup, clears invalid/expired tokens and retains the session on transient network errors. It does not store refresh tokens. The patch reports eight local session checks and syntax checks passing; live OAuth/reload and visual testing remain outstanding.
+
+It fixes reload in the same tab but leaves the GitHub bearer token readable by same-origin JavaScript/XSS. It is not a browser-restart persistence solution. Do not merge, close or deploy.
+
+## Architecture findings
+
+- Leading recommendation remains a same-origin Cloudflare BFF with opaque HttpOnly session cookie, server-held tokens, AES-GCM envelopes and DO coordination.
+- DPoP-like proof is not justified for the first version; baseline cookie/CSRF/Origin/session controls plus durable callback consume and mutation idempotency are proportionate.
+- Refresh rotation has an unavoidable provider/storage crash window. If GitHub may have consumed the old refresh token and the new pair was not durably committed, mark session reauth_required; never retry old token.
+- Artifact ZIP requires BFF-side manual 302 validation, fetch without GitHub Authorization and bounded streaming; do not expose signed URL.
+- API contract includes writes currently present in viewer. Decide whether to retain those features or remove/split them before implementation.
+- No Cloudflare-managed zone/domain is available in the connected account. User must supply/confirm ownership and hosting preference.
 
 ## Next actions
 
-1. Inspect the deployed exchange Worker's actual source, bindings, secrets, routes and current Cloudflare Access policy. Do not expose secret values.
-2. Confirm whether the user controls a Cloudflare-managed domain suitable for a same-origin custom hostname; do not assume one.
-3. Inventory all GitHub REST operations used by the current viewer and the exact redirect/download behavior for Actions artifacts.
-4. Produce a concrete BFF protocol specification: OAuth transaction, session cookie, CSRF, Durable Object state, AES-GCM envelope, refresh rotation, logout/revocation and failure recovery.
-5. Compare a Worker route in front of the existing Pages origin with migrating static assets to Workers Static Assets.
-6. Evaluate PR #21 as an optional interim fix separately from the BFF decision.
-7. Define security tests and staged migration/rollback before requesting implementation approval.
+1. Obtain user decision on domain/zone and desired browser-restart persistence.
+2. Obtain user decision on retaining run dispatch and repository-install/setup write features.
+3. Confirm acceptable idle/absolute session lifetime and normal logout versus explicit GitHub App disconnect.
+4. Choose Worker route in front of Pages or Workers Static Assets.
+5. Only after explicit implementation approval, create isolated staging Worker/DO and test GitHub callback configuration; do not overwrite the current exchange Worker.
+6. Execute [SECURITY_TESTS.md](SECURITY_TESTS.md) before any production cutover.
 
-## Explicitly not authorized
+## Not authorized
 
-Do not implement the Worker, Durable Object, cookie/session protocol, GitHub API proxy, custom-domain routing, DNS, Cloudflare Access changes or frontend migration. Do not merge PR #21 or deploy. Ask for explicit approval before any of these actions.
+No code, Worker/DO, DNS, custom domain, route, Cloudflare Access, GitHub App registration or deployment changes. No PR #21/#22 merge/close. No production changes without explicit approval.
