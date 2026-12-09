@@ -60,7 +60,7 @@ def run_maven_version_guard(script: str, root: Path, version_line: str) -> subpr
     fake_bin = root / "fake-maven-bin"
     fake_bin.mkdir(parents=True, exist_ok=True)
     mvn = fake_bin / "mvn"
-    mvn.write_text(f"#!/bin/sh\\nprintf '%s\\\\n' '{version_line}'\\n", encoding="utf-8")
+    mvn.write_text(f"#!/bin/sh\nprintf '%s\\n' '{version_line}'\n", encoding="utf-8")
     mvn.chmod(0o755)
     output = root / "github-output"
     env = os.environ.copy()
