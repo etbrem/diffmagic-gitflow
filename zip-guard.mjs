@@ -78,7 +78,16 @@ export async function readBodyBounded(body, contentLength, maxBytes) {
   if (contentLength !== null && contentLength !== undefined) {
     const declared = Number(contentLength);
     check(Number.isFinite(declared) && declared >= 0, "Invalid Content-Length header.");
-    check(declared <= maxBytes, "Declared Content-Length " + declared + " exceeds download limit of " + maxBytes + " bytes.");
+    if (declared > maxBytes) {
+      // Reject early, but also stop the response body so the browser does not
+      // continue downloading a payload that has already failed the size check.
+      try {
+        if (body && typeof body.cancel === "function") {
+          await body.cancel("declared download limit exceeded");
+        }
+      } catch (_) { /* best effort: the stream may already be locked or errored */ }
+      throw new Error("Declared Content-Length " + declared + " exceeds download limit of " + maxBytes + " bytes.");
+    }
   }
   check(body && typeof body.getReader === "function", "Response body is not a readable stream; cannot enforce the download byte limit.");
 
