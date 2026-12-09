@@ -5,46 +5,11 @@
   <meta name="viewport" content="width=device-width,initial-scale=1">
   <meta name="referrer" content="no-referrer">
   <title>Diffmagic · Sign in</title>
-  <style>
-    body { font: 15px/1.5 system-ui,sans-serif; max-width: 42rem; margin: 3rem auto; padding: 0 1rem; color: CanvasText; background: Canvas; }
-    button { padding: .65rem 1rem; border: 0; border-radius: 7px; background: #2563eb; color: white; font: inherit; cursor: pointer; }
-    .muted { color: GrayText; }
-    .actions { display:flex; gap:.7rem; align-items:center; flex-wrap:wrap; margin-top:1.5rem; }
-    .secondary { background: transparent; color: CanvasText; border: 1px solid color-mix(in srgb, CanvasText 25%, transparent); }
-  </style>
 </head>
 <body>
-  <h1>Diffmagic report viewer</h1>
-  <p>Sign in with GitHub to inspect Diffmagic workflow artifacts from repositories you can access.</p>
-  <p class="muted">The viewer uses read-only Actions, Contents and repository metadata permissions. Your user token stays in page memory and is not stored.</p>
-  <div class="actions">
-    <button id="go">Sign in with GitHub</button>
-    <button id="clear" class="secondary">Clear pending sign-in</button>
-  </div>
-  <p id="status" class="muted" role="status"></p>
-  <script type="module">
-    import { CLIENT_ID, REDIRECT_URI, AUTHORIZE_URL } from './auth-config.js';
-    const b64url = bytes => btoa(String.fromCharCode(...new Uint8Array(bytes))).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
-    const random = size => b64url(crypto.getRandomValues(new Uint8Array(size)));
-    document.getElementById('clear').addEventListener('click', () => {
-      sessionStorage.removeItem('dm_oauth_state');
-      sessionStorage.removeItem('dm_oauth_verifier');
-      document.getElementById('status').textContent = 'Pending sign-in state cleared.';
-    });
-    document.getElementById('go').addEventListener('click', async () => {
-      try {
-        const state = random(32);
-        const verifier = random(64);
-        const challenge = b64url(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(verifier)));
-        sessionStorage.setItem('dm_oauth_state', state);
-        sessionStorage.setItem('dm_oauth_verifier', verifier);
-        const url = new URL(AUTHORIZE_URL);
-        url.search = new URLSearchParams({ client_id: CLIENT_ID, redirect_uri: REDIRECT_URI, state, code_challenge: challenge, code_challenge_method: 'S256' }).toString();
-        location.assign(url.toString());
-      } catch (error) {
-        document.getElementById('status').textContent = 'Unable to start GitHub sign-in: ' + (error.message || 'unknown error');
-      }
-    });
-  </script>
+  <main>
+    <h1>Diffmagic report viewer</h1>
+    <p>Sign-in is handled by the Cloudflare Worker origin. Open the Worker-hosted viewer to continue.</p>
+  </main>
 </body>
 </html>
