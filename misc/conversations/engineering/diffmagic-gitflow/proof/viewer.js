@@ -169,7 +169,8 @@ export function startViewer(token, options = {}) {
           dispatchedAt,
           workflowRunId: result.workflowRunId || null,
           workflowId: result.workflow.id,
-          dispatchRef: result.ref
+          dispatchRef: result.ref,
+          dispatchRefSha: result.dispatchRefSha
         };
         saveRunSession(session);
         const idNote = result.workflowRunId ? `workflow run ${result.workflowRunId}` : `request ID ${requestId}`;

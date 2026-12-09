@@ -46,7 +46,18 @@ function runLabel(run) {
 /**
  * Correlate a workflow_dispatch run without relying on workflow-runs list inputs (not returned by GitHub).
  */
-export function correlateDispatchedRun({ runs, session, workflowId, dispatchRef, nowMs = Date.now() }) {
+export function persistedWorkflowRunUnavailableMessage(runId) {
+  return `Persisted workflow run ${runId} is not available (missing or inaccessible). Cancel the run session and dispatch again; refresh will not search for a different run.`;
+}
+
+export function correlateDispatchedRun({
+  runs,
+  session,
+  workflowId,
+  dispatchRef,
+  dispatchRefSha = '',
+  nowMs = Date.now()
+}) {
   const timeoutMs = session.correlationTimeoutMs || DEFAULT_CORRELATION_TIMEOUT_MS;
   const dispatchedAtMs = Date.parse(session.dispatchedAt);
   if (Number.isFinite(dispatchedAtMs) && nowMs - dispatchedAtMs > timeoutMs) {
@@ -59,13 +70,22 @@ export function correlateDispatchedRun({ runs, session, workflowId, dispatchRef,
   }
 
   const marker = expectedRunTitle(session.requestId);
+  const refSha = String(dispatchRefSha || session.dispatchRefSha || '').toLowerCase();
   const candidates = (runs || []).filter(run => {
     if (run.event !== 'workflow_dispatch') return false;
     if (workflowId && Number(run.workflow_id) !== Number(workflowId)) return false;
-    if (dispatchRef && run.head_branch && run.head_branch !== dispatchRef) return false;
+    if (dispatchRef) {
+      if (!run.head_branch || run.head_branch !== dispatchRef) return false;
+    }
+    if (refSha) {
+      const runHead = String(run.head_sha || '').toLowerCase();
+      if (!runHead || runHead !== refSha) return false;
+    }
     const createdMs = Date.parse(run.created_at);
-    if (!Number.isFinite(createdMs) || createdMs < dispatchedAtMs - 10_000) return false;
-    return runLabel(run).includes(marker) || runLabel(run).includes(session.requestId);
+    if (!Number.isFinite(dispatchedAtMs) || !Number.isFinite(createdMs) || createdMs < dispatchedAtMs - 10_000) {
+      return false;
+    }
+    return runLabel(run).includes(marker);
   });
 
   if (candidates.length > 1) {
@@ -111,8 +131,17 @@ export async function resolveDispatchRef(client, fullName, preferredRef = '') {
   return { repository, ref };
 }
 
+export async function resolveDispatchRefHeadSha(client, fullName, ref) {
+  const slug = encodeRepoPath(fullName);
+  const commit = await client.apiJson(`/repos/${slug}/commits/${encodeURIComponent(ref)}`);
+  const sha = String(commit.sha || '').toLowerCase();
+  if (!/^[0-9a-f]{40}$/.test(sha)) throw new Error('Could not resolve the dispatch ref to a commit SHA.');
+  return sha;
+}
+
 export async function dispatchConsumerWorkflow(client, fullName, { beforeSha, afterSha, requestId, dispatchRef = '' }) {
   const { repository, ref } = await resolveDispatchRef(client, fullName, dispatchRef);
+  const dispatchRefSha = await resolveDispatchRefHeadSha(client, fullName, ref);
   const workflow = await findWorkflowByFilename(client, fullName, CONSUMER_WORKFLOW_FILENAME);
   const inputs = buildDispatchInputs({ beforeSha, afterSha, requestId });
   const response = await client.api(`/repos/${encodeRepoPath(fullName)}/actions/workflows/${workflow.id}/dispatches`, {
@@ -134,7 +163,7 @@ export async function dispatchConsumerWorkflow(client, fullName, { beforeSha, af
     const detail = body?.message ? `: ${body.message}` : '';
     throw new Error(`Workflow dispatch failed (${response.status})${detail}`);
   }
-  return { workflow, inputs, ref, repository, ...parsed };
+  return { workflow, inputs, ref, dispatchRefSha, repository, ...parsed };
 }
 
 export async function fetchWorkflowRun(client, fullName, runId) {
@@ -156,7 +185,10 @@ export async function resolveTrackedRun(client, session) {
       const run = await fetchWorkflowRun(client, session.fullName, session.workflowRunId);
       return { run, method: 'persisted-run-id', runs: [run] };
     } catch (error) {
-      if (!String(error.message).includes('not found')) throw error;
+      if (String(error.message).includes('not found')) {
+        throw new Error(persistedWorkflowRunUnavailableMessage(session.workflowRunId));
+      }
+      throw error;
     }
   }
   const runs = await listRecentDispatchRuns(client, session.fullName, session.dispatchedAt, session.workflowId);
@@ -164,7 +196,8 @@ export async function resolveTrackedRun(client, session) {
     runs,
     session,
     workflowId: session.workflowId,
-    dispatchRef: session.dispatchRef
+    dispatchRef: session.dispatchRef,
+    dispatchRefSha: session.dispatchRefSha
   });
   return { run, method, runs };
 }
