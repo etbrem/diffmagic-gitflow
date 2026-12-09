@@ -2,7 +2,7 @@ import { OAuthTransaction, SessionState } from "./durable-objects.js";
 import {
   base64Url, clearOAuthBindingCookie, clearSessionCookie, jsonResponse,
   noStoreRedirect, oauthBindingCookie, parseCookies, randomToken,
-  sha256Hex, sessionCookie
+  sha256Hex, sessionCookie, mapPagesPath
 } from "./security.js";
 
 const SESSION_COOKIE = "__Host-dm_session";
@@ -775,19 +775,6 @@ async function handleLogout(request, env) {
   });
 }
 
-function staticPathIsSafe(pathname) {
-  return pathname.split("/").every((part, index) => {
-    if (!part) return true;
-    try {
-      const value = decodeURIComponent(part);
-      return value !== "." && value !== ".." && !value.includes("/") && !value.includes("\\") &&
-        !value.includes("\0") && !/[\u0000-\u001f\u007f]/.test(value);
-    } catch {
-      return false;
-    }
-  });
-}
-
 function staticHeaders(upstreamHeaders, pathname) {
   const headers = new Headers();
   for (const name of ["content-type", "etag", "last-modified", "accept-ranges", "content-range"]) {
@@ -809,10 +796,14 @@ function staticHeaders(upstreamHeaders, pathname) {
 async function proxyPages(request, env) {
   const url = new URL(request.url);
   if (request.method !== "GET" && request.method !== "HEAD") return jsonResponse({ error: "method_not_allowed" }, 405);
-  if (!staticPathIsSafe(url.pathname)) return jsonResponse({ error: "invalid_static_path" }, 400);
+  let path;
+  try {
+    path = mapPagesPath(url.pathname, env.PAGES_BASE_PATH);
+  } catch {
+    return jsonResponse({ error: "invalid_static_path" }, 400);
+  }
 
   const basePath = env.PAGES_BASE_PATH;
-  const path = url.pathname === "/" ? basePath + "/" : basePath + url.pathname;
   const upstreamUrl = new URL(path + url.search, env.PAGES_ORIGIN);
   const requestHeaders = new Headers();
   for (const name of ["accept", "accept-language", "if-none-match", "if-modified-since", "range"]) {
