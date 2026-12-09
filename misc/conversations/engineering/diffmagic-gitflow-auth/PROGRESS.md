@@ -8,7 +8,7 @@
 - Repository: `etbrem/diffmagic-gitflow`.
 - Documentation PR: [#22](https://github.com/etbrem/diffmagic-gitflow/pull/22), OPEN, DRAFT and unmerged. Latest GitHub metadata check reports `mergeable=false`; earlier checks disagreed, so inspect the exact mergeability/conflict state before any merge. Branch: `docs/auth-session-architecture`; latest documentation changes included. This update is documentation-only.
 - Interim alternative: [#21](https://github.com/etbrem/diffmagic-gitflow/pull/21), OPEN, DRAFT, unmerged, mergeable when checked. Base `gh-pages`; head `17e9ef422858745a139bdb7da388ed287ea24ef0`. Do not merge, close or deploy.
-- Production Pages: `https://etbrem.github.io/diffmagic-gitflow/`; PR #21 base SHA records `gh-pages` at `6f0be001e3c966eba7b13c5492b898370f4b6fed`.
+- Production Pages: `<existing Pages project URL>`; PR #21 base SHA records `gh-pages` at `6f0be001e3c966eba7b13c5492b898370f4b6fed`.
 - Parent workspace: `misc/conversations/engineering/diffmagic-gitflow/`.
 
 ## Verified current frontend behavior
@@ -27,11 +27,11 @@ See [API_CONTRACT.md](API_CONTRACT.md) for the complete method/path inventory.
 
 Live Cloudflare inspection of `diffmagic-exchange-poc` found:
 
-- `workers.dev` host `diffmagic-exchange-poc.etbrem3.workers.dev`; deployed via Wrangler.
+- `workers.dev` host `diffmagic-exchange-poc.<account-subdomain>.workers.dev`; deployed via Wrangler.
 - Module Worker, compatibility date `2025-01-01`, no custom routes, no assets, no DO bindings.
 - Bindings: fixed allowed-origin and redirect-URI text settings plus client-ID/client-secret secret bindings. Secret values were not retrieved.
 - Source allows POST/OPTIONS on `/` and `/exchange`; exact Origin equality check; JSON body limited to `code` and `code_verifier`; 2,048-character limit; fixed GitHub token endpoint/client/callback.
-- CORS permits POST/OPTIONS and Content-Type for `https://etbrem.github.io`; responses are `Cache-Control: no-store`.
+- CORS permits POST/OPTIONS and Content-Type for `<Pages origin>`; responses are `Cache-Control: no-store`.
 - Successful response includes access token, expiry and refresh-token fields. It is not a BFF and does not validate/consume state server-side, keep sessions, refresh tokens or proxy APIs.
 - Cloudflare Access app for the Worker host has a bypass-everyone policy; no Access human login is required.
 - No application logging in the source; Logpush false, no tail consumers and observability settings unset in the inspected Worker metadata.
