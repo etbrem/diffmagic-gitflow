@@ -70,6 +70,6 @@ const brokenEntries = new Map(entries);
 brokenEntries.set('outputs/diff_components.json', new TextEncoder().encode('{}'));
 await assert.rejects(() => verifyArtifact({ zipBytes, entries: brokenEntries, artifact, repository, run }), /SHA-256 checksum mismatch/);
 await assert.rejects(() => verifyArtifact({ zipBytes, entries, artifact, repository: { ...repository, full_name: 'someone/else' }, run }), /repository mismatch/);
-await assert.rejects(() => verifyArtifact({ zipBytes, entries, artifact, repository, run: { ...run, head_sha: 'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa' } }), /head SHA mismatch/);
+await assert.rejects(() => verifyArtifact({ zipBytes, entries, artifact, repository, run: { ...run, head_sha: 'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa' } }), /workflow run identity|head SHA mismatch/);
 
 console.log('PASS: real tmptest artifact verified; 9 payload checksums, ZIP digest, manifest identity, semantic component mapping, node spans and miscellaneous-line classification.');

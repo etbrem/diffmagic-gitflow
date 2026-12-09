@@ -1,0 +1,27 @@
+import { classifyInstallation, canAutoInstall, consumerWorkflowTemplate } from './viewer-install.mjs';
+import { CENTRAL_WORKFLOW_SHA, CONSUMER_WORKFLOW_FILENAME } from './viewer-config.mjs';
+
+const failures = [];
+const check = (ok, name, detail) => {
+  console.log(`${ok ? 'PASS' : 'FAIL'} ${name}: ${detail}`);
+  if (!ok) failures.push(name);
+};
+
+const template = consumerWorkflowTemplate();
+check(template.includes(`run-diffmagic.yml@${CENTRAL_WORKFLOW_SHA}`), 'template-pin', 'consumer template pins reusable workflow SHA');
+check(template.includes('workflow_dispatch') && template.includes('request_id'), 'template-dispatch', 'template exposes workflow_dispatch inputs');
+check(!template.includes('src/**/*.java'), 'no-java-path-filter', 'template does not use tmptest-style Java path filters');
+
+const missing = classifyInstallation({});
+check(missing[0].file.status === 'missing', 'classify-missing', 'detects missing workflow');
+
+const current = classifyInstallation({ [`.github/workflows/${CONSUMER_WORKFLOW_FILENAME}`]: template });
+check(current[0].file.status === 'current', 'classify-current', 'detects matching workflow');
+
+const conflict = classifyInstallation({ [`.github/workflows/${CONSUMER_WORKFLOW_FILENAME}`]: 'different: true\n' });
+check(conflict[0].file.status === 'conflict', 'classify-conflict', 'detects conflicting workflow');
+check(!canAutoInstall(conflict), 'block-conflict', 'auto install blocked on conflict');
+check(canAutoInstall(missing), 'allow-missing', 'auto install allowed when only missing/current');
+
+console.log(`RESULT: ${failures.length ? 'FAIL' : 'PASS'} (${failures.length} failing checks)`);
+if (failures.length) process.exitCode = 1;

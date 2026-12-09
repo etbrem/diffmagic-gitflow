@@ -10,6 +10,8 @@ const paths = {
   config: path.join(here, 'auth', 'auth-config.js'),
   viewer: path.join(here, 'viewer.js'),
   core: path.join(here, 'viewer-core.mjs'),
+  artifact: path.join(here, 'viewer-artifact.mjs'),
+  github: path.join(here, 'viewer-github.mjs'),
   styles: path.join(here, 'viewer.css')
 };
 const files = Object.fromEntries(Object.entries(paths).map(([key, file]) => [key, fs.readFileSync(file, 'utf8')]));
@@ -27,13 +29,16 @@ check(files.index.includes('code_challenge_method') && files.index.includes('S25
 check(files.callback.includes('OAuth state mismatch') && files.callback.includes('history.replaceState'), 'oauth-callback-protection', 'state is validated and callback query is removed');
 check(files.callback.includes('startViewer(token'), 'token-to-viewer-memory-only', 'token is passed directly to the in-memory viewer');
 check(files.callback.includes('https://api.github.com/user'), 'authenticated-user-check', 'callback verifies the exchanged user token');
-check(files.viewer.includes('readBodyBounded') && files.viewer.includes('unzip'), 'bounded-zip-validation', 'viewer uses bounded download and guarded ZIP parser');
-check(files.viewer.includes('verifyArtifact'), 'manifest-validation', 'viewer validates artifact identity and checksums before projection');
+check(files.artifact.includes('readBodyBounded') && files.artifact.includes('unzip'), 'bounded-zip-validation', 'viewer uses bounded download and guarded ZIP parser');
+check(files.artifact.includes('verifyArtifact'), 'manifest-validation', 'viewer validates artifact identity and checksums before projection');
 check(files.viewer.includes('textContent') && !files.viewer.includes('innerHTML'), 'safe-rendering', 'artifact-derived values are rendered as text, never HTML');
 check(!files.config.includes('FIXTURE_ARTIFACT_ID') && !files.callback.includes('FIXTURE_ARTIFACT_ID'), 'no-fixed-fixture', 'viewer no longer depends on the central-repository fixture');
-check(files.viewer.includes('Authorization: `Bearer ${activeToken}`'), 'user-token-api', 'GitHub requests use the authenticated user token');
-check(files.viewer.includes('ref=${encodeURIComponent(sha)}'), 'immutable-source-reads', 'selected source is fetched at an immutable commit SHA');
+check(files.github.includes('Authorization: `Bearer ${activeToken}`'), 'user-token-api', 'GitHub requests use the authenticated user token');
+check(files.artifact.includes('ref=${encodeURIComponent(sha)}'), 'immutable-source-reads', 'selected source is fetched at an immutable commit SHA');
 check(files.viewer.includes('/actions/runs/') && files.viewer.includes('/actions/artifacts/'), 'consumer-artifact-api', 'viewer discovers runs and downloads repository-scoped artifacts');
+check(files.viewer.includes('Run Diffmagic') && files.viewer.includes('Install to repo') && files.viewer.includes('Load report'), 'three-modes', 'viewer exposes run, install and load modes');
+check(files.viewer.includes('request_id') && files.viewer.includes('matchDispatchedRun'), 'dispatch-correlation', 'run mode correlates workflow_dispatch by request_id');
+check(files.viewer.includes('verifyArtifactOffline') || fs.readFileSync(paths.core, 'utf8').includes('verifyArtifactOffline'), 'local-zip-loader', 'manual ZIP validation path exists');
 
 const siteDir = process.env.PAGES_SITE_DIR;
 if (siteDir) {

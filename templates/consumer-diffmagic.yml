@@ -1,0 +1,36 @@
+# Thin consumer workflow: workflow_dispatch (viewer) plus optional same-repo PR runs.
+# Pin the uses: reference to a full 40-character commit SHA from etbrem/diffmagic-gitflow.
+name: Diffmagic
+
+on:
+  workflow_dispatch:
+    inputs:
+      before:
+        description: Full 40-character commit SHA for the before side
+        required: true
+        type: string
+      after:
+        description: Full 40-character commit SHA for the after side
+        required: true
+        type: string
+      request_id:
+        description: Correlation ID from the Diffmagic viewer (do not set manually)
+        required: true
+        type: string
+  pull_request:
+    types: [opened, synchronize, reopened]
+
+permissions:
+  contents: read
+
+jobs:
+  diffmagic:
+    if: github.event_name == 'workflow_dispatch' || github.event.pull_request.head.repo.full_name == github.repository
+    permissions:
+      contents: read
+    uses: etbrem/diffmagic-gitflow/.github/workflows/run-diffmagic.yml@542e5f204b819a44c5e47e5ba9749fe50f6fde13
+    with:
+      source_repository: ${{ github.repository }}
+      before: ${{ github.event_name == 'workflow_dispatch' && inputs.before || github.event.pull_request.base.sha }}
+      after: ${{ github.event_name == 'workflow_dispatch' && inputs.after || github.event.pull_request.head.sha }}
+      artifact_prefix: ${{ github.event_name == 'workflow_dispatch' && format('req-{0}', inputs.request_id) || format('pr-{0}-a{1}', github.event.pull_request.number, github.run_attempt) }}

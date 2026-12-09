@@ -2,7 +2,13 @@
 
 ## Status
 
-Implementation is on branch `viewer/minimal-report` in the source tree under `proof/`. It is not deployed to the GitHub Pages branch. The consumer-repository browser OAuth acceptance test remains unverified.
+Implementation is on branch `viewer/minimal-report` under `proof/`, with a reusable consumer template at `templates/consumer-diffmagic.yml`. It is not deployed to the GitHub Pages branch. Live workflow dispatch, installer writes, and consumer-repo OAuth acceptance remain unverified without explicit approval and App `actions: write`.
+
+## Modes
+
+1. **Run Diffmagic** — lists configured consumer repositories the user can access, resolves base/head branches or SHAs, dispatches `workflow_dispatch` with a unique `request_id`, polls for the exact run (never latest-on-branch), and loads the artifact whose name starts with `req-<request_id>`. Browser refresh resumes polling via `sessionStorage` (request id and dispatch timestamp only).
+2. **Install to repo** — classifies the recommended `.github/workflows/diffmagic.yml` as current, missing, or conflicting; shows exact file contents; does not overwrite conflicts or push without Contents write approval.
+3. **Load report** — existing GitHub run/artifact path plus manual local ZIP validation (`verifyArtifactOffline`).
 
 ## Design decisions
 
@@ -36,12 +42,18 @@ Only then does it parse `outputs/diff_components.json`, `outputs/diff_nodes.json
 
 The verified `tmptest` artifact demonstrates why this matters: it has an added `isReady` method component, while the `version()` literal change also appears in the textual diff but is not represented by that component.
 
+## Java / generic discovery blockers
+
+Recursive `materialize.py` staging (including changed-only commit pairs) does **not** prove the Java/JDT → Difftastic → Python pipeline handles arbitrary layouts: `EVIDENCE.md` records empty-side Java failures, RHS-only Difftastic gaps, and weak subprocess error propagation. The reusable workflow lists staged `lhs`/`rhs` files generically; consumer repos should not copy tmptest-style `src/**/*.java` push path filters when a generic workflow is required.
+
 ## Files
 
+- `templates/consumer-diffmagic.yml` (repo root): thin `workflow_dispatch` + optional PR caller (no Kafka path filters).
 - `proof/index.html`: landing page.
 - `proof/auth/index.html`: PKCE sign-in entry.
 - `proof/auth/callback/index.html`: token exchange and viewer handoff.
-- `proof/viewer.js`: repository/run/artifact selection, GitHub API access and UI.
+- `proof/viewer.js`: three-mode shell and orchestration.
+- `proof/viewer-config.mjs`, `viewer-github.mjs`, `viewer-revision.mjs`, `viewer-run.mjs`, `viewer-install.mjs`, `viewer-artifact.mjs`, `viewer-report.mjs`: run/install/load support modules.
 - `proof/viewer-core.mjs`: manifest/checksum validation and semantic projection.
 - `proof/viewer.css`: responsive report layout.
 - `proof/test-auth-static.mjs`: static security/structure checks.
@@ -53,6 +65,11 @@ Run from this directory:
 
 ```sh
 node test-auth-static.mjs
+node test-viewer-dispatch.mjs
+node test-viewer-install.mjs
+node test-viewer-revision.mjs
+node test-workflow-contract.mjs
+node test-java-discovery.mjs
 DIFFMAGIC_ARTIFACT_DIR=/path/to/extracted-artifact \
 DIFFMAGIC_ARTIFACT_ZIP=/path/to/artifact.zip \
   node test-viewer-core.mjs
