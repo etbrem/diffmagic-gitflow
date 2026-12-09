@@ -6,6 +6,7 @@ import {
   formatPreflightSummary
 } from './viewer-install.mjs';
 import { CENTRAL_INSTALL_WORKFLOW_SHA, CENTRAL_WORKFLOW_SHA, CONSUMER_WORKFLOW_FILENAME } from './viewer-config.mjs';
+import { planInstallBranchWrites } from './viewer-install-apply.mjs';
 
 const failures = [];
 const check = (ok, name, detail) => {
@@ -35,6 +36,24 @@ const conflict = classifyInstallation({ [target]: 'different: true\n' });
 const conflictPlan = buildMatureInstallPlan({ rows: conflict });
 check(conflictPlan.allowed && conflictPlan.action === 'replace', 'plan-conflict-confirmed-replace', 'existing differing workflow is replaceable only through the confirmation path');
 check(canAutoInstall(conflict), 'allow-confirmed-replace', 'existing differing workflow remains install-eligible for explicit confirmation');
+const replaceWrites = planInstallBranchWrites({
+  planFiles: conflictPlan.files,
+  branchFilesByPath: { [target]: { sha: 'f'.repeat(40), content: 'different: true\\n' } },
+  rows: conflict,
+  allowReplace: true
+});
+check(replaceWrites.length === 1 && replaceWrites[0].mode === 'replace', 'replace-existing-file-on-branch', 'confirmed replacement updates the existing file on the install branch');
+let blockedReplace = false;
+try {
+  planInstallBranchWrites({
+    planFiles: conflictPlan.files,
+    branchFilesByPath: { [target]: { sha: 'f'.repeat(40), content: 'different: true\\n' } },
+    rows: conflict
+  });
+} catch {
+  blockedReplace = true;
+}
+check(blockedReplace, 'replacement-requires-explicit-allowance', 'branch conflict remains blocked unless replacement was confirmed');
 check(canAutoInstall(missing), 'allow-missing', 'auto install allowed when missing');
 
 const listingWarning = 'Open PR listing stopped after 200 results; an existing install PR may have been missed.';
