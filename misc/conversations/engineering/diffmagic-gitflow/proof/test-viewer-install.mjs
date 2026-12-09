@@ -19,6 +19,9 @@ const target = `.github/workflows/${CONSUMER_WORKFLOW_FILENAME}`;
 
 check(template.includes(`run-diffmagic.yml@${CENTRAL_WORKFLOW_SHA}`), 'template-pin', 'consumer template pins comparison workflow SHA');
 check(template.includes(`install-diffmagic.yml@${CENTRAL_INSTALL_WORKFLOW_SHA}`), 'template-cache-pin', 'consumer template pins cache builder workflow SHA');
+check(template.includes("if: inputs.mode == 'cache'"), 'cache-mode-is-explicit', 'cache preparation runs only in cache mode');
+check(!template.includes('needs: prepare-cache'), 'compare-does-not-require-cache-job', 'comparison does not depend on a cache-preparation job');
+check(template.includes("if: inputs.mode == 'compare'"), 'compare-mode-gated', 'comparison runs only in compare mode');
 
 const missing = classifyInstallation({});
 check(missing[0].file.status === 'missing', 'classify-missing', 'detects missing workflow');
