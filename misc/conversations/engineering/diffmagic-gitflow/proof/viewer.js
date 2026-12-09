@@ -293,4 +293,85 @@ export function startViewer(token, options = {}) {
   async function renderComponentSource(component, sourcePanel) {
     sourcePanel.replaceChildren();
     const ranges = mergeRanges(component.locations || []);
-    if (!ranges.length) {
+    if (!ranges.length) {      sourcePanel.append(el('p', 'muted', 'No unambiguous source location was available for this component. The semantic node metadata remains available above.'));
+      return;
+    }
+    const beforeSha = current.report.manifest.input_references.before_sha;
+    const afterSha = current.report.manifest.input_references.after_sha;
+    for (const range of ranges.slice(0, 20)) {
+      const sha = range.side === 'before' ? beforeSha : afterSha;
+      try {
+        const source = await fetchSource(range.file, sha);
+        if (source === null) {
+          sourcePanel.append(el('p', 'muted', `${range.file} is absent at the ${range.side} revision.`));
+        } else {
+          sourcePanel.append(makeCodeBlock(range.side === 'before' ? 'Before' : 'After', range.file, range.side, source, range.start, range.end));
+        }
+      } catch (error) {
+        sourcePanel.append(el('p', 'muted', `Source context unavailable: ${error.message}`));
+      }
+    }
+  }
+
+  function renderDiff(file, mode) {
+    const section = el('section', 'diff-file');
+    section.append(el('h3', '', file.path));
+    const body = el('div', 'diff-body');
+    for (const hunk of file.diff.hunks || []) {
+      for (const line of hunk.lines || []) {
+        const classification = classifyDiffLine(line, mode, current.report.allComponentLines, file.path);
+        const rowClass = ['diff-line', `diff-${String(line.type || 'context').toLowerCase()}`, `diff-${classification}`].join(' ');
+        const row = el('div', rowClass);
+        const oldNo = line.oldLineNumber == null ? '' : line.oldLineNumber;
+        const newNo = line.newLineNumber == null ? '' : line.newLineNumber;
+        row.append(el('span', 'diff-number', oldNo), el('span', 'diff-number', newNo), el('code', 'diff-text', line.text ?? ''));
+        body.append(row);
+      }
+    }
+    section.append(body);
+    return section;
+  }
+
+  function renderReport() {
+    const data = current.report;
+    report.replaceChildren();
+    report.classList.remove('hidden');
+    const header = el('section', 'panel report-header');
+    const repoRow = el('div', 'report-title-row');
+    repoRow.append(el('h1', '', data.manifest.input_references.source_repository));
+    const runLink = el('a', 'button secondary', 'Open workflow run');
+    runLink.href = `https://github.com/${current.repository.full_name}/actions/runs/${current.run.id}`;
+    runLink.target = '_blank';
+    runLink.rel = 'noopener noreferrer';
+    repoRow.append(runLink);
+    header.append(repoRow);
+    header.append(el('p', 'muted', `${current.run.event || 'workflow'} · ${current.run.head_branch || 'branch unavailable'} · run ${current.run.id} · attempt ${current.run.run_attempt || 'unknown'}`));
+    header.append(el('p', 'revision-line', `${data.manifest.input_references.before_sha}  →  ${data.manifest.input_references.after_sha}`));
+    header.append(el('p', 'muted', `Artifact: ${data.metadata.name} · created ${data.metadata.created_at || 'unknown'} · expires ${data.metadata.expires_at || 'unknown'}`));
+
+    const summary = el('section', 'panel');
+    summary.append(el('h2', '', 'Change summary'));
+    const stats = el('div', 'summary-stats');
+    stats.append(statCard(data.manifest.input_references.statistics.changed_paths, 'Changed paths'));
+    stats.append(statCard(data.components.length, 'Semantic components'));
+    stats.append(statCard(data.components.reduce((sum, component) => sum + component.changeCount, 0), 'Semantic relationships'));
+    summary.append(stats);
+    const kinds = el('div', 'kind-counts');
+    for (const kind of ['add', 'delete', 'rename', 'modify', 'other']) {
+      const count = data.components.filter(component => component.kind === kind).length;
+      if (count) kinds.append(el('span', `kind-pill kind-${kind}`, `${CHANGE_LABEL(kind)} · ${count}`));
+    }
+    summary.append(kinds);
+
+    const workspace = el('section', 'report-workspace');
+    const sidebar = el('aside', 'panel component-sidebar');
+    sidebar.append(el('h2', '', 'Semantic components'));
+    const allButton = button(`Show all changes (${data.files.length} files)`, `component-choice ${selected === 'all' ? 'active' : ''}`, () => { selected = 'all'; renderReport(); });
+    sidebar.append(allButton);
+    const groups = new Map();
+    for (const component of data.components) {
+      const list = groups.get(component.kind) || [];
+      list.push(component);
+      groups.set(component.kind, list);
+    }
+    for (const [kind, components] of groups) {
