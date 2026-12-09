@@ -186,7 +186,7 @@ export function startViewer(token, options = {}) {
         throw error;
       }
     }
-    refreshRevisionSuggestionsForMode=()=>{if(repoSelect.value&&suggestionsForRepo!==repoSelect.value)refreshRevisionSuggestions(repoSelect.value).catch(e=>setMessage(`Could not load branch/commit suggestions: ${e.message}`,'error'));};
+    refreshRevisionSuggestionsForMode=()=>{if(repoSelect.value)refreshRevisionSuggestions(repoSelect.value).catch(e=>setMessage(`Could not load branch/commit suggestions: ${e.message}`,'error'));};
     repoSelect.addEventListener('change',()=>{suggestionsForRepo='';revisionSuggestions=[];refreshRevisionSuggestions(repoSelect.value).catch(e=>setMessage(`Could not load branch/commit suggestions: ${e.message}`,'error'));});
     const resolvedBox = el('div', 'resolved-box muted');
     const dispatchButton = button('Dispatch workflow', 'button primary', onDispatch);
@@ -712,7 +712,7 @@ export function startViewer(token, options = {}) {
       knownRuns = [];
       refreshRunSuggestions(repoInput.value).catch(e => setMessage(`Could not load workflow run suggestions: ${e.message}`,'error'));
     });
-    refreshRunSuggestionsForMode=()=>{if(repoInput.value&&runsForRepo!==repoInput.value)refreshRunSuggestions(repoInput.value).catch(e=>setMessage(`Could not load workflow run suggestions: ${e.message}`,'error'));};
+    refreshRunSuggestionsForMode=()=>{if(repoInput.value)refreshRunSuggestions(repoInput.value).catch(e=>setMessage(`Could not load workflow run suggestions: ${e.message}`,'error'));};
     openLoadForRun = async (fullName, runId) => {
       setMode('load');
       repoInput.value = fullName;
