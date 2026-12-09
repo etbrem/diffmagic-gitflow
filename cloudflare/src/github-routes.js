@@ -51,7 +51,7 @@ export function routeFor(request) {
   const method = request.method.toUpperCase();
 
   if (raw.length === 1 && decodeSegment(raw[0]) === "user" && method === "GET") {
-    return { key: "user", method, upstreamPath: "/user", query: [""] };
+    return { key: "user", method, upstreamPath: "/user", query: [] };
   }
   if (raw[0] === "user") {
     if (raw.length === 2 && decodeSegment(raw[1]) === "repos" && method === "GET") {
