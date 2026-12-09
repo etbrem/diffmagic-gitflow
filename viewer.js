@@ -42,6 +42,7 @@ import { createReportRenderer } from './viewer-report.mjs';
 import { isArtifactSearchCurrent, loadGithubArtifactFromContext } from './viewer-load-flow.mjs';
 import { checkSetup, explainInstallError, isGithubHttpsUrl } from './viewer-setup.mjs';
 import { button, el } from './viewer-dom.mjs';
+import { createAutocomplete } from './viewer-autocomplete.mjs';
 
 export function startViewer(token, options = {}) {
   const root = options.root || document.getElementById('app');
@@ -94,6 +95,8 @@ export function startViewer(token, options = {}) {
       child.setAttribute('aria-pressed', String(active));
     }
     if (mode === 'setup') setupAutoCheck?.();
+    if (mode === 'run') refreshRevisionSuggestionsForMode?.();
+    if (mode === 'load') refreshRunSuggestionsForMode?.();
   }
 
   for (const mode of [
@@ -132,6 +135,8 @@ export function startViewer(token, options = {}) {
   // --- Run Diffmagic ---
   let runResumePolling = null;
   let openLoadForRun = null;
+  let refreshRevisionSuggestionsForMode = null;
+  let refreshRunSuggestionsForMode = null;
 
   mountRunMode(modePanels.run);
   mountInstallMode(modePanels.install);
@@ -150,33 +155,40 @@ export function startViewer(token, options = {}) {
     panel.append(el('p', 'muted', `Dispatch uses the repository default branch as workflow ref (not the head commit). A run session is saved before the dispatch POST; refresh/resume correlates or polls that session and never dispatches twice.`));
     const repoSelect = el('select', 'repo-select');
     const baseInput = Object.assign(el('input'), { placeholder: 'Before branch or commit', autocomplete: 'off' });
-    baseInput.setAttribute('list', 'before-revision-suggestions');
     const headInput = Object.assign(el('input'), { placeholder: 'After branch or commit', autocomplete: 'off' });
-    headInput.setAttribute('list', 'after-revision-suggestions');
-    const beforeSuggestions = el('datalist'); beforeSuggestions.id = 'before-revision-suggestions';
-    const afterSuggestions = el('datalist'); afterSuggestions.id = 'after-revision-suggestions';
     let revisionSuggestions = [];
     let suggestionsForRepo = '';
+    let revisionRequest = 0;
+    const baseAutocomplete = createAutocomplete(baseInput, { getSuggestions: () => revisionSuggestions });
+    const headAutocomplete = createAutocomplete(headInput, { getSuggestions: () => revisionSuggestions });
     async function refreshRevisionSuggestions(fullName) {
       if (!fullName) return;
-      const [branches, commits] = await Promise.all([
-        client.apiJson(`/repos/${encodeRepoPath(fullName)}/branches?per_page=100`),
-        client.apiJson(`/repos/${encodeRepoPath(fullName)}/commits?per_page=100`)
-      ]);
-      revisionSuggestions = [
-        ...(branches || []).map(item => ({ value: item.name, label: `branch · ${item.name}` })),
-        ...(commits || []).map(item => ({ value: item.sha, label: `commit · ${item.sha.slice(0, 12)} · ${(item.commit?.message || '').split('\n')[0].slice(0, 70)}` }))
-      ];
-      const unique = [...new Map(revisionSuggestions.map(item => [item.value, item])).values()];
-      revisionSuggestions = unique;
-      suggestionsForRepo = fullName;
-      renderDatalist(beforeSuggestions, revisionSuggestions, baseInput.value);
-      renderDatalist(afterSuggestions, revisionSuggestions, headInput.value);
+      const request = ++revisionRequest;
+      baseAutocomplete.setState('loading'); headAutocomplete.setState('loading');
+      try {
+        const [branches, commits] = await Promise.all([
+          client.apiJson(`/repos/${encodeRepoPath(fullName)}/branches?per_page=100`),
+          client.apiJson(`/repos/${encodeRepoPath(fullName)}/commits?per_page=100`)
+        ]);
+        if (!Array.isArray(branches) || !Array.isArray(commits)) throw new Error('GitHub returned an unexpected branches/commits response.');
+        if (request !== revisionRequest || repoSelect.value !== fullName) return;
+        revisionSuggestions = [
+          ...branches.filter(x => typeof x?.name === 'string').map(x => ({value:x.name,label:`branch · ${x.name}`})),
+          ...commits.filter(x => typeof x?.sha === 'string').map(x => ({value:x.sha,label:`commit · ${x.sha.slice(0,12)} · ${(x.commit?.message||'').split(/\r?\n/)[0].slice(0,70)}`}))
+        ];
+        revisionSuggestions = [...new Map(revisionSuggestions.map(x=>[x.value,x])).values()];
+        suggestionsForRepo=fullName;
+        const state=revisionSuggestions.length?'ready':'empty';
+        baseAutocomplete.setState(state); headAutocomplete.setState(state);
+        baseAutocomplete.refresh(); headAutocomplete.refresh();
+      } catch(error) {
+        if(request===revisionRequest){suggestionsForRepo='';baseAutocomplete.setState('error',error.message);headAutocomplete.setState('error',error.message);}
+        throw error;
+      }
     }
-    baseInput.addEventListener('input', () => renderDatalist(beforeSuggestions, revisionSuggestions, baseInput.value));
-    headInput.addEventListener('input', () => renderDatalist(afterSuggestions, revisionSuggestions, headInput.value));
-    repoSelect.addEventListener('change', () => { suggestionsForRepo = ''; revisionSuggestions = []; refreshRevisionSuggestions(repoSelect.value).catch(() => {}); });
-    const resolvedBox = el('div', 'resolved-box muted');
+    refreshRevisionSuggestionsForMode=()=>{if(repoSelect.value&&suggestionsForRepo!==repoSelect.value)refreshRevisionSuggestions(repoSelect.value).catch(e=>setMessage(`Could not load branch/commit suggestions: ${e.message}`,'error'));};
+    repoSelect.addEventListener('change',()=>{suggestionsForRepo='';revisionSuggestions=[];refreshRevisionSuggestions(repoSelect.value).catch(e=>setMessage(`Could not load branch/commit suggestions: ${e.message}`,'error'));});
+    const resolvedBox = el('div', 'resolved-box muted');    const resolvedBox = el('div', 'resolved-box muted');
     const dispatchButton = button('Dispatch workflow', 'button primary', onDispatch);
     const refreshButton = button('Refresh / resume polling', 'button secondary', onRefresh);
     const cancelSessionButton = button('Cancel run session', 'button secondary', () => {
@@ -186,12 +198,12 @@ export function startViewer(token, options = {}) {
     const fields = el('div', 'selector-fields');
     fields.append(
       labeled('Consumer repository', repoSelect),
-      labeled('Before revision', baseInput),
-      labeled('After revision', headInput)
+      labeled('Before revision', baseAutocomplete.element),
+      labeled('After revision', headAutocomplete.element)
     );
     const runActions = el('div', 'field-actions');
-    panel.append(fields, beforeSuggestions, afterSuggestions, resolvedBox, el('div', 'field-actions', dispatchButton, refreshButton, cancelSessionButton), runActions);
-    populateRepoSelect(repoSelect).then(() => refreshRevisionSuggestions(repoSelect.value)).catch(() => {});
+    panel.append(fields, resolvedBox, el('div', 'field-actions', dispatchButton, refreshButton, cancelSessionButton), runActions);
+    populateRepoSelect(repoSelect).then(() => refreshRevisionSuggestions(repoSelect.value)).catch(e => setMessage(`Could not load branch/commit suggestions: ${e.message}`,'error'));
 
     async function resolvePair() {
       const fullName = repoSelect.value;
@@ -650,18 +662,27 @@ export function startViewer(token, options = {}) {
     panel.append(el('p', 'muted', 'Open an artifact from GitHub Actions or validate a downloaded artifact ZIP locally.'));
     const repoInput = el('select', 'repo-select');
     const runInput = Object.assign(el('input'), { placeholder: 'Workflow run ID', inputMode: 'numeric', autocomplete: 'off' });
-    runInput.setAttribute('list', 'workflow-run-suggestions');
-    const runSuggestions = el('datalist'); runSuggestions.id = 'workflow-run-suggestions';
     let knownRuns = [];
     let runsForRepo = '';
+    let runRequest = 0;
+    const runAutocomplete = createAutocomplete(runInput, { getSuggestions: () => knownRuns });
     async function refreshRunSuggestions(fullName) {
       if (!fullName) return;
-      const result = await client.apiJson(`/repos/${encodeRepoPath(fullName)}/actions/runs?per_page=100`);
-      knownRuns = (result.workflow_runs || []).map(run => ({ value: String(run.id), label: `#${run.id} · ${run.name || run.display_title || 'Workflow'} · ${run.status || ''} · ${run.created_at || ''}` }));
-      runsForRepo = fullName;
-      renderDatalist(runSuggestions, knownRuns, runInput.value);
+      const request=++runRequest;
+      runAutocomplete.setState('loading');
+      try {
+        const result=await client.apiJson(`/repos/${encodeRepoPath(fullName)}/actions/runs?per_page=100`);
+        if(!Array.isArray(result.workflow_runs))throw new Error('GitHub returned an unexpected workflow-runs response.');
+        if(request!==runRequest||repoInput.value!==fullName)return;
+        knownRuns=result.workflow_runs.filter(x=>x&&x.id!==undefined).map(x=>({value:String(x.id),label:`#${x.id} · ${x.name||x.display_title||'Workflow'} · ${x.status||''} · ${x.created_at||''}`}));
+        runsForRepo=fullName;
+        runAutocomplete.setState(knownRuns.length?'ready':'empty');runAutocomplete.refresh();
+      } catch(error) {
+        if(request===runRequest){runsForRepo='';runAutocomplete.setState('error',error.message);}
+        throw error;
+      }
     }
-    const findButton = button('Find artifacts', 'button primary', findArtifacts);
+    const findButton = button('Find artifacts'    const findButton = button('Find artifacts', 'button primary', findArtifacts);
     const artifactPanel = el('section', 'panel hidden');
     const artifactSelect = el('select', 'artifact-select');
     const loadArtifactButton = button('Load selected artifact', 'button primary', loadArtifact);
@@ -671,8 +692,7 @@ export function startViewer(token, options = {}) {
     const loadZipButton = button('Load local ZIP', 'button secondary', loadZip);
     panel.append(
       el('h2', '', 'From GitHub Actions'),
-      el('div', 'selector-fields', labeled('Repository', repoInput), labeled('Run ID', runInput)),
-      runSuggestions,
+      el('div', 'selector-fields', labeled('Repository', repoInput), labeled('Run ID', runAutocomplete.element)),
       el('div', 'field-actions', findButton),
       artifactPanel,
       el('h2', '', 'From local ZIP'),
@@ -683,22 +703,22 @@ export function startViewer(token, options = {}) {
     let loadContext = null;
     let artifactSearchSequence = 0;
     populateRepoSelect(repoInput, true).then(() => {
-      if (repoInput.value) refreshRunSuggestions(repoInput.value).catch(() => {});
+      if (repoInput.value) refreshRunSuggestions(repoInput.value).catch(e => setMessage(`Could not load workflow run suggestions: ${e.message}`,'error'));
     });
     populateRepoSelect(zipRepoInput, true, true);
     repoInput.addEventListener('change', () => {
       invalidateArtifactSearch();
       runsForRepo = '';
       knownRuns = [];
-      refreshRunSuggestions(repoInput.value).catch(() => {});
+      refreshRunSuggestions(repoInput.value).catch(e => setMessage(`Could not load workflow run suggestions: ${e.message}`,'error'));
     });
-    runInput.addEventListener('input', () => renderDatalist(runSuggestions, knownRuns, runInput.value));
+    refreshRunSuggestionsForMode=()=>{if(repoInput.value&&runsForRepo!==repoInput.value)refreshRunSuggestions(repoInput.value).catch(e=>setMessage(`Could not load workflow run suggestions: ${e.message}`,'error'));};
     openLoadForRun = async (fullName, runId) => {
       setMode('load');
       repoInput.value = fullName;
       runInput.value = String(runId);
       invalidateArtifactSearch();
-      if (runsForRepo !== fullName) await refreshRunSuggestions(fullName).catch(() => {});
+      if (runsForRepo !== fullName) await refreshRunSuggestions(fullName);
       await findArtifacts();
     };
 
@@ -902,18 +922,6 @@ export function startViewer(token, options = {}) {
     }
     if (!select.children.length) {
       select.append(Object.assign(el('option'), { value: '', textContent: 'No eligible repositories visible' }));
-    }
-  }
-
-  function renderDatalist(datalist, suggestions, query = '') {
-    const needle = String(query || '').trim().toLowerCase();
-    datalist.replaceChildren();
-    const matches = !needle ? suggestions : suggestions.filter(item => item.value.toLowerCase().includes(needle) || item.label.toLowerCase().includes(needle));
-    for (const item of matches.slice(0, 100)) {
-      const option = el('option');
-      option.value = item.value;
-      option.label = item.label;
-      datalist.append(option);
     }
   }
 

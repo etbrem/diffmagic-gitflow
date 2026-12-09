@@ -164,3 +164,13 @@ a.button.primary { color: var(--dm-accent-text); }
   outline-offset: 2px;
 }
 .field input::placeholder { color: var(--dm-muted); opacity: 1; }
+
+/* Accessible, touch-friendly autocomplete popovers. */
+.autocomplete{position:relative;width:100%;min-width:0}
+.autocomplete-list{position:absolute;z-index:30;top:calc(100% + 4px);left:0;right:0;max-height:280px;overflow:auto;padding:4px;border:1px solid var(--dm-border);border-radius:8px;background:var(--dm-surface-raised);box-shadow:0 8px 24px #0003}
+.autocomplete-list[hidden],.autocomplete-status[hidden]{display:none}
+.autocomplete-option{display:grid;gap:2px;width:100%;padding:8px 10px;border:0;border-radius:5px;text-align:left;color:var(--dm-text);background:transparent;cursor:pointer}
+.autocomplete-option:hover,.autocomplete-option[aria-selected="true"]{color:var(--dm-text);background:color-mix(in srgb,var(--dm-accent) 16%,var(--dm-surface))}
+.autocomplete-value{font:12px/1.4 ui-monospace,SFMono-Regular,Consolas,monospace;overflow-wrap:anywhere}
+.autocomplete-label{color:var(--dm-muted);font-size:11px;font-weight:400;overflow-wrap:anywhere}
+.autocomplete-status{padding:6px 2px;font-weight:400}
