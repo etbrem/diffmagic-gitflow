@@ -129,7 +129,7 @@ export async function fetchBranchFileMeta(client, fullName, branch, path) {
   return { sha: meta.sha, content: decodeContents(meta) };
 }
 
-export function planInstallBranchWrites({ planFiles, branchFilesByPath, rows }) {
+export function planInstallBranchWrites({ planFiles, branchFilesByPath, rows, allowReplace = false }) {
   const writes = [];
   for (const file of planFiles) {
     const branchFile = branchFilesByPath[file.path];
@@ -143,10 +143,10 @@ export function planInstallBranchWrites({ planFiles, branchFilesByPath, rows }) 
       remoteContent: branchFile.content
     });
     if (comparison.status === 'current') continue;
-    if (comparison.status === 'conflict') {
+    if (comparison.status === 'conflict' && !allowReplace) {
       throw new Error(`Install branch already contains a conflicting ${file.path}. Resolve the branch manually before retrying.`);
     }
-    writes.push({ ...file, mode: 'update', sha: branchFile.sha });
+    writes.push({ ...file, mode: comparison.status === 'conflict' ? 'replace' : 'update', sha: branchFile.sha });
   }
   return writes;
 }
@@ -276,7 +276,8 @@ export async function executeRepositoryInstall(client, fullName, assessment) {
   const branchWrites = planInstallBranchWrites({
     planFiles: plan.files,
     branchFilesByPath,
-    rows: assessment.rows || classifyInstallation({})
+    rows: assessment.rows || classifyInstallation({}),
+    allowReplace: plan.action === 'replace'
   });
   if (!branchWrites.length) {
     if (reusablePull?.html_url) {
