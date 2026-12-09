@@ -116,7 +116,7 @@ export function createReportRenderer({ reportEl, getContext, sourceCache, client
     const repoRow = el('div', 'report-title-row');
     repoRow.append(el('h1', '', data.manifest.input_references.source_repository));
     if (current.run?.id) {
-      const runLink = el('a', 'button secondary', 'Open workflow run');
+      const runLink = el('a', 'button secondary', `Open run ${current.run.id}`);
       runLink.href = `https://github.com/${current.repository.full_name}/actions/runs/${current.run.id}`;
       runLink.target = '_blank';
       runLink.rel = 'noopener noreferrer';
