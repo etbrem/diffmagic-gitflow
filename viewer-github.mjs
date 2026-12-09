@@ -80,6 +80,9 @@ export function createGitHubClient(token, options = {}) {
       throw new Error('GitHub returned an unreadable response (' + response.status + ').');
     }
     if (!response.ok) {
+      if (typeof data?.error === 'string') {
+        throw new Error('Viewer request failed (' + response.status + '): ' + data.error.replace(/_/g, ' ') + '.');
+      }
       if (response.status === 403) {
         throw new Error('GitHub denied access. Confirm the App is installed on this repository and your account can use it.');
       }
