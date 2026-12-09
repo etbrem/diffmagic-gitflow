@@ -29,6 +29,44 @@ def extract_identity_gate(workflow: str) -> str:
     lines = workflow[run_start:end].splitlines()
     return "\n".join(line[10:] if line.startswith("          ") else line for line in lines)
 
+def extract_step_script(workflow: str, step_name: str) -> str:
+    marker = f"- name: {step_name}"
+    start = workflow.index(marker)
+    run_marker = "        run: |\\n"
+    run_start = workflow.index(run_marker, start) + len(run_marker)
+    end = workflow.index("\\n      - name:", run_start)
+    lines = workflow[run_start:end].splitlines()
+    return "\\n".join(line[10:] if line.startswith("          ") else line for line in lines)
+
+
+def run_runtime_guard(script: str, root: Path, cache_hit: str) -> subprocess.CompletedProcess:
+    maven_home = root / "Diffmagic/runtime/apache-maven-3.8.7"
+    python_site = root / "Diffmagic/runtime/python-site-packages"
+    path_file = root / "github-path"
+    env_file = root / "github-env"
+    env = os.environ.copy()
+    env.update({
+        "RUNTIME_HIT": cache_hit,
+        "MAVEN_HOME": str(maven_home),
+        "PYTHON_SITE_PACKAGES": str(python_site),
+        "GITHUB_PATH": str(path_file),
+        "GITHUB_ENV": str(env_file),
+    })
+    return subprocess.run(["bash", "-c", script], cwd=root, env=env, text=True,
+                          stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
+
+
+def prepare_runtime_dependencies(root: Path, include_networkx: bool = True) -> None:
+    maven_bin = root / "Diffmagic/runtime/apache-maven-3.8.7/bin"
+    maven_bin.mkdir(parents=True, exist_ok=True)
+    mvn = maven_bin / "mvn"
+    mvn.write_text("#!/bin/sh\\necho 'Apache Maven 3.8.7'\\n", encoding="utf-8")
+    mvn.chmod(0o755)
+    if include_networkx:
+        package = root / "Diffmagic/runtime/python-site-packages/networkx"
+        package.mkdir(parents=True, exist_ok=True)
+        (package / "__init__.py").write_text("__version__ = '2.8.8'\\n", encoding="utf-8")
+
 
 def run_gate(script: str, repository: str, sha: str) -> subprocess.CompletedProcess:
     env = os.environ.copy()
@@ -65,6 +103,12 @@ def main() -> None:
     assert "DIFFMAGIC_RUNTIME_IMAGE" not in run_workflow
     assert "cargo build" not in run_workflow and "mvn package" not in run_workflow
     assert "mvn -B -q exec:java" in run_workflow
+    assert "apt-get update" not in run_workflow and "apt-get install" not in run_workflow
+    assert "python3 -m pip install" not in run_workflow
+    assert "apache-maven-3.8.7-bin.tar.gz" not in run_workflow
+    assert "networkx==2.8.8" not in run_workflow
+    assert "runtime-scripts-cache" in run_workflow and "runtime-scripts-cache" in install_workflow
+    assert "python3 -m pip install" in install_workflow and "apache-maven-3.8.7-bin.tar.gz" in install_workflow
     for path in (
         "Diffmagic/difftastic_for_diffmagic/target/release/difft",
         "Diffmagic/diffmagic/diffmagicmaven/target/classes",
@@ -81,8 +125,8 @@ def main() -> None:
         .replace("steps.source.outputs.java_revision", "steps.source-revisions.outputs.java_revision")
         .replace("steps.maven.outputs.version", "steps.maven-version.outputs.version")
         .replace(".diffmagic-central/pom.xml", "pom.xml"))
-    assert len(run_keys) == 2 and len(install_keys) >= 2
-    assert [normalize(x) for x in run_keys] == install_keys[:2], "compiled cache key formulas differ from install workflow"
+    assert len(run_keys) == 4 and len(install_keys) == 4
+    assert [normalize(x) for x in run_keys] == install_keys, "runtime/script/compiled cache key formulas differ from install workflow"
 
     guard = extract_cache_guard(run_workflow)
     with tempfile.TemporaryDirectory() as tmp:
@@ -95,6 +139,19 @@ def main() -> None:
         hit = run_guard(guard, root, "true", "true")
         assert hit.returncode == 0, hit.stdout
         assert "difft test binary" in hit.stdout
+    runtime_guard = extract_step_script(run_workflow, "Fail clearly if runtime dependency cache is unavailable")
+    with tempfile.TemporaryDirectory() as tmp:
+        root = Path(tmp)
+        miss = run_runtime_guard(runtime_guard, root, "false")
+        assert miss.returncode != 0 and "runtime dependency cache miss" in miss.stdout
+        prepare_runtime_dependencies(root, include_networkx=False)
+        missing_networkx = run_runtime_guard(runtime_guard, root, "true")
+        assert missing_networkx.returncode != 0, missing_networkx.stdout
+        prepare_runtime_dependencies(root, include_networkx=True)
+        hit = run_runtime_guard(runtime_guard, root, "true")
+        assert hit.returncode == 0, hit.stdout
+        assert str(root / "Diffmagic/runtime/apache-maven-3.8.7/bin") in (root / "github-path").read_text()
+        assert "PYTHONPATH=" in (root / "github-env").read_text()
     gate = extract_identity_gate(run_workflow)
     good_sha = "0123456789abcdef0123456789abcdef01234567"
     good_repo = "etbrem/diffmagic-gitflow"
@@ -112,7 +169,7 @@ def main() -> None:
         assert needle in run_workflow, needle
     for forbidden in ("github.workflow_sha", "python3 .github/scripts/", "bash .github/scripts/"):
         assert forbidden not in run_workflow, forbidden
-    print("Cache contract passed: exact key formulas/paths, no restore fallback, both miss guards fail early, cache-hit validation succeeds, workflow identity gate fails closed on empty/invalid identity.")
+    print("Cache contract passed: runtime/script/compiled cache keys match, comparison has no package installation or build fallback, runtime and compiled cache misses fail clearly, cache-hit validation succeeds, workflow identity gate fails closed on empty/invalid identity.")
 
 
 if __name__ == "__main__":
