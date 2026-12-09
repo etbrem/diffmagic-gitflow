@@ -153,4 +153,11 @@ This is INCOMPLETE: Check Run creation and same-attempt update were exercised li
 5. Direct artifact ZIP retrieval after redirect: VERIFIED from the Pages origin.
 6. ZIP parsing and immutable source retrieval from Pages origin: VERIFIED.
 7. Check Run via caller GITHUB_TOKEN: INCOMPLETE; created/updated live with a placeholder viewer URL, never with a real viewer URL.
-8. Report projection mapper and production report viewer: DESIGN-ONLY.
+8. Minimal report viewer implementation: in progress on `viewer/minimal-report`; not deployed, and consumer-repository browser artifact access is not verified.
+
+
+## Minimal viewer POC status
+
+The minimal browser viewer is implemented on the `viewer/minimal-report` feature branch under `proof/`. It adapts the current schema-v2 artifact in memory; it does not require a new `report.json`, backend, or producer-workflow change. It uses the existing OAuth/PKCE exchange and user token, then retrieves repository-scoped Actions artifacts and immutable source revisions. The viewer validates the GitHub artifact metadata, ZIP digest (when supplied), manifest identity and all manifest payload checksums before rendering. See [VIEWER_IMPLEMENTATION.md](VIEWER_IMPLEMENTATION.md).
+
+This is not yet deployed to `gh-pages`. The earlier fixed central-repository fixture does not prove consumer-repository access. The browser OAuth acceptance test for `etbrem/tmptest` remains outstanding; do not describe it as passed until exercised from the deployed Pages origin.
