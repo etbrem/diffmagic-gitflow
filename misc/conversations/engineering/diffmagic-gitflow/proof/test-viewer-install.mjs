@@ -25,7 +25,11 @@ check(buildMatureInstallPlan({ rows: missing }).action === 'install', 'plan-miss
 
 const current = classifyInstallation({ [target]: template });
 check(current[0].file.status === 'current', 'classify-current', 'detects matching workflow');
-check(buildMatureInstallPlan({ rows: current }).action === 'noop', 'plan-current-noop', 'current target is noop');
+const currentPlan = buildMatureInstallPlan({ rows: current });
+check(currentPlan.action === 'reinstall', 'plan-current-reinstall', 'already-current target remains explicitly installable');
+check(currentPlan.allowed && currentPlan.reason === 'already-current', 'plan-current-confirmable', 'already-installed workflow can enter confirmation path');
+check(canAutoInstall(current), 'allow-current-install-action', 'current installation is not disabled by install eligibility');
+
 
 const conflict = classifyInstallation({ [target]: 'different: true\n' });
 check(!buildMatureInstallPlan({ rows: conflict }).allowed, 'plan-conflict-blocked', 'conflict blocks install');
