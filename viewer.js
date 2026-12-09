@@ -410,11 +410,14 @@ export function startViewer(token, options = {}) {
     const appResults = el('div', 'setup-results');
     installButton.disabled = true;
 
-    refreshCacheButton.disabled = true;
     const results = el('div', 'install-results');
     const cacheResults = el('div', 'install-results');
     async function runAppCheck() {
       const fullName = repoSelect.value;
+      if (!fullName) {
+        setMessage('Select a repository before checking app installation and permissions.', 'warning');
+        return;
+      }
       try {
         appCheckButton.disabled = true;
         appResults.replaceChildren(el('p', 'muted', 'Checking GitHub App installation and permissions…'));
@@ -461,7 +464,7 @@ export function startViewer(token, options = {}) {
     let cacheDispatchInFlight = false;
 
     function setupBlockMessage(setup) {
-      return `${setup.problems.map(problem => problem.message).join(' ')} Open the Setup tab to resolve app setup.`;
+      return `${setup.problems.map(problem => problem.message).join(' ')} Resolve the GitHub App setup in the section above, then re-check.`;
     }
 
     repoSelect.addEventListener('change', () => {
@@ -469,7 +472,6 @@ export function startViewer(token, options = {}) {
       lastAssessment = null;
       installButton.disabled = true;
 
-      refreshCacheButton.disabled = true;
       results.replaceChildren();
       cacheResults.replaceChildren();
       appResults.replaceChildren();
@@ -630,14 +632,67 @@ export function startViewer(token, options = {}) {
       } finally {
         cacheDispatchInFlight = false;
         const trackedCacheSession = validateCacheSession(loadCacheSession());
-        refreshCacheButton.disabled = !trackedCacheSession || trackedCacheSession.fullName !== repoSelect.value;
+        void trackedCacheSession;
+      }
+    }
+
+    async function refreshLatestCacheStatus(fullName) {
+      try {
+        setMessage('Checking the latest cache-preparation run…', 'info');
+        refreshCacheButton.disabled = true;
+        const slug = encodeRepoPath(fullName);
+        const workflowList = await client.apiJson(`/repos/${slug}/actions/workflows?per_page=100`);
+        const workflow = (workflowList.workflows || []).find(item => item.path === TARGET_WORKFLOW_PATH);
+        if (!workflow) {
+          cacheResults.replaceChildren(el('p', 'warning', 'The Diffmagic consumer workflow is not installed in this repository.'));
+          setMessage('Install the workflow before checking image preparation.', 'warning');
+          return;
+        }
+        const runList = await client.apiJson(`/repos/${slug}/actions/workflows/${workflow.id}/runs?event=workflow_dispatch&per_page=100`);
+        const runs = (runList.workflow_runs || []).filter(run =>
+          String(run.display_title || run.name || '').includes('diffmagic-req-')
+        );
+        for (const run of runs) {
+          const jobsPayload = await client.apiJson(`/repos/${slug}/actions/runs/${run.id}/jobs?per_page=100`);
+          const cacheJob = (jobsPayload.jobs || []).find(job =>
+            /build-consumer-cache/i.test(String(job.name || ''))
+          );
+          if (!cacheJob) continue;
+          cacheResults.replaceChildren();
+          const completed = run.status === 'completed';
+          const succeeded = completed && run.conclusion === 'success' && cacheJob.conclusion === 'success';
+          const detail = `Latest image preparation: run ${run.id} · ${run.status || 'unknown'} · ${run.conclusion || 'pending'}; cache job ${cacheJob.status || 'unknown'} · ${cacheJob.conclusion || 'pending'}.`;
+          cacheResults.append(el('p', succeeded ? 'setup-success' : (completed ? 'warning' : 'muted'), detail));
+          if (run.html_url && isGithubHttpsUrl(run.html_url)) {
+            const link = el('a', 'button secondary', 'Open Actions run');
+            link.href = run.html_url; link.target = '_blank'; link.rel = 'noopener noreferrer';
+            cacheResults.append(link);
+          }
+          setMessage(
+            succeeded ? `Image preparation succeeded for ${fullName}.` :
+              (completed ? `Latest image preparation did not succeed for ${fullName}.` : `Image preparation is ${run.status || 'in progress'} for ${fullName}.`),
+            succeeded ? 'success' : (completed ? 'warning' : 'info')
+          );
+          return;
+        }
+        cacheResults.replaceChildren(el('p', 'muted', 'No cache-preparation run was found in the latest 100 workflow-dispatch runs.'));
+        setMessage('No previous image-preparation run was found. Use Prepare Image to start one.', 'warning');
+      } catch (error) {
+        cacheResults.replaceChildren(el('p', 'warning', error.message));
+        setMessage(`Could not check image preparation status: ${error.message}`, 'error');
+      } finally {
+        refreshCacheButton.disabled = false;
       }
     }
 
     async function refreshCacheStatus() {
       const session = validateCacheSession(loadCacheSession());
+      if (!repoSelect.value) {
+        setMessage('Select a repository before refreshing image preparation status.', 'warning');
+        return;
+      }
       if (!session) {
-        setMessage('No cache build has been dispatched from this viewer session.', 'warning');
+        await refreshLatestCacheStatus(repoSelect.value);
         return;
       }
       if (session.fullName !== repoSelect.value) {
@@ -712,7 +767,6 @@ export function startViewer(token, options = {}) {
         const target = assessment.rows[0];
         const cacheSession = validateCacheSession(loadCacheSession());
 
-        refreshCacheButton.disabled = !cacheSession || cacheSession.fullName !== fullName;
         setMessage(
           `Install analysis for ${fullName}: target ${target.file.status}; ${assessment.inventory.length} workflow file(s) inventoried.`,
           'info'
