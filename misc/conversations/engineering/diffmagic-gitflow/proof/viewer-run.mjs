@@ -11,6 +11,10 @@ import { encodeRepoPath } from './viewer-github.mjs';
 
 export const RUN_TITLE_PREFIX = 'diffmagic-req-';
 export const DEFAULT_CORRELATION_TIMEOUT_MS = 15 * 60 * 1000;
+export const DEFAULT_CORRELATION_POLL_INITIAL_MS = 1000;
+export const DEFAULT_CORRELATION_POLL_MAX_MS = 10000;
+export const DEFAULT_RUN_TRACKING_TIMEOUT_MS = 60 * 60 * 1000;
+export const DEFAULT_RUN_STATUS_POLL_MS = 5000;
 
 export function createRequestId() {
   const bytes = new Uint8Array(8);
@@ -64,8 +68,11 @@ export function correlateDispatchedRun({
 }) {
   const timeoutMs = session.correlationTimeoutMs || DEFAULT_CORRELATION_TIMEOUT_MS;
   const dispatchedAtMs = Date.parse(session.dispatchedAt);
-  if (Number.isFinite(dispatchedAtMs) && nowMs - dispatchedAtMs > timeoutMs) {
-    throw new Error(`Timed out waiting for workflow run (${Math.round(timeoutMs / 60000)} minutes).`);
+  const correlationStartedAtMs = Date.parse(session.correlationStartedAt || session.dispatchedAt);
+  if (Number.isFinite(correlationStartedAtMs) && nowMs - correlationStartedAtMs > timeoutMs) {
+    const error = new Error(`Timed out waiting for workflow run (${Math.round(timeoutMs / 60000)} minutes). Refresh to retry discovery; the saved dispatch will not be repeated.`);
+    error.code = 'RUN_DISCOVERY_TIMEOUT';
+    throw error;
   }
 
   if (session.workflowRunId) {
@@ -271,23 +278,25 @@ export async function dispatchConsumerWorkflow(client, fullName, options) {
   return { ...prepared, ...posted };
 }
 
-export async function fetchWorkflowRun(client, fullName, runId) {
-  return client.apiJson(`/repos/${encodeRepoPath(fullName)}/actions/runs/${encodeURIComponent(String(runId))}`);
+export async function fetchWorkflowRun(client, fullName, runId, { signal } = {}) {
+  return client.apiJson(`/repos/${encodeRepoPath(fullName)}/actions/runs/${encodeURIComponent(String(runId))}`, { signal });
 }
 
-export async function listRecentDispatchRuns(client, fullName, createdAfterIso, workflowId) {
+export async function listRecentDispatchRuns(client, fullName, createdAfterIso, workflowId, { signal } = {}) {
   const slug = encodeRepoPath(fullName);
-  const q = new URLSearchParams({ event: 'workflow_dispatch', per_page: '30' });
+  const q = new URLSearchParams({ event: 'workflow_dispatch', per_page: '100' });
   if (createdAfterIso) q.set('created', `>=${createdAfterIso}`);
-  if (workflowId) q.set('workflow_id', String(workflowId));
-  const page = await client.apiJson(`/repos/${slug}/actions/runs?${q}`);
+  const endpoint = workflowId
+    ? `/repos/${slug}/actions/workflows/${encodeURIComponent(String(workflowId))}/runs`
+    : `/repos/${slug}/actions/runs`;
+  const page = await client.apiJson(`${endpoint}?${q}`, { signal });
   return page.workflow_runs || [];
 }
 
-export async function resolveTrackedRun(client, session) {
+export async function resolveTrackedRun(client, session, { signal, nowMs = Date.now() } = {}) {
   if (session.workflowRunId) {
     try {
-      const run = await fetchWorkflowRun(client, session.fullName, session.workflowRunId);
+      const run = await fetchWorkflowRun(client, session.fullName, session.workflowRunId, { signal });
       return { run, method: 'persisted-run-id', runs: [run] };
     } catch (error) {
       if (String(error.message).includes('not found')) {
@@ -296,15 +305,113 @@ export async function resolveTrackedRun(client, session) {
       throw error;
     }
   }
-  const runs = await listRecentDispatchRuns(client, session.fullName, session.dispatchedAt, session.workflowId);
+  const runs = await listRecentDispatchRuns(client, session.fullName, session.dispatchedAt, session.workflowId, { signal });
   const { run, method } = correlateDispatchedRun({
     runs,
     session,
     workflowId: session.workflowId,
     dispatchRef: session.dispatchRef,
-    dispatchRefSha: session.dispatchRefSha
+    dispatchRefSha: session.dispatchRefSha,
+    nowMs
   });
   return { run, method, runs };
+}
+
+function throwIfAborted(signal) {
+  if (!signal?.aborted) return;
+  const error = new Error('Run tracking was cancelled.');
+  error.name = 'AbortError';
+  throw error;
+}
+
+function waitForDelay(ms, signal) {
+  throwIfAborted(signal);
+  return new Promise((resolve, reject) => {
+    const timer = setTimeout(done, ms);
+    function done() {
+      signal?.removeEventListener('abort', abort);
+      resolve();
+    }
+    function abort() {
+      clearTimeout(timer);
+      signal?.removeEventListener('abort', abort);
+      const error = new Error('Run tracking was cancelled.');
+      error.name = 'AbortError';
+      reject(error);
+    }
+    signal?.addEventListener('abort', abort, { once: true });
+  });
+}
+
+export function isRetryableGithubError(error) {
+  const status = Number(error?.status);
+  return error?.rateLimited === true || status === 429 || status >= 500 || error?.name === 'TypeError';
+}
+
+/**
+ * Poll only for run discovery. A successful dispatch is never repeated here.
+ * The request marker, workflow, event, ref, SHA and dispatch timestamp remain
+ * the correlation constraints on every attempt.
+ */
+export async function waitForTrackedRun(client, session, options = {}) {
+  const signal = options.signal;
+  const now = options.now || Date.now;
+  const sleep = options.sleep || waitForDelay;
+  const timeoutMs = options.timeoutMs ?? session.correlationTimeoutMs ?? DEFAULT_CORRELATION_TIMEOUT_MS;
+  const startedAtMs = Date.parse(session.correlationStartedAt || session.dispatchedAt);
+  if (!Number.isFinite(startedAtMs)) throw new Error('The saved dispatch timestamp is invalid.');
+  if (session.workflowRunId) return resolveTrackedRun(client, session, { signal, nowMs: now() });
+
+  let intervalMs = options.initialIntervalMs ?? DEFAULT_CORRELATION_POLL_INITIAL_MS;
+  const maxIntervalMs = options.maxIntervalMs ?? DEFAULT_CORRELATION_POLL_MAX_MS;
+  let lastRetryableError = null;
+  while (true) {
+    throwIfAborted(signal);
+    const remainingMs = startedAtMs + timeoutMs - now();
+    if (remainingMs <= 0) {
+      const error = new Error(`Timed out waiting for workflow run (${Math.round(timeoutMs / 60000)} minutes)${lastRetryableError ? `; last GitHub error: ${lastRetryableError.message}` : ''}. Refresh to retry discovery; the saved dispatch will not be repeated.`);
+      error.code = 'RUN_DISCOVERY_TIMEOUT';
+      throw error;
+    }
+    try {
+      const result = await resolveTrackedRun(client, session, { signal, nowMs: now() });
+      if (result.run) return result;
+    } catch (error) {
+      if (!isRetryableGithubError(error)) throw error;
+      lastRetryableError = error;
+    }
+    const delayMs = Math.min(lastRetryableError?.retryAfterMs || intervalMs, remainingMs);
+    await sleep(delayMs, signal);
+    intervalMs = Math.min(maxIntervalMs, Math.max(intervalMs + 1, Math.ceil(intervalMs * 1.7)));
+  }
+}
+
+/** Continue polling an already-discovered run independently until it completes. */
+export async function waitForRunCompletion(client, session, initialRun, options = {}) {
+  const signal = options.signal;
+  const now = options.now || Date.now;
+  const sleep = options.sleep || waitForDelay;
+  const timeoutMs = options.timeoutMs ?? DEFAULT_RUN_TRACKING_TIMEOUT_MS;
+  const startedAtMs = now();
+  const pollIntervalMs = options.pollIntervalMs ?? DEFAULT_RUN_STATUS_POLL_MS;
+  let run = initialRun;
+  let lastRetryableError = null;
+  while (run.status !== 'completed') {
+    throwIfAborted(signal);
+    if (now() - startedAtMs >= timeoutMs) {
+      throw new Error(`Stopped automatic status tracking after ${Math.round(timeoutMs / 60000)} minutes. Run ${run.id} remains saved; use Refresh to resume.`);
+    }
+    await sleep(lastRetryableError?.retryAfterMs || pollIntervalMs, signal);
+    try {
+      run = await fetchWorkflowRun(client, session.fullName, session.workflowRunId, { signal });
+      lastRetryableError = null;
+      options.onUpdate?.(run);
+    } catch (error) {
+      if (!isRetryableGithubError(error)) throw error;
+      lastRetryableError = error;
+    }
+  }
+  return run;
 }
 
 export function saveRunSession(session) {
