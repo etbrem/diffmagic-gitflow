@@ -33,6 +33,10 @@ function corsPreflight(request, env) {
 
 export default {
   async fetch(request, env) {
+    if (new URL(request.url).pathname !== "/exchange") {
+      return json({ error: "not_found" }, 404);
+    }
+
     if (request.method === "OPTIONS") {
       return corsPreflight(request, env);
     }
