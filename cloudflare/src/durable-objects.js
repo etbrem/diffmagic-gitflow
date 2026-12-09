@@ -92,7 +92,7 @@ export class SessionState extends DurableObject {
     record.csrfHash = null;
     record.idempotency = {};
     await this.ctx.storage.put("session", record);
-    if (status === "revoked") await this.ctx.storage.deleteAll();
+    await this.ctx.storage.deleteAll();
   }
 
   async activeRecord(now, touch = true) {
