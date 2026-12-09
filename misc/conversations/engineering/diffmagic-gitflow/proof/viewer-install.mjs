@@ -4,7 +4,7 @@ import {
   CENTRAL_WORKFLOW_SHA,
   CONSUMER_WORKFLOW_FILENAME,
   REUSABLE_WORKFLOW_PATH
-} from './viewer-config.mjs';
+} from './viewer-config.mjs?v=22d84a0417aa8adf1b68e976587194b430af2d80';
 
 export const TARGET_WORKFLOW_PATH = `.github/workflows/${CONSUMER_WORKFLOW_FILENAME}`;
 export const INSTALL_BRANCH_PREFIX = 'diffmagic/install-';
