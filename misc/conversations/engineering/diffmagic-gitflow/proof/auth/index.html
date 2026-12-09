@@ -1,0 +1,24 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><title>Diffmagic POC sign-in</title>
+<meta name="viewport" content="width=device-width,initial-scale=1"><meta name="referrer" content="no-referrer"></head>
+<body style="font-family:system-ui;max-width:42rem;margin:2rem auto">
+<h1>Diffmagic viewer POC: sign in with GitHub</h1>
+<p>Proof of concept only. Uses the GitHub App <code>diffmagic-viewer-poc</code> (read-only: actions, contents, metadata), the web flow with <code>state</code> and PKCE S256, and an exchange-only Worker. The token is kept in page memory only and is never stored.</p>
+<button id="go">Sign in with GitHub</button> <button id="out">Clear session</button>
+<pre id="log"></pre>
+<script type="module">
+import { CLIENT_ID, REDIRECT_URI, AUTHORIZE_URL } from "./auth-config.js";
+const b64url = (buf) => btoa(String.fromCharCode(...new Uint8Array(buf))).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+const rand = (n) => b64url(crypto.getRandomValues(new Uint8Array(n)));
+document.getElementById("out").onclick = () => { sessionStorage.clear(); document.getElementById("log").textContent = "Session cleared."; };
+document.getElementById("go").onclick = async () => {
+  const state = rand(32);
+  const verifier = rand(64); // 86 chars, unreserved alphabet
+  const challenge = b64url(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(verifier)));
+  sessionStorage.setItem("dm_oauth_state", state);
+  sessionStorage.setItem("dm_oauth_verifier", verifier);
+  const u = new URL(AUTHORIZE_URL);
+  u.search = new URLSearchParams({ client_id: CLIENT_ID, redirect_uri: REDIRECT_URI, state, code_challenge: challenge, code_challenge_method: "S256" }).toString();
+  location.assign(u.toString());
+};
+</script></body></html>

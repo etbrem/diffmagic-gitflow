@@ -1,121 +1,118 @@
 # Progress
 
-**Status:** PR #2 remains open, draft and unmerged. The cache-first workflow is implemented and validated in GitHub Actions run [48134729264](https://github.com/etbrem/diffmagic-gitflow/actions/runs/48134729264) (#28). Both compiled-product caches were restored; both source-checkout steps and both build steps were skipped. The Kafka pipeline, exact-output validation, artifact staging and upload all succeeded.
+**Current status (2026-12-09):** The repository is public. PR #2 (issue-comment bootstrap), PR #9 (self-checkout fix) and PR #10 (slash-ref smoke fix) are merged into `main` (head `421cb0a`). PR #4 (this documentation PR) is open as a draft with its base retargeted to `main`; it is no longer based on PR #2. Pages is a working auth/artifact-access POC, not a finished report viewer: sign-in, artifact download and ZIP/Contents retrieval are proven, while the projection mapper and report viewer are design-only.
 
-## Completed
+Labels used below and throughout these docs: VERIFIED (live evidence exists), INCOMPLETE (partly verified), DESIGN-ONLY (not implemented).
 
-- [x] Public installation inputs are identified: Java/Python source revision `aa35f2546c879a247102c7b7365a818cab32f572`, customized Difftastic `diffmagic` branch revision `c83b1885c57b4fa3ff568e78a789f1ec072904dd`, and pinned change_viewer fixture `e726e9a64ebe5a889d9015d28ce3e6665394c279`.
-- [x] Only the required `change_viewer/diff-files/` fixture subtree is fetched; no change_viewer application or submodules are built.
-- [x] Artifact validation requires exactly seven non-empty files directly under `Diffmagic/difftastic_for_diffmagic/Files/`: `lhs.json`, `rhs.json`, `result.txt`, `log.txt`, `diff_components.json`, `diff_nodes.json`, and `precomputed_diffs.json`. The unrelated `output.json` is not required.
-- [x] Pre-run cleanup removes those seven products so stale files cannot satisfy validation.
-- [x] Artifact staging includes only the seven outputs, `input-diff.patch`, `provenance.txt`, and `manifest.json`. The identity is based on normalized GNU `diff lhs rhs` output; the full SHA-256 and nine file checksums are recorded in the manifest.
-- [x] Run [48129469327](https://github.com/etbrem/diffmagic-gitflow/actions/runs/48129469327) (#21) passed and its artifact was downloaded and inspected: exactly 10 files, all nine manifest checksums correct, no `output.json`, source trees or `.git`.
-- [x] Added persistent GitHub Actions caches for the customized Difftastic executable and Maven compiled outputs. Maven dependencies are cached separately by setup-java.
-- [x] Reordered the workflow to resolve source revisions and restore build caches before any upstream source checkout. On a cache hit, it does not clone/checkout Java or Difftastic source and skips both builds. It downloads only the three small runtime scripts at the exact source revisions and still checks out the pinned fixture subtree.
-- [x] Preserved the existing exact cache keys so previously saved cache entries remain reusable; no broad restore-key fallback is used.
-- [x] Fixed workflow expression escaping, the Maven project/POM path, and shell command-substitution in the artifact summary.
-- [x] Run [48134729264](https://github.com/etbrem/diffmagic-gitflow/actions/runs/48134729264) (#28) passed with the final workflow revision. Difftastic and Maven compiled-output caches both hit; source checkout and build steps were skipped; the Kafka pipeline and artifact upload succeeded.
-- [x] Downloaded and inspected the run #28 artifact: exactly 10 files (seven outputs, patch, provenance, manifest), nine of nine checksums correct, no `output.json`, no source trees or `.git`. The artifact name was `diffmagic-f7874c544ec8fefc`.
-- [x] The workflow summary now prints the artifact name, staging directory and run URL correctly.
+## Repository and PR state
 
-## Cache-first workflow behavior
+- Repository: `etbrem/diffmagic-gitflow`, public; default branch `main`.
+- PR #2: `gitflow/issue-comment-bootstrap`, merged into `main`.
+- PR #9: `fix/self-checkout-central`, merged into `main`.
+- PR #10: `fix/install-smoke-main-safe`, merged into `main`.
+- PR #4: `docs/manual-install-github-pages`, open draft; base `main`, not stacked.
+- Branch head SHAs go stale; re-check branches, PRs and checks at the start of each session. `main` was rewritten once (no tree changes) to replace an author email on three merge commits; see the mapping note in [LIVE_TESTS.md](LIVE_TESTS.md). `main` head is `421cb0a`.
+- At the 2026-12-08 inspection, PR #2 changed 15 files and PR #4 changed 8 documentation files.
+- No issue comments, PR conversation comments, submitted reviews or inline review threads were returned for either PR at that time.
+- The head commits had zero Check Runs and no workflow runs returned by the commit/event lookup at that time.
+- The only open issue returned at that time was #1, “Bootstrap Diffmagic installation and issue-comment Gitflow”.
 
-1. Check out this Gitflow repository for the workflow, tests and authoritative root `pom.xml`.
-2. Install runtime/build prerequisites and set up Java 21 and Rust 1.75.0.
-3. Resolve the current public Difftastic `diffmagic` branch SHA with `git ls-remote`; use the pinned Java source SHA.
-4. Restore the Difftastic executable and Maven compiled-output caches.
-5. On cache misses only, fetch the exact upstream source commit and build it. On hits, source checkout and build steps are skipped.
-6. Assemble the minimal runtime by downloading `diffmagic.sh`, `novel_components.py` and `precompute_diffs.py` at the exact recorded SHAs. Install the root POM and recreate the known WSL absolute-path compatibility symlink.
-7. Sparse-check out only the pinned `change_viewer/diff-files/` fixture subtree, run the Kafka pipeline, validate exact outputs and upload the curated artifact.
+Do not merge PR #4 or change its base away from `main`.
 
-Run #28 logs show:
-- Difftastic cache restored from the existing `difftastic-release-v1` key.
-- Maven compiled outputs restored from the existing `maven-build-v1` key.
-- `Checkout Difftastic source on cache miss`, `Build customized Difftastic`, `Checkout Java source on cache miss`, and `Build Java/Maven project` were all skipped.
-- The only upstream repository clone was the sparse `change_viewer` fixture checkout; the three runtime scripts were fetched individually.
-- Provenance records both cache-hit booleans as `true`.
+## Existing execution implementation (read-only reference)
 
-## Remaining work (outside this artifact/cache task)
+PR #2 (merged) contains the current cache-backed reusable workflow, input materializer and artifact staging. It exposes `lhs`, `rhs`, `before`, `after`, required `source_repository`, optional `artifact_prefix`, and outputs `artifact_name`, `artifact_path`, `artifact_run_url`.
 
-- [ ] Replace the customized Difftastic Rust code's hardcoded Windows/WSL absolute JSON path with a portable path.
-- [ ] Improve failure propagation: Java currently logs subprocess failures as warnings and may return success; the shell wrapper does not reliably propagate individual `difft` failures. The artifact validator catches missing/empty products but does not prove semantic correctness.
-- [ ] Test added/deleted/empty-side cases and compare semantic outputs against expected results.
-- [ ] Build and inspect the minimal multi-stage runtime image; prove it contains no source/build leftovers and runs without cloning or compilation.
-- [ ] Exercise the issue-comment workflow end to end only after its production runtime gate is legitimately removed. Comment delivery is not yet verified.
+The existing artifact has seven raw pipeline outputs, `input-diff.patch`, `provenance.txt` and `manifest.json`. The raw outputs are not a viewer payload. Do not modify the execution workflow, materializer, staging script, Java, Difftastic, Python or shell pipeline during the current design phase.
 
-## Gates
+## Consumer integration findings
 
-- **G1 — public source inputs:** USER-VALIDATED locally and reproduced in CI using pinned public revisions.
-- **G2 — build and Kafka smoke pipeline:** PASSED in run #28 using restored build caches.
-- **G3 — curated artifact publication:** PASSED in runs #21 and #28; run #28 artifact independently downloaded and inspected.
-- **G4 — portable runtime path:** NOT PASSED; the existing WSL absolute-path workaround remains.
-- **G5 — failure propagation and broader semantic edge cases:** NOT PASSED.
-- **G6 — runtime image:** DEFERRED.
-- **G7 — issue-comment execution:** BOOTSTRAPPED BUT DELIBERATELY GATED.
+- [x] Manual caller workflow remains the accepted first-release installation model.
+- [x] The central reusable workflow must be hosted in a public repository for public consumers; this repository is now public. A dedicated release repo/tag/SHA-pin policy is still undecided.
+- [x] A concrete caller template is documented in DISTRIBUTION.md using the inspected workflow_call input contract.
+- [x] Same-repository PRs are the only proposed first-release scope. Fork PRs are skipped because the current input contract uses one source_repository for both SHAs and fork PR tokens are read-only by default.
+- [x] The caller-context support-file blocker was resolved by the self-checkout fix in PR #9 (merged): `job.workflow_repository`/`job.workflow_sha` are checked out into `.diffmagic-central` with a fail-closed identity gate. VERIFIED by the positive/negative runs in [LIVE_TESTS.md](LIVE_TESTS.md); the empty/malformed gate is covered by a contract test only, and GHES is unsupported.
+- [x] Exact artifact discovery is run-scoped and name/attempt-bound, not “latest artifact for PR”.
+- [x] Check Run creation/update is INCOMPLETE: created and updated live with a placeholder viewer URL; never yet published with a real viewer URL. See [LIVE_TESTS.md](LIVE_TESTS.md).
+- [ ] Decide a dedicated release repo/tag/SHA-pin policy for third-party consumers (simpler now that the repo is public).
+
+## Consumer integration proof/design work added (2026-12-09)
+
+- [x] [BROWSER_PROOF.md](BROWSER_PROOF.md): executable, isolated Pages-origin proof for a harmless artifact, redirect/CORS/ZIP extraction and immutable Contents reads. VERIFIED for the artifact/redirect/ZIP/Contents path from `http://127.0.0.1` and from the real Pages origin `https://etbrem.github.io/diffmagic-gitflow/artifact-proof.html`; the two-authorized-users, unauthorized-user and revocation rows remain UNPROVEN/DEFERRED. See [LIVE_TESTS.md](LIVE_TESTS.md).
+- [x] [proof/artifact-proof.html](proof/artifact-proof.html): dependency-free static harness served from the Pages `gh-pages` branch. It calls `api.github.com` directly, keeps tokens in memory only, follows the browser redirect, parses the ZIP in memory and logs observable status/headers. The exchange-only auth flow is implemented via `proof/auth/`.
+- [x] [REPORT_SCHEMA.md](REPORT_SCHEMA.md): field-level audit of source-bearing raw fields (`content`, `component_name`, `edge_label`, `edge_label_full`, `java_id`, `type`), a versioned bounded allowlist, the empty-output case and a source-free example derived from `funcRename`. The projection mapper remains DESIGN-ONLY (not implemented).
+- [x] [CHECK_RUN_PUBLISHER.md](CHECK_RUN_PUBLISHER.md): caller-owned publisher design using `artifact_name` + exact run ID/attempt, `actions: read` + `checks: write`, exact viewer `details_url`, job-summary fallback and fork skipping. INCOMPLETE: created/updated live with a placeholder viewer URL only.
+- [x] [SELF_CHECKOUT_PROPOSAL.md](SELF_CHECKOUT_PROPOSAL.md): IMPLEMENTED in PR #9 and merged. Uses `job.workflow_repository`/`job.workflow_sha`, fails closed when unavailable, and does not treat caller-supplied pins as equivalent. GHES remains unsupported and untested.
+- [ ] Implement and test the source-free projection mapper and its canary/limits tests.
+- [ ] Publish a Check Run with a real viewer URL (currently INCOMPLETE).
+- [ ] Run the deferred tests tracked in [LIVE_TESTS.md](LIVE_TESTS.md): second-account access denial, fork-PR skip, deliberate publish failure, expired-artifact handling.
+
+## Review-fix pass (2026-12-09, second pass)
+
+- [x] Browser proof no longer logs source text: `TextDecoder` previews removed from ZIP extraction and Contents reads; logs carry only names, byte counts and SHA-256 hashes. Verified with `grep -nE "TextDecoder|preview" artifact-proof.html` (no matches).
+- [x] ZIP parsing/limits moved to `proof/zip-guard.mjs`: duplicate entry names rejected; actual compressed/decompressed bytes counted while streaming; downloaded ZIP capped before/while buffering. `BROWSER_PROOF.md` lists each limit and value.
+- [x] Added local Node checks `proof/test-zip-guard.mjs` (built-ins only) covering valid ZIP, duplicate names, forged small declared size that inflates past the limit, and oversized download. All checks pass locally; this is **not** a browser or GitHub test.
+- [x] `REPORT_SCHEMA.md` now separates `empty_analysis` (input changed, no components) from `empty_input` (verified zero changed files) and derives changed-file metadata from trusted base/head name-status data, with `changed_files: null` when unavailable.
+- [x] `CHECK_RUN_PUBLISHER.md` writes the job summary in a resolve step before any Checks call, adds a safety net and explicit failure capture, and makes publishing idempotent via list/PATCH-before-POST.
+- [x] `SELF_CHECKOUT_PROPOSAL.md` now requires `job.workflow_repository`/`job.workflow_sha`, fails closed when unavailable, and no longer treats caller inputs as an equivalent pin.
+
+## Live test status
+
+Live testing has run on `etbrem/diffmagic-gitflow`. Evidence (runs, artifacts, check runs) is recorded in [LIVE_TESTS.md](LIVE_TESTS.md).
+
+| Required live test | Status | Notes |
+|---|---|---|
+| Issue-comment workflow end to end on `main` | VERIFIED | issue #11 comment -> run 48190662130 (validate-command, dispatch-run, post-result all success), artifact `diffmagic-f7874c544ec8fefc` (1,215,089 bytes), result comment posted; cache miss before seeding failed closed as expected. |
+| Cache reuse (Difftastic + Maven compiled outputs) | VERIFIED | seeded by push run 48189683184; later runs hit both caches. |
+| Self-checkout fix + fail-closed identity gate | VERIFIED / INCOMPLETE | positive and negative live runs 48188695034 pass; empty/malformed `job.workflow_*` covered by contract test only; GHES unsupported. |
+| Artifact creation / discoverability / download / browser ZIP + Contents retrieval | VERIFIED | real Pages origin browser run and Contents at immutable SHA matched. |
+| GitHub App user-token sign-in + exchange Worker | VERIFIED | real browser sign-in as Untimely3078 passed; artifact and Contents reads matched. |
+| Check Run publication + job-summary fallback | INCOMPLETE | created/updated live with a placeholder viewer URL; real viewer URL, deliberate failure and fork-skip not yet run. |
+| GitHub Pages hosting/access | VERIFIED | `gh-pages` branch, `https://etbrem.github.io/diffmagic-gitflow/` live. |
+| Manual install in an arbitrary third-party repo | UNPROVEN | no separate consumer repo tested yet. |
+| Two authorized users / unauthorized user / revocation | UNPROVEN (deferred) | needs a second GitHub account; deliberately not run. |
+
+## Browser retrieval and authentication findings
+
+- [x] GitHub REST API documents CORS for AJAX requests from any origin, including Authorization in the preflight example.
+- [x] Actions artifact list/get/download endpoints support GitHub App user access tokens with Actions: read.
+- [x] Artifact download returns HTTP 302 to a temporary URL that expires after one minute.
+- [x] Contents API supports immutable ref selection and Contents: read for source files.
+- [x] CORS on the redirected artifact-storage host (Azure blob) and browser ZIP extraction are VERIFIED from the real Pages origin.
+- [x] The harness is deployed on Pages and was executed in headless Chrome against the real origin.
+- [x] GitHub App user access tokens are the right user-boundary model: resource access/permissions are the intersection of the app's and user's grants.
+- [x] Browser web auth requires the App client secret for code exchange; used a minimal exchange-only Worker.
+- [x] Default user access token lifetime is 8 hours; expiring tokens confirmed on; no `offline_access` requested for the initial viewer.
+- [x] Implemented and live-verified the auth exchange and token handoff (real browser sign-in passed).
+- [ ] Verify denial for an unauthorized user and revocation (deferred; needs a second account).
+
+## Viewer projection
+
+- [x] Added proposed `REPORT_SCHEMA.md` version 1.0.0.
+- [x] Defined an allowlist of repository/PR/run/revision identity, summary counts, component enums and file/line navigation.
+- [x] Artifact ID, digest, size, created_at and expires_at are joined from GitHub API metadata after upload; the artifact ID is not self-embedded in report.json.
+- [x] Explicitly excluded source text, symbol names, literals, raw outputs, raw node identifiers, diff hunks and logs.
+- [x] Audited the representative raw shapes (`funcRename`, `classRename`, `intersectingChanges`, `0-kafka`, `complexArgument`) read-only and refined the allowlist, bounds, empty-output case and source-free example in REPORT_SCHEMA.md.
+- [ ] DESIGN-ONLY: implement the deterministic projection mapper, JSON Schema and canary/limits tests. `report.json` rendering and a production report viewer are also DESIGN-ONLY. Do not alter the semantic pipeline.
+
+## Existing execution validation (not reopened)
+
+- [x] Cache-backed reusable execution and independent lhs/rhs/before/after materialization are implemented and merged in PR #2.
+- [x] Actions run #31 passed materializer, cache-contract and artifact-staging validation.
+- [x] Reusable workflow smoke run #8 passed with compiled caches restored and the artifact independently inspected.
+- [x] Issue-comment delivery and follow-up artifact comment verified end to end on `main` (run 48190662130).
+- [ ] Existing semantic limitations remain documented. Do not work on them now.
+
+## Next design/proof sequence
+
+1. Decide a dedicated release repo/tag/SHA-pin policy now that the repository is public (no visibility change needed).
+2. Browser re-verification of the updated auth callback/harness after the security fixes: DONE, PASSED 2026-12-09 ~03:00 Israel time (LIVE_TESTS.md Round 5).
+3. Run the deferred negative tests: access denial for a second account, revocation, fork-PR skip, deliberate Check Run failure, expired-artifact handling.
+4. Publish a Check Run with a real viewer URL to close the INCOMPLETE publisher status.
+5. Implement the report projection mapper, schema and canary/limits tests from the refined REPORT_SCHEMA.md contract (DESIGN-ONLY today).
+6. Build the report viewer rendering the projected `report.json` (DESIGN-ONLY today).
+7. Finalize retention, rerun, missing-artifact and stale-link UX.
 
 ## Scope boundary
 
-Use GitHub-hosted ephemeral Linux runners; do not provision a persistent VPS. Preserve the Java/JDT -> customized Difftastic -> Python semantic pipeline. Do not initialize the umbrella `change_viewer` submodule or build its application. Do not redesign the matching algorithm or introduce the structural-export adapter. Do not merge PR #2.
-
-
-## Cache-backed arbitrary-input execution — PR #2
-
-**Implementation status (2026-12-08):** The current branch contains the first implementation of reusable cache-backed execution and input materialization. This is implementation-in-progress, not yet validated by a new Actions run. PR #2 remains open, draft and unmerged.
-
-- [x] Added .github/scripts/materialize.py with independent --lhs, --rhs, --before, --after selectors and required --source-repository.
-- [x] Added directory URL resolution that tries slash-containing ref prefixes, Git-tree traversal, bounded file downloads, path validation and symlink exclusion.
-- [x] Added changed-only commit comparison: modified files on both sides, additions RHS-only, deletions LHS-only, renames old path on LHS/new path on RHS. Empty diffs do not download blobs.
-- [x] Replaced the runtime-image hard gate with cache restoration and early cache-miss failures. The Difftastic and Maven cache-key formulas, cache paths, source pins, runner and toolchain assumptions are retained from the installation workflow.
-- [x] Runtime scripts are fetched individually at the exact pinned source revisions. The authoritative root POM is copied into the Maven project. The /mnt/c/Users/Bitroix/Desktop/Technion/Diff/difftastic compatibility symlink is retained.
-- [x] Updated issue-comment parsing to accept independent key=value selectors and preserve the existing author-association check, issue guard, concurrency and guarded follow-up comment.
-- [x] Refactored artifact staging to accept materialization provenance instead of requiring source checkouts or inventing Kafka fixture metadata.
-- [x] Added offline materializer tests and extended staging tests for arbitrary input provenance.
-- [ ] Run the local test suite and fix any failures.
-- [ ] Trigger Actions validation; inspect test logs, cache-hit/miss behavior, materialized files and artifact contents.
-- [ ] Exercise issue-comment command delivery end to end; until then, comment delivery is not verified.
-
-### Input contract
-
-| Selector | Side | Meaning |
-|---|---|---|
-| lhs | LHS | GitHub /tree/REF/PATH directory URL |
-| before | LHS | Full 40-character commit SHA in source_repository |
-| rhs | RHS | GitHub /tree/REF/PATH directory URL |
-| after | RHS | Full 40-character commit SHA in source_repository |
-
-Valid combinations: lhs+rhs, before+after, lhs+after, and before+rhs. Each side must have exactly one selector. Mixed commit/directory inputs materialize a full recursive snapshot for the commit-selected side. Only the paired before+after case uses changed-path-only retrieval.
-
-### Remaining downstream constraints
-
-The materializer can represent added/deleted files and preserve nested paths, but the existing Java entry point assumes Java files exist on both sides and uses basename-keyed syntax maps. The current shell wrapper compares LHS paths only with matching RHS paths, so RHS-only additions are not processed. Java and shell subprocess failures are not propagated reliably. These are explicit limitations; the workflow must not report semantic correctness for arbitrary added/deleted/empty-side inputs merely because materialization succeeded.
-
-The input-diff hash remains the normalized GNU diff --recursive --unified=3 --new-file --text lhs rhs representation, so it identifies the materialized comparison deterministically. The manifest records the exact selectors, resolved revisions, per-side file/byte statistics, Gitflow commit/ref, Difftastic SHA, Java SHA and checksums.
-
-
-### Validation update (2026-12-08)
-
-- [x] The 14-test materializer suite passed in Actions run [#26](https://github.com/etbrem/diffmagic-gitflow/actions/runs/48146673762). Coverage includes all four selector pairings, recursive nested trees, duplicate basenames, modified/added/deleted/renamed paths, empty diffs, unchanged-file exclusion, symlink/gitlink exclusion, Git blob SHA verification, malformed/unsafe paths, API/network failure handling and destination cleanup.
-- [x] The artifact-staging test suite passed in the same run, including arbitrary materialization provenance.
-- [x] A live before=after GitHub commit comparison passed in run #26: zero changed paths, zero LHS/RHS file downloads.
-- [x] The cache-backed Kafka directory smoke test passed in run [#8](https://github.com/etbrem/diffmagic-gitflow/actions/runs/48146617863). Both compiled-product caches hit; the cached Maven classpath's 21 dependency paths validated; the pipeline, seven-output validation, staging and upload all succeeded.
-- [x] Downloaded artifact [cache-smoke-f7874c544ec8fefc](https://github.com/etbrem/diffmagic-gitflow/actions/runs/48146617863) (ID 16207523765): exactly 10 files, exactly seven outputs, nine manifest checksum entries all valid, no output.json, source trees or .git data. The manifest identifies the supplied change_viewer tree URLs and their resolved SHA, not a fabricated fixture label.
-- [ ] A separate local-shell test run was not performed; the test scripts were executed on fresh GitHub-hosted Ubuntu 24.04 runners. The Actions test results are real CI execution, not a claim of local execution.
-- [ ] Issue-comment event delivery is not tested end to end. The PR remains draft and the listener workflow is not yet on the default branch.
-- [ ] A live non-empty before/after comparison has not yet been run. Its modified/add/delete/rename semantics and unchanged-blob exclusion are covered by offline mocked tests.
-
-The latest successful reusable smoke run used branch commit 6fb619c1e5bd9dec7345fcb728b335207f5cbf69; subsequent issue-parser-only changes do not alter the materializer or execution workflow. The current PR head also contains the latest documentation and parser updates.
-### Validation update (2026-12-08)
-
-- [x] The 14-test materializer suite passed in Actions run [#31](https://github.com/etbrem/diffmagic-gitflow/actions/runs/48148415560). Coverage includes all four selector pairings, recursive nested trees, duplicate basenames, modified/added/deleted/renamed paths, empty diffs, unchanged-file exclusion, symlink/gitlink exclusion, Git blob SHA verification, malformed/unsafe paths, API/network failure handling and destination cleanup.
-- [x] The cache-contract test passed in run #31: it compares the exact cache-key formulas and paths against the installation workflow, checks there are no restore-key fallbacks, executes both cache-miss guards with simulated miss states, and verifies the cache-hit validation path.
-- [x] The artifact-staging tests passed with explicit arbitrary input provenance.
-- [x] Live before=after same-SHA materialization passed in run #31: zero changed paths and zero blob downloads.
-- [x] Live non-empty commit comparison passed in run #31: one modified file on both sides and one added file only on RHS; the test verified that no unchanged files were materialized.
-- [x] Live directory materialization from a slash-containing branch ref passed in run #31, retrieving five files per side from the private Gitflow repository and verifying the exact branch commit SHA.
-- [x] The reusable Kafka directory smoke test passed in run [#8](https://github.com/etbrem/diffmagic-gitflow/actions/runs/48146617863). Both compiled-product caches hit; the cached Maven classpath's 21 dependency paths validated; the pipeline, seven-output validation, staging and upload all succeeded.
-- [x] Downloaded artifact [cache-smoke-f7874c544ec8fefc](https://github.com/etbrem/diffmagic-gitflow/actions/runs/48146617863) (ID 16207523765): exactly 10 files, exactly seven outputs, nine manifest checksum entries all valid, no output.json, source trees or .git data. The manifest identifies the supplied change_viewer tree URLs and their resolved SHA, not a fabricated fixture label.
-- [ ] A separate local-shell test run was not performed; the test scripts were executed on fresh GitHub-hosted Ubuntu 24.04 runners.
-- [ ] Issue-comment event delivery is not tested end to end. The PR remains draft and the listener workflow is not yet on the default branch.
-- [ ] Live delete and rename commit comparisons have not been run. Their behavior is covered by mocked unit tests.
-
-Earlier live-test harness corrections: run #29 used the two commit SHAs in reverse order, so GitHub correctly returned an empty diff; run #30's two-commit range contained both an addition and a modification, while the assertion expected only a modification. The SHA order and expected statuses were corrected; run #31 passed all live materialization checks.
+The self-checkout fix (PR #9), slash-ref fix (PR #10) and issue-comment bootstrap (PR #2) were merged in earlier rounds; this documentation round did not modify `materialize.py`, the staging script or the semantic pipeline. Local tests run this round: `proof/test-zip-guard.mjs` (27 checks) and `proof/test-auth-static.mjs` (18 checks), both PASS; they are not browser or live GitHub tests. The updated callback/harness browser re-run after the security fixes PASSED (2026-12-09 ~03:00 Israel time, after the gh-pages 6168831 deploy; see LIVE_TESTS.md Round 5). See [LIVE_TESTS.md](LIVE_TESTS.md) for the full evidence and the deferred-test list.
