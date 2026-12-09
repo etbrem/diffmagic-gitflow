@@ -106,7 +106,7 @@ Live testing has run on `etbrem/diffmagic-gitflow`. Evidence (runs, artifacts, c
 ## Next design/proof sequence
 
 1. Decide a dedicated release repo/tag/SHA-pin policy now that the repository is public (no visibility change needed).
-2. Re-verify the updated auth callback/harness in a browser after the security fixes, once the `gh-pages` push happens.
+2. Browser re-verification of the updated auth callback/harness after the security fixes: DONE, PASSED 2026-12-09 ~03:00 Israel time (LIVE_TESTS.md Round 5).
 3. Run the deferred negative tests: access denial for a second account, revocation, fork-PR skip, deliberate Check Run failure, expired-artifact handling.
 4. Publish a Check Run with a real viewer URL to close the INCOMPLETE publisher status.
 5. Implement the report projection mapper, schema and canary/limits tests from the refined REPORT_SCHEMA.md contract (DESIGN-ONLY today).
@@ -115,4 +115,4 @@ Live testing has run on `etbrem/diffmagic-gitflow`. Evidence (runs, artifacts, c
 
 ## Scope boundary
 
-The self-checkout fix (PR #9), slash-ref fix (PR #10) and issue-comment bootstrap (PR #2) were merged in earlier rounds; this documentation round did not modify `materialize.py`, the staging script or the semantic pipeline. Local tests run this round: `proof/test-zip-guard.mjs` (27 checks) and `proof/test-auth-static.mjs` (18 checks), both PASS; they are not browser or live GitHub tests. The updated callback/harness has not yet been re-verified in a browser after the security fixes. See [LIVE_TESTS.md](LIVE_TESTS.md) for the full evidence and the deferred-test list.
+The self-checkout fix (PR #9), slash-ref fix (PR #10) and issue-comment bootstrap (PR #2) were merged in earlier rounds; this documentation round did not modify `materialize.py`, the staging script or the semantic pipeline. Local tests run this round: `proof/test-zip-guard.mjs` (27 checks) and `proof/test-auth-static.mjs` (18 checks), both PASS; they are not browser or live GitHub tests. The updated callback/harness browser re-run after the security fixes PASSED (2026-12-09 ~03:00 Israel time, after the gh-pages 6168831 deploy; see LIVE_TESTS.md Round 5). See [LIVE_TESTS.md](LIVE_TESTS.md) for the full evidence and the deferred-test list.

@@ -98,7 +98,7 @@ Still unproven:
 
 The repository is now public (made public in Round 3 after a full-history secret scan and an `author_association` gate check). PR #2, PR #9 and PR #10 are merged into `main`; PR #4 is open as a draft with its base retargeted to `main` (no longer based on PR #2). `main` head is `421cb0a`.
 
-Code changes in this round (implemented and locally tested; not re-verified live in a browser):
+Code changes in this round (implemented and locally tested; browser re-verification after deploy recorded below):
 
 - `proof/zip-guard.mjs`: `maxNameBytes` is enforced on actual UTF-8 bytes; raw filename bytes are validated before fatal UTF-8 decoding (malformed UTF-8 rejected); NUL bytes rejected; local-header and central-directory filename bytes must match; `readBodyBounded` handles stream errors and cancels oversized bodies.
 - The auth callback no longer persists the access token (memory only; only OAuth state and the PKCE verifier stay in `sessionStorage`) and downloads the artifact via `readBodyBounded`/`LIMITS` instead of `arrayBuffer()`.
@@ -114,7 +114,7 @@ $ PAGES_SITE_DIR=<pages-site checkout> node test-auth-static.mjs
 RESULT: PASS (18 checks)
 ```
 
-Deployment: the callback fix was pushed normally (no force) to `gh-pages` as commit `6168831` (`zip-guard.mjs`, `auth/index.html`, `auth/callback/index.html`; Worker, Access, GitHub App and secrets untouched). After the Pages build, `curl` confirmed the deployed `zip-guard.mjs`, `auth/index.html`, `auth/auth-config.js` and `auth/callback/index.html` are byte-identical to the repo mirrors. A headless Chrome load of `https://etbrem.github.io/diffmagic-gitflow/auth/callback/` (no code/state) ran the updated module without import or page errors, logged "missing code/state or no sign-in in progress" and left `sessionStorage` empty. A full sign-in and artifact download through the updated callback has NOT been re-run (needs I B's interactive GitHub sign-in); that browser re-verification is pending and not claimed.
+Deployment: the callback fix was pushed normally (no force) to `gh-pages` as commit `6168831` (`zip-guard.mjs`, `auth/index.html`, `auth/callback/index.html`; Worker, Access, GitHub App and secrets untouched). After the Pages build, `curl` confirmed the deployed `zip-guard.mjs`, `auth/index.html`, `auth/auth-config.js` and `auth/callback/index.html` are byte-identical to the repo mirrors. A headless Chrome load of `https://etbrem.github.io/diffmagic-gitflow/auth/callback/` (no code/state) ran the updated module without import or page errors, logged "missing code/state or no sign-in in progress" and left `sessionStorage` empty. Browser re-verification of the updated callback PASSED (2026-12-09 ~03:00 Israel time, reported by I B): signed in as Untimely3078 via `/auth/` after the gh-pages `6168831` deploy (authorize screen skipped because the app was already authorized); state ok; token exchange ok (8 h user token plus refresh token); `/user` ok; `/user/installations` ok (190671240); artifact metadata ok; zip 200; zip-guard `hello.txt` sha256 `ca13213d…5e42` matches; Contents API sha256 `62315cba…9798` matches; DevTools `sessionStorage` had no keys at all (no `dm_token`); Clear session worked.
 
 Deferred tests (not run; do not claim them):
 
@@ -123,6 +123,5 @@ Deferred tests (not run; do not claim them):
 - Deliberate Check Run publication failure (no `checks:write`).
 - Expired-artifact handling in the publisher.
 - Check Run with a real viewer URL.
-- Browser re-run of the updated callback/harness after the security fixes.
 - Production report viewer.
 - REPORT_SCHEMA projection mapper.
