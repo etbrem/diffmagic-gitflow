@@ -482,11 +482,9 @@ export function startViewer(token, options = {}) {
     });
 
     async function install() {
-      if (!lastAssessment || lastAssessment.repository?.full_name !== repoSelect.value) {
-        const refreshed = await analyze();
-        if (!refreshed) return;
-      }
-      const assessment = lastAssessment;
+      const refreshed = await analyze();
+      if (!refreshed) return;
+      const assessment = refreshed;
       const installRepo = repoSelect.value;
       const plan = assessment.plan;
       if (!plan.allowed) {
@@ -556,28 +554,15 @@ export function startViewer(token, options = {}) {
         setMessage('Select a repository before preparing its image.', 'warning');
         return;
       }
-      try {
-        const setup = await checkSetup(client, fullName);
-        if (!setup.ok) {
-          setMessage(`${setup.problems.map(problem => problem.message).join(' ')} Install the app and grant repository access first.`, 'error');
-          return;
-        }
-        if (!lastAssessment || lastAssessment.repository?.full_name !== fullName) {
-          const assessment = await analyze();
-          if (!assessment) return;
-        }
-        const workflowStatus = lastAssessment?.rows?.[0]?.file?.status || 'unknown';
-        if (workflowStatus !== 'current') {
-          setMessage(`The comparison workflow is not current in ${fullName} (status: ${workflowStatus}). Install or update the workflow before preparing the image.`, 'warning');
-          return;
-        }
-      } catch (error) {
-        setMessage(error.message || 'Could not verify image preparation prerequisites.', 'error');
+      const assessment = await analyze();
+      if (!assessment) return;
+      const workflowStatus = assessment.rows?.[0]?.file?.status || 'unknown';
+      if (workflowStatus !== 'current') {
+        setMessage(`The comparison workflow is not current in ${fullName} (status: ${workflowStatus}). Install or update the workflow before preparing the image.`, 'warning');
         return;
       }
 
       const previous = validateCacheSession(loadCacheSession());
-      const workflowStatus = lastAssessment?.rows[0]?.file?.status || 'not analyzed';
       const alreadyPrepared = previous?.fullName === fullName && previous.status === 'completed' && previous.conclusion === 'success';
       const confirmationLines = [
         alreadyPrepared
