@@ -98,3 +98,57 @@ test("Pages proxy rejects traversal and encoded path separators", () => {
   assert.throws(() => mapPagesPath("/%5cwindows", "/diffmagic-gitflow"));
   assert.throws(() => mapPagesPath("/safe", "/diffmagic-gitflow/../other"));
 });
+
+import { routeFor, validateBody, validateQuery } from "../src/github-routes.js";
+
+function request(path, method = "GET") {
+  return new Request("https://viewer.example" + path, { method });
+}
+
+test("GitHub route allowlist accepts expected viewer reads", () => {
+  assert.equal(routeFor(request("/api/github/user/repos")).key, "user_repos");
+  assert.equal(routeFor(request("/api/github/repos/acme/project/actions/runs/123/jobs")).key, "run_jobs");
+  assert.equal(routeFor(request("/api/github/user/installations/12345/repositories")).key, "installation_repositories");
+});
+
+test("GitHub route allowlist supports encoded branch refs but rejects encoded contents separators", () => {
+  const commit = routeFor(request("/api/github/repos/acme/project/commits/feature%2Fbranch"));
+  assert.equal(commit.key, "commit");
+  assert.equal(commit.upstreamPath.endsWith("/commits/feature%2Fbranch"), true);
+  assert.throws(() => routeFor(request("/api/github/repos/acme/project/contents/src%2FMain.java")));
+  assert.throws(() => routeFor(request("/api/github/repos/acme/project/contents/%2e%2e/secret")));
+});
+
+test("GitHub route allowlist rejects arbitrary methods and paths", () => {
+  assert.throws(() => routeFor(request("/api/github/anything")));
+  assert.throws(() => routeFor(request("/api/github/repos/acme/project", "DELETE")));
+  assert.throws(() => routeFor(request("/api/github/repos/acme/project/contents/file.txt", "PUT")));
+});
+
+test("GitHub query parameters are constrained and bounded", () => {
+  const route = routeFor(request("/api/github/user/repos"));
+  assert.equal(validateQuery(new URL("https://viewer.example/api/github/user/repos?per_page=100&page=2"), route), "per_page=100&page=2");
+  assert.throws(() => validateQuery(new URL("https://viewer.example/api/github/user/repos?per_page=101"), route));
+  assert.throws(() => validateQuery(new URL("https://viewer.example/api/github/user/repos?redirect=https://evil.example"), route));
+});
+
+test("Contents reads require immutable SHAs except workflow setup paths", () => {
+  const source = routeFor(request("/api/github/repos/acme/project/contents/src/Main.java"));
+  assert.throws(() => validateQuery(new URL("https://viewer.example/api/github/repos/acme/project/contents/src/Main.java"), source));
+  assert.equal(validateQuery(
+    new URL("https://viewer.example/api/github/repos/acme/project/contents/src/Main.java?ref=0123456789abcdef0123456789abcdef01234567"),
+    source
+  ), "ref=0123456789abcdef0123456789abcdef01234567");
+  const workflow = routeFor(request("/api/github/repos/acme/project/contents/.github/workflows/diffmagic.yml"));
+  assert.equal(validateQuery(new URL("https://viewer.example/api/github/repos/acme/project/contents/.github/workflows/diffmagic.yml?ref=main"), workflow), "ref=main");
+});
+
+test("write bodies are validated against operation-specific shapes", () => {
+  const dispatch = routeFor(request("/api/github/repos/acme/project/actions/workflows/123/dispatches", "POST"));
+  assert.doesNotThrow(() => validateBody(dispatch, { ref: "main", inputs: { request_id: "abc123" } }));
+  assert.throws(() => validateBody(dispatch, { ref: "main", arbitrary_url: "https://evil.example" }));
+
+  const refs = routeFor(request("/api/github/repos/acme/project/git/refs", "POST"));
+  assert.doesNotThrow(() => validateBody(refs, { ref: "refs/heads/feature/setup", sha: "0123456789abcdef0123456789abcdef01234567" }));
+  assert.throws(() => validateBody(refs, { ref: "refs/tags/v1", sha: "0123456789abcdef0123456789abcdef01234567" }));
+});
