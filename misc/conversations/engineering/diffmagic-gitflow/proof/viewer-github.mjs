@@ -56,13 +56,28 @@ export function createGitHubClient(token, options = {}) {
       throw new Error(`GitHub returned an unreadable response (${response.status}).`);
     }
     if (!response.ok) {
+      let message;
       if (response.status === 403) {
-        throw new Error('GitHub denied access. Confirm the App is installed on this repository and your account can use it.');
+        message = 'GitHub denied access. Confirm the App is installed on this repository and your account can use it.';
+      } else if (response.status === 404) {
+        message = 'The requested GitHub resource was not found or is not accessible with this authorization.';
+      } else {
+        message = `GitHub API request failed (${response.status}).`;
       }
-      if (response.status === 404) {
-        throw new Error('The requested GitHub resource was not found or is not accessible with this authorization.');
+      const retryAfterSeconds = Number(response.headers.get('retry-after'));
+      const resetSeconds = Number(response.headers.get('x-ratelimit-reset'));
+      const remaining = response.headers.get('x-ratelimit-remaining');
+      const rateLimited = response.status === 429 ||
+        (response.status === 403 && (remaining === '0' || Number.isFinite(retryAfterSeconds) && retryAfterSeconds > 0));
+      const error = new Error(message);
+      error.status = response.status;
+      error.rateLimited = rateLimited;
+      if (Number.isFinite(retryAfterSeconds) && retryAfterSeconds > 0) {
+        error.retryAfterMs = retryAfterSeconds * 1000;
+      } else if (rateLimited && Number.isFinite(resetSeconds) && resetSeconds > 0) {
+        error.retryAfterMs = Math.max(1000, resetSeconds * 1000 - Date.now() * 1);
       }
-      throw new Error(`GitHub API request failed (${response.status}).`);
+      throw error;
     }
     return data;
   }
