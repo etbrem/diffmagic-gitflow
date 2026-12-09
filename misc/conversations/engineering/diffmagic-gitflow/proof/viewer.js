@@ -4,6 +4,7 @@ import { assertDistinctRevisions, resolveRevisionSelector } from './viewer-revis
 import {
   CENTRAL_PIN_DISPLAY,
   clearRunSession,
+  clearCacheSession,
   createRequestId,
   DISPATCH_UNCERTAIN_RECOVERY_HINT,
   buildPendingDispatchSession,
