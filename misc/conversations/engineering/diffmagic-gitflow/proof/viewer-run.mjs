@@ -360,8 +360,6 @@ export async function waitForTrackedRun(client, session, options = {}) {
   const timeoutMs = options.timeoutMs ?? session.correlationTimeoutMs ?? DEFAULT_CORRELATION_TIMEOUT_MS;
   const startedAtMs = Date.parse(session.correlationStartedAt || session.dispatchedAt);
   if (!Number.isFinite(startedAtMs)) throw new Error('The saved dispatch timestamp is invalid.');
-  if (session.workflowRunId) return resolveTrackedRun(client, session, { signal, nowMs: now() });
-
   let intervalMs = options.initialIntervalMs ?? DEFAULT_CORRELATION_POLL_INITIAL_MS;
   const maxIntervalMs = options.maxIntervalMs ?? DEFAULT_CORRELATION_POLL_MAX_MS;
   let lastRetryableError = null;
