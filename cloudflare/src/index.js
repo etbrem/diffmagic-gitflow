@@ -121,8 +121,7 @@ async function fetchArtifactZip(request, upstreamUrl, accessToken) {
       method: "GET",
       redirect: "manual",
       signal: boundedSignal(request, 120000),
-      headers: { ...safeGitHubHeaders(), Authorization: "Bearer " + accessToken },
-      signal: AbortSignal.timeout(15000)
+      headers: { ...safeGitHubHeaders(), Authorization: "Bearer " + accessToken }
     });
   } catch {
     return jsonResponse({ error: "github_unavailable" }, 502);
@@ -440,7 +439,8 @@ async function handleCallback(request, env) {
   let userResponse;
   try {
     userResponse = await fetch(GITHUB_API + "/user", {
-      headers: { ...safeGitHubHeaders(), Authorization: "Bearer " + accessToken }
+      headers: { ...safeGitHubHeaders(), Authorization: "Bearer " + accessToken },
+      signal: AbortSignal.timeout(15000)
     });
   } catch {
     return noStoreRedirect("/?auth=failed", [clearOAuthBindingCookie()]);
