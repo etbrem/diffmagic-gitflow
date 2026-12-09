@@ -3,6 +3,12 @@
 body { margin: 0; background: Canvas; color: CanvasText; font: 14px/1.5 system-ui, sans-serif; }
 button, input, select { font: inherit; }
 .viewer-shell { max-width: 1440px; margin: 0 auto; padding: 20px; display: grid; gap: 14px; }
+.mode-bar { display: flex; flex-wrap: wrap; gap: 8px; }
+.mode-tab { border: 1px solid #cbd5e1; background: #f8fafc; border-radius: 999px; padding: 6px 14px; cursor: pointer; font: inherit; }
+.mode-tab.active { background: #1d4ed8; border-color: #1d4ed8; color: #fff; }
+.mode-panel.hidden { display: none; }
+.resolved-box { font-size: 13px; line-height: 1.45; padding: 8px 10px; border-radius: 8px; background: #f1f5f9; }
+.install-card { margin-top: 10px; }
 .viewer-topbar { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
 .viewer-brand { display: flex; flex-direction: column; line-height: 1.25; }
 .viewer-brand strong { font-size: 19px; }

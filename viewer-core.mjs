@@ -45,8 +45,19 @@ export async function verifyArtifact({ zipBytes, entries, artifact, repository, 
   const refs = manifest.input_references;
   assert(refs?.source_repository?.toLowerCase() === repository.full_name?.toLowerCase(), 'Manifest repository mismatch.');
   assert(SHA.test(refs.before_sha || '') && SHA.test(refs.after_sha || ''), 'Manifest comparison revisions are invalid.');
-  assert(refs.after_sha === run.head_sha, 'Manifest head revision does not match workflow run.');
-  assert(manifest.source_revisions?.gitflow_commit === refs.after_sha, 'Manifest source revision identity mismatch.');
+  if (run && SHA.test(run.head_sha || '')) {
+    const after = refs.after_sha.toLowerCase();
+    const head = run.head_sha.toLowerCase();
+    if (run.event === 'workflow_dispatch') {
+      // Dispatch head_sha is the ref tip; compared revisions are carried in the manifest.
+      const gitflow = String(manifest.source_revisions?.gitflow_commit || '').toLowerCase();
+      assert(gitflow === after || gitflow === head, 'Manifest source revision identity mismatch.');
+    } else {
+      assert(head === after, 'Manifest after revision does not match the workflow run head SHA.');
+      const gitflow = String(manifest.source_revisions?.gitflow_commit || '').toLowerCase();
+      assert(gitflow === after || gitflow === head, 'Manifest source revision identity mismatch.');
+    }
+  }
   assert(manifest.identity?.algorithm === 'sha256', 'Unsupported input identity algorithm.');
   assert(Number.isSafeInteger(refs.statistics?.changed_paths) && refs.statistics.changed_paths >= 0 && refs.statistics.changed_paths <= 5000, 'Manifest changed-path count is invalid.');
 
@@ -62,7 +73,31 @@ export async function verifyArtifact({ zipBytes, entries, artifact, repository, 
   }
   const patchHash = sums['input-diff.patch'];
   assert(patchHash && manifest.identity.full_hash === patchHash && manifest.identity.short_hash === patchHash.slice(0, 16), 'Input diff identity does not match its checksum.');
+  return parseVerifiedOutputs(entries, manifest);
+}
 
+export async function verifyArtifactOffline({ zipBytes, entries, repositoryFullName }) {
+  assert(zipBytes && zipBytes.byteLength > 0, 'ZIP payload is empty.');
+  const manifest = json(entries, 'manifest.json');
+  assert(manifest?.schema_version === 2, 'Unsupported or malformed manifest schema version.');
+  if (repositoryFullName) {
+    const refs = manifest.input_references;
+    assert(refs?.source_repository?.toLowerCase() === repositoryFullName.toLowerCase(), 'Manifest repository mismatch.');
+  }
+  const sums = manifest.file_checksums_sha256;
+  assert(sums && typeof sums === 'object' && !Array.isArray(sums), 'Manifest checksum map is missing.');
+  const names = Object.keys(sums).sort();
+  const actual = [...entries.keys()].filter(name => name !== 'manifest.json').sort();
+  assert(names.length > 0 && names.length === actual.length && names.every((name, i) => name === actual[i]), 'Artifact files do not match manifest checksum list.');
+  for (const name of names) {
+    assert(safeRelativePath(name), `Unsafe artifact path: ${name}`);
+    assert(HASH.test(sums[name] || ''), `Invalid SHA-256 checksum: ${name}`);
+    assert(await sha256Hex(entries.get(name)) === sums[name], `SHA-256 checksum mismatch: ${name}`);
+  }
+  return parseVerifiedOutputs(entries, manifest);
+}
+
+function parseVerifiedOutputs(entries, manifest) {
   const components = json(entries, 'outputs/diff_components.json');
   const nodes = json(entries, 'outputs/diff_nodes.json');
   const diffs = json(entries, 'outputs/precomputed_diffs.json');
