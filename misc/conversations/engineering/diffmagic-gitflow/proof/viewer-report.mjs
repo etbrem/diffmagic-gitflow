@@ -167,11 +167,12 @@ export function createReportRenderer({ reportEl, getContext, sourceCache, client
     if (component) {
       detail.append(el('h2', '', component.name));
       detail.append(el('p', 'muted', `${component.changeLabel} · ${component.changeCount} semantic relationship(s)`));
+      const nodes = component.nodes || [];
       const nodeList = el('ul', 'node-list');
-      for (const node of component.nodes || []) {
+      for (const node of nodes) {
         nodeList.append(el('li', '', `${node.kind}: ${node.type}${node.position ? ` · ${node.position}` : ''}${node.file ? ` · ${node.file}` : ''}`));
       }
-      if (component.nodes.length) detail.append(nodeList);
+      if (nodes.length) detail.append(nodeList);
       const sourcePanel = el('div', 'source-panel');
       detail.append(el('h3', '', 'Source context'));
       detail.append(sourcePanel);
