@@ -13,7 +13,8 @@ import {
   prepareConsumerCacheDispatch,
   resolveDispatchRef,
   resolveTrackedRun,
-  validateCacheSession
+  validateCacheSession,
+  waitForTrackedRun
 } from './viewer-run.mjs';
 
 const failures = [];
@@ -168,7 +169,7 @@ const trackingClient = {
     if (path.includes('/actions/runs/55')) {
       return { id: 55, status: 'in_progress', event: 'workflow_dispatch' };
     }
-    if (path.includes('/actions/runs?')) {
+    if (path.includes('/actions/workflows/77/runs?')) {
       this.listRunsCalls += 1;
       return { workflow_runs: realisticRuns };
     }
@@ -264,6 +265,140 @@ const reloadClient = {
 await resolveTrackedRun(reloadClient, pending);
 check(reloadClient.dispatchPosts === 0, 'reload-no-second-dispatch', 'reload/refresh path does not POST again');
 check(reloadClient.listRunsCalls === 1, 'reload-correlates-pending', 'pending session refresh lists runs for correlation');
+
+const delayedRun = {
+  id: 88,
+  event: 'workflow_dispatch',
+  workflow_id: 77,
+  head_branch: 'main',
+  head_sha: dispatchRefSha,
+  created_at: '2026-12-09T10:00:08Z',
+  display_title: expectedRunTitle(requestId),
+  status: 'in_progress',
+  html_url: 'https://github.com/acme/demo/actions/runs/88'
+};
+let fakeNow = Date.parse('2026-12-09T10:00:00Z');
+let delayedCalls = 0;
+const delayedClient = {
+  async apiJson(path) {
+    if (!path.includes('/actions/workflows/77/runs?')) throw new Error(path);
+    delayedCalls += 1;
+    return { workflow_runs: delayedCalls < 3 ? [] : [delayedRun] };
+  }
+};
+const delayedResult = await waitForTrackedRun(delayedClient, {
+  fullName: 'acme/demo',
+  requestId,
+  dispatchedAt,
+  correlationStartedAt: dispatchedAt,
+  workflowId: 77,
+  dispatchRef: 'main',
+  dispatchRefSha
+}, {
+  now: () => fakeNow,
+  sleep: async ms => { fakeNow += ms; },
+  initialIntervalMs: 100,
+  maxIntervalMs: 250
+});
+check(delayedResult.run?.id === 88 && delayedCalls === 3, 'delayed-run-visibility', 'keeps polling until GitHub indexes the newly dispatched run');
+
+let immediateCalls = 0;
+const immediateResult = await waitForTrackedRun({
+  async apiJson(path) {
+    if (!path.includes('/actions/workflows/77/runs?')) throw new Error(path);
+    immediateCalls += 1;
+    return { workflow_runs: [delayedRun] };
+  }
+}, {
+  fullName: 'acme/demo',
+  requestId,
+  dispatchedAt,
+  workflowId: 77,
+  dispatchRef: 'main',
+  dispatchRefSha
+}, { now: () => Date.parse('2026-12-09T10:00:10Z') });
+check(immediateResult.run?.id === 88 && immediateCalls === 1, 'immediate-run-visibility', 'returns immediately when the run is already indexed');
+
+let unrelatedCalls = 0;
+const unrelatedClient = {
+  async apiJson(path) {
+    if (!path.includes('/actions/workflows/77/runs?')) throw new Error(path);
+    unrelatedCalls += 1;
+    if (unrelatedCalls === 1) return { workflow_runs: [{
+      ...delayedRun,
+      id: 87,
+      display_title: 'Unrelated manual run',
+      head_sha: 'f'.repeat(40)
+    }] };
+    return { workflow_runs: [delayedRun] };
+  }
+};
+const unrelatedResult = await waitForTrackedRun(unrelatedClient, {
+  fullName: 'acme/demo',
+  requestId,
+  dispatchedAt,
+  workflowId: 77,
+  dispatchRef: 'main',
+  dispatchRefSha
+}, {
+  now: () => Date.parse('2026-12-09T10:00:10Z'),
+  sleep: async () => {}
+});
+check(unrelatedResult.run?.id === 88 && unrelatedCalls === 2, 'unrelated-run-rejected', 'does not attach a run with the wrong request marker or commit');
+
+let timeoutNow = Date.parse('2026-12-09T10:00:00Z');
+let timeoutCalls = 0;
+try {
+  await waitForTrackedRun({
+    async apiJson(path) {
+      if (!path.includes('/actions/workflows/77/runs?')) throw new Error(path);
+      timeoutCalls += 1;
+      return { workflow_runs: [] };
+    }
+  }, {
+    fullName: 'acme/demo',
+    requestId,
+    dispatchedAt,
+    correlationStartedAt: dispatchedAt,
+    workflowId: 77,
+    dispatchRef: 'main',
+    dispatchRefSha
+  }, {
+    timeoutMs: 500,
+    now: () => timeoutNow,
+    sleep: async ms => { timeoutNow += ms; },
+    initialIntervalMs: 200,
+    maxIntervalMs: 300
+  });
+  check(false, 'run-discovery-timeout', 'must stop after the configured discovery timeout');
+} catch (error) {
+  check(error.code === 'RUN_DISCOVERY_TIMEOUT' && timeoutCalls >= 2, 'run-discovery-timeout', error.message);
+}
+
+let transientCalls = 0;
+const transientResult = await waitForTrackedRun({
+  async apiJson(path) {
+    if (!path.includes('/actions/workflows/77/runs?')) throw new Error(path);
+    transientCalls += 1;
+    if (transientCalls === 1) {
+      const error = new Error('GitHub temporarily unavailable');
+      error.status = 503;
+      throw error;
+    }
+    return { workflow_runs: [delayedRun] };
+  }
+}, {
+  fullName: 'acme/demo',
+  requestId,
+  dispatchedAt,
+  workflowId: 77,
+  dispatchRef: 'main',
+  dispatchRefSha
+}, {
+  now: () => Date.parse('2026-12-09T10:00:10Z'),
+  sleep: async () => {}
+});
+check(transientResult.run?.id === 88 && transientCalls === 2, 'transient-api-error-retried', 'retries temporary server errors instead of failing discovery');
 
 const refOk = await resolveDispatchRef({
   async apiJson(path) {
