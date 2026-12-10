@@ -1,0 +1,129 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Diffmagic UX prototype</title>
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+  <header>
+    <div><strong>Diffmagic</strong> <span class="badge">UX prototype · Kafka fixture</span></div>
+    <span class="muted">Static mock · not wired to Docker API</span>
+  </header>
+  <nav class="tabs" role="tablist">
+    <button type="button" class="active" data-screen="home" role="tab" aria-selected="true">Home</button>
+    <button type="button" data-screen="status" role="tab">Run status</button>
+    <button type="button" data-screen="report" role="tab">Report</button>
+  </nav>
+
+  <section id="home" class="screen active" role="tabpanel">
+    <div class="panel">
+      <h2>Analyze a public repository</h2>
+      <p class="muted">Matches UX_APP.md composer; pre-filled with apache/kafka example SHAs.</p>
+      <div class="grid-2" style="margin-top:1rem">
+        <div><label for="repo">Repository</label><input id="repo" value="apache/kafka"></div>
+        <div></div>
+        <div><label for="before">Before SHA</label><input id="before" value="911dc8d2663813a59d2b47364d1807c709bedf4b"></div>
+        <div><label for="after">After SHA</label><input id="after" value="7ac0725f2d8bda9bba7a6f2656c902860f568bf5"></div>
+      </div>
+      <p style="margin-top:1rem"><button type="button" class="primary" id="go-analyze">Analyze changes</button></p>
+    </div>
+    <div class="panel">
+      <h2>Recent runs</h2>
+      <p><span class="status-dot done"></span><strong>kafka-demo</strong> · 8 components · <button type="button" class="secondary" data-goto="report">Open report</button></p>
+    </div>
+  </section>
+
+  <section id="status" class="screen" role="tabpanel" hidden>
+    <div class="panel">
+      <h2>Run kafka-demo</h2>
+      <p><span class="status-dot running"></span>Status: <strong>running</strong> · apache/kafka · elapsed 4m12s</p>
+      <div class="log">mvn -q exec:java
+difftastic: wrote result.txt (42 novel markers matched)
+python novel_components.py → 8 components</div>
+      <p style="margin-top:1rem"><button type="button" class="secondary" data-goto="report">Open report (preview)</button></p>
+    </div>
+  </section>
+
+  <section id="report" class="screen" role="tabpanel" hidden>
+    <div class="panel" style="margin-bottom:0.5rem">
+      <div class="stats">
+        <div class="stat"><strong>apache/kafka</strong><span class="muted">repository</span></div>
+        <div class="stat"><strong id="comp-count">8</strong><span class="muted">components</span></div>
+        <div class="stat"><strong>2</strong><span class="muted">files</span></div>
+      </div>
+      <p class="muted" style="margin-top:0.5rem">SHAs 911dc8d2 → 7ac0725f · Real <code>diff_components.json</code> from change_viewer 0-kafka</p>
+    </div>
+    <div class="report-grid">
+      <aside>
+        <p><strong>Components</strong></p>
+        <button type="button" class="comp-item" data-filter="all">Show all changes</button>
+        <button type="button" class="comp-item" data-filter="misc">Miscellaneous</button>
+        <div id="comp-list"></div>
+      </aside>
+      <main>
+        <p><strong>MirrorMetadataManager.java</strong> <span class="muted">(mock hunk)</span></p>
+        <div class="diff-line del">− import kafka.log.LogManager;</div>
+        <div class="diff-line dim">  public class MirrorMetadataManager {</div>
+        <div class="diff-line add">+ import org.apache.kafka.server.util.Scheduler;</div>
+        <p class="muted" style="margin-top:1rem">Non-selected lines dimmed when a component is selected (phase 2c).</p>
+      </main>
+      <div class="detail" id="detail-panel">
+        <p><strong>Component detail</strong></p>
+        <p class="muted">Select a component.</p>
+      </motion-div>
+    </motion-div>
+  </section>
+
+  <script>
+    const tabs = document.querySelectorAll('nav.tabs button');
+    const screens = document.querySelectorAll('.screen');
+    function showScreen(name) {
+      screens.forEach(s => {
+        const on = s.id === name;
+        s.classList.toggle('active', on);
+        s.hidden = !on;
+      });
+      tabs.forEach(t => {
+        const on = t.dataset.screen === name;
+        t.classList.toggle('active', on);
+        t.setAttribute('aria-selected', String(on));
+      });
+    }
+    tabs.forEach(t => t.addEventListener('click', () => showScreen(t.dataset.screen)));
+    document.querySelectorAll('[data-goto]').forEach(b => b.addEventListener('click', () => showScreen(b.dataset.goto)));
+    document.getElementById('go-analyze').addEventListener('click', () => showScreen('status'));
+
+    const list = document.getElementById('comp-list');
+    const detail = document.getElementById('detail-panel');
+    fetch('fixtures/kafka-diff_components.json')
+      .then(r => r.json())
+      .then(data => {
+        const comps = data.diff_components || [];
+        document.getElementById('comp-count').textContent = comps.length;
+        comps.forEach((c, i) => {
+          const btn = document.createElement('button');
+          btn.type = 'button';
+          btn.className = 'comp-item';
+          btn.textContent = c.component_name || ('Component ' + c.component_id);
+          btn.addEventListener('click', () => {
+            list.querySelectorAll('.comp-item').forEach(x => x.classList.remove('selected'));
+            btn.classList.add('selected');
+            detail.innerHTML = '<p><strong>' + escapeHtml(c.component_name) + '</strong></p>'
+              + '<p class="muted">Kind: ' + escapeHtml(c.component_kind) + ' · '
+              + (c.changes?.length || 0) + ' relationship(s)</p>';
+          });
+          list.appendChild(btn);
+        });
+      })
+      .catch(e => { list.innerHTML = '<p class="muted">Load fixtures via a local server (file:// blocks fetch).</p>'; });
+
+    function escapeHtml(s) {
+      const d = document.createElement('div');
+      d.textContent = s || '';
+      return d.innerHTML;
+    }
+  </script>
+</body>
+</html>

@@ -1,0 +1,9 @@
+Continue Diffmagic UX implementation from ROADMAP.md phase 1.
+
+Bootstrap: README.md, PROGRESS.md, this file.
+
+Task: Implement the hosted run composer UI in `app/` (POST `/api/runs`, poll `GET /api/runs/{id}`, deep link `?run=`). Reuse patterns in UX_APP.md § Screen: Run status. Do not merge without review.
+
+Constraints: public repos only; respect API key auth from `/api/config`; keep GitHub OAuth mode intact.
+
+Verification: `node --test app/test-viewer-*.mjs` as applicable; manual check against local `diffmagic serve`.

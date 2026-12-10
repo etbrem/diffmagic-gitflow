@@ -1,0 +1,19 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>Diffmagic status prototype</title>
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+  <header><div><strong>Diffmagic</strong> <span class="badge">Run status</span></div></header>
+  <section class="screen active" style="display:block">
+    <div class="panel">
+      <h2>Run kafka-demo</h2>
+      <p><span class="status-dot running"></span>Status: <strong>running</strong></p>
+      <div class="log">mvn exec:java
+novel_components.py: 8 components written</div>
+    </div>
+  </section>
+</body>
+</html>

@@ -1,0 +1,35 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>Diffmagic report prototype</title>
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+  <header><div><strong>Diffmagic</strong> <span class="badge">Report screen</span></div></header>
+  <section class="screen active" style="display:block">
+    <div class="panel">
+      <div class="stats">
+        <div class="stat"><strong>apache/kafka</strong><span class="muted">8 components · 2 files</span></div>
+      </div>
+    </div>
+    <div class="report-grid">
+      <aside>
+        <p><strong>Components</strong></p>
+        <button class="comp-item">Show all</button>
+        <button class="comp-item selected">Import kafka.log.LogManager removed…</button>
+        <button class="comp-item">Method renamed partitionFor → …</button>
+      </aside>
+      <main>
+        <p><strong>MirrorMetadataManager.java</strong></p>
+        <div class="diff-line del">− import kafka.log.LogManager;</div>
+        <div class="diff-line dim">  public class MirrorMetadataManager {</div>
+      </main>
+      <div class="detail">
+        <p><strong>Import removed</strong></p>
+        <p class="muted">delete · MirrorMetadataManager.java</p>
+      </div>
+    </div>
+  </section>
+</body>
+</html>
