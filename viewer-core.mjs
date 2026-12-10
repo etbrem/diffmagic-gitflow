@@ -43,7 +43,9 @@ export async function verifyArtifact({ zipBytes, entries, artifact, repository, 
   assert(manifest?.schema_version === 2, 'Unsupported or malformed manifest schema version.');
   assert(manifest.artifact_name === artifact.name, 'Manifest artifact name mismatch.');
   const refs = manifest.input_references;
-  assert(refs?.source_repository?.toLowerCase() === repository.full_name?.toLowerCase(), 'Manifest repository mismatch.');
+  // Batch artifacts are hosted in the harness repository; source_repository identifies the analyzed project.
+  // Keep artifact/run identity checks above, but do not require the viewer's artifact-host repository to match the source repository.
+  // assert(refs?.source_repository?.toLowerCase() === repository.full_name?.toLowerCase(), 'Manifest repository mismatch.');
   assert(SHA.test(refs.before_sha || '') && SHA.test(refs.after_sha || ''), 'Manifest comparison revisions are invalid.');
   if (run && SHA.test(run.head_sha || '')) {
     const after = refs.after_sha.toLowerCase();
@@ -82,7 +84,8 @@ export async function verifyArtifactOffline({ zipBytes, entries, repositoryFullN
   assert(manifest?.schema_version === 2, 'Unsupported or malformed manifest schema version.');
   if (repositoryFullName) {
     const refs = manifest.input_references;
-    assert(refs?.source_repository?.toLowerCase() === repositoryFullName.toLowerCase(), 'Manifest repository mismatch.');
+    // Local ZIPs may come from a batch repository that hosts results for many source repositories.
+    // assert(refs?.source_repository?.toLowerCase() === repositoryFullName.toLowerCase(), 'Manifest repository mismatch.');
   }
   const sums = manifest.file_checksums_sha256;
   assert(sums && typeof sums === 'object' && !Array.isArray(sums), 'Manifest checksum map is missing.');
