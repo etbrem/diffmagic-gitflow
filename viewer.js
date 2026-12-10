@@ -38,8 +38,8 @@ import {
   buildReportFromLocalZip,
   downloadArtifactZip,
   parseZipBytes
-} from './viewer-artifact.mjs?v=f0fc9c6d193500f175caadf8562eff07ed709547';
-import { createReportRenderer } from './viewer-report.mjs';
+} from './viewer-artifact.mjs?v=1b4e240f2dfda03a812517f337c93985d917fa93';
+import { createReportRenderer } from './viewer-report.mjs?v=062755c4053c2d190e6cecc0736d742564c159c1';
 import { isArtifactSearchCurrent, loadGithubArtifactFromContext } from './viewer-load-flow.mjs';
 import { checkSetup, explainInstallError, isGithubHttpsUrl, INSTALL_NEW_URL } from './viewer-setup.mjs';
 import { button, el } from './viewer-dom.mjs';
