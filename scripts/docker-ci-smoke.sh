@@ -43,8 +43,11 @@ docker_cmd run --rm "$IMAGE" version
 echo "== offline tests =="
 python3 scripts/test-materialize.py
 python3 scripts/test-stage-diffmagic-artifact.py
+python3 scripts/test-run-workflow-cache.py
+bash scripts/test-diffmagic-pipeline-offline.sh
 python3 scripts/test-serve-discovery.py
 python3 scripts/test-run-queue.py
+python3 scripts/test-api-hardening.py
 node app/test-viewer-local-static.mjs
 
 FIXTURE_ROOT="$(mktemp -d)"
@@ -96,6 +99,9 @@ wait_for_json() {
   done
   fail_smoke "timed out waiting for JSON from ${url} (${attempts} attempts)"
 }
+
+HEALTH_JSON="$(wait_for_json "${BASE_URL}/healthz")"
+python3 -c "import json,sys; h=json.loads(sys.argv[1]); assert h.get('status')=='ok', h" "$HEALTH_JSON"
 
 CONFIG_JSON="$(wait_for_json "${BASE_URL}/api/config")"
 python3 -c "import json,sys; c=json.loads(sys.argv[1]); assert c['mode']=='local' and c.get('allow_post_runs') is False, c" "$CONFIG_JSON"

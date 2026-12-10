@@ -58,14 +58,19 @@ docker run --rm --network=host -p 8080:8080 \
 
 Open `http://127.0.0.1:8080/` (redirects to `viewer.html` in local mode). API reference: [API.md](API.md).
 
-Environment:
+Environment (see [API.md](API.md) for full list):
 
 | Variable | Default | Meaning |
 |---|---|---|
-| `DIFFMAGIC_ALLOW_POST_RUNS` | `1` | Set `0` for read-only serve (no `POST /api/runs`) |
+| `DIFFMAGIC_API_KEY` | (unset) | When set, `POST /api/runs` requires `Authorization: Bearer …` |
+| `DIFFMAGIC_GET_REQUIRES_API_KEY` | `0` | Protect `GET /api/*` when key is set |
+| `DIFFMAGIC_ALLOW_POST_RUNS` | `1` | Set `0` for read-only serve |
+| `DIFFMAGIC_RATE_LIMIT_POST_PER_MIN` | `6` | Per-IP POST limit (`0` = off) |
+| `DIFFMAGIC_MAX_QUEUE_LENGTH` | `32` | Queued+running cap (`503` when full) |
 | `DIFFMAGIC_RUN_TIMEOUT_SEC` | `7200` | Max seconds per queued run |
-| `DIFFMAGIC_REPO_CACHE` | `/cache/repos` | Git clone cache for materialize + source file API |
-| `PUID` / `PGID` | ownership of `/data`, else `10001` | User for `run` / `serve` after privilege drop |
+| `DIFFMAGIC_MAX_REPO_BYTES` | `0` | Clone cache size cap for `run` / queue |
+| `DIFFMAGIC_REPO_CACHE` | `/cache/repos` | Git clone cache |
+| `PUID` / `PGID` | ownership of `/data`, else `10001` | User after privilege drop |
 
 ## PUID / PGID and volumes
 
@@ -94,7 +99,7 @@ Prefer one artifact per subdirectory when using CLI `run --out /data/<name>` so 
 ## Networking
 
 - **`run`** needs outbound HTTPS/Git for `git clone` (public repos).
-- **`serve`** defaults to `127.0.0.1`; use `--host 0.0.0.0` only on trusted networks (no auth in phase 1).
+- **`serve`** defaults to `127.0.0.1`; use `--host 0.0.0.0` only with `DIFFMAGIC_API_KEY` and rate limits on untrusted networks.
 - **Cloud VM / Podman:** if bridge DNS fails (`bad address`), use `--network=host` for build and run (see [D-006](../misc/conversations/docker/diffmagic-docker/DECISIONS.md)). `--dns 8.8.8.8` alone did not fix DNS on that VM.
 
 ## REST API (summary)
@@ -121,6 +126,9 @@ Write (optional): `POST /api/runs` with `{"repo_url","before","after"}` — sing
 python3 scripts/test-materialize.py
 python3 scripts/test-serve-discovery.py
 python3 scripts/test-run-queue.py
+python3 scripts/test-api-hardening.py
+python3 scripts/test-run-workflow-cache.py
+bash scripts/test-diffmagic-pipeline-offline.sh
 node --test app/test-viewer-local-static.mjs
 ```
 

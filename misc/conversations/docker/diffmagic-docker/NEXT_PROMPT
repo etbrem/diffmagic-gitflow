@@ -1,16 +1,15 @@
-Diffmagic Docker — after phase 2 draft PR
+Diffmagic Docker — after phase 3 draft PR
 
-Branch: `cursor/docker-phase2-api-ci-docs-c7fb` (draft). `main` at `e003377`.
+Branch: `cursor/docker-phase3-api-hardening-c5ae` (draft). `main` at `82668f9`.
 
 Read PROGRESS.md and EVIDENCE.md for verification.
 
-Done this session: operator `docker/README.md`, `docker/API.md`, root README link, `docker-ci.yml`, POST run queue + viewer form, E2E kafka POST (~20s) + screenshot.
+Done: API hardening (Bearer key, rate limit, dedupe, retention, `/healthz`), Q-003 pipeline in Actions, E2E kafka + cache + 401 + 429 + restart persist.
 
 Optional next:
 
-1. Q-003 wire `run-diffmagic.yml` to `scripts/diffmagic-pipeline.sh` (behavior unchanged).
-2. Harden queue persistence across serve restarts (resume failed jobs).
-3. MCP tools wrapping REST API (D-004).
-4. `install-diffmagic.yml` dispatch only with I B approval.
+1. MCP tools wrapping REST API (D-004).
+2. TLS reverse-proxy recipe for public hosting.
+3. `install-diffmagic.yml` dispatch only with I B approval.
 
 Rules unchanged: draft PR, no merge/registry/dispatch, App POC preserved.

@@ -4,9 +4,30 @@ Served by `docker/serve.py` when the container runs `diffmagic serve`. Base URL 
 
 Static files under `app/` (`/`, `/viewer.html`, modules, CSS) are served as usual.
 
-**Security (phase 1):** no authentication. Bind to localhost unless the host is trusted. `POST /api/runs` accepts only `https://github.com/OWNER/REPO` (or `OWNER/REPO`); commit SHAs are validated as hex. Runs execute in a single-worker queue (no shell interpolation).
+**Security:** defaults are safe for localhost (`127.0.0.1`). For any untrusted network, set `DIFFMAGIC_API_KEY`, tune rate limits, and consider `DIFFMAGIC_GET_REQUIRES_API_KEY=1`. `POST /api/runs` accepts only `https://github.com/OWNER/REPO` (or `OWNER/REPO`); commits are validated and normalized to full SHAs when the repo is in `/cache/repos`. Path parameters are checked for traversal; source-file fetches use git cache only (no arbitrary URLs).
 
-**Future:** a hosted deployment may add MCP tools on top of this REST surface (list runs, fetch artifact, enqueue run). MCP is not implemented in the image yet.
+**Future (MCP):** tools should wrap the same JSON resources (`/api/runs`, artifacts, enqueue) — response shapes are stable for that layering.
+
+## Authentication
+
+When `DIFFMAGIC_API_KEY` is set:
+
+| Endpoint | Default | Override |
+|---|---|---|
+| `POST /api/runs` | Requires `Authorization: Bearer <key>` | always when key set |
+| `GET /api/*` | Public | `DIFFMAGIC_GET_REQUIRES_API_KEY=1` requires Bearer |
+| `GET /healthz` | Public | no auth |
+
+`/api/config` reports `auth_required_post`, `auth_required_get`, and `api_key_configured`.
+
+## Rate limiting and queue
+
+| Response | Meaning |
+|---|---|
+| `429` | Per-client IP token bucket exceeded (`DIFFMAGIC_RATE_LIMIT_*`) |
+| `503` | Queue full (`DIFFMAGIC_MAX_QUEUE_LENGTH`) |
+
+Dedupe: identical normalized `(repo, before_sha, after_sha)` returns the existing **done** run with `"cached": true` and HTTP `200` instead of re-running.
 
 ## OpenAPI 3.0 (subset)
 
@@ -14,171 +35,53 @@ Static files under `app/` (`/`, `/viewer.html`, modules, CSS) are served as usua
 openapi: 3.0.3
 info:
   title: Diffmagic Docker local API
-  version: "2"
-  description: Local viewer and artifact host for Diffmagic Docker phase 1–2.
-servers:
-  - url: http://127.0.0.1:8080
+  version: "3"
 paths:
-  /api/config:
+  /healthz:
     get:
-      summary: Server mode and capabilities
+      summary: Liveness and queue depth
       responses:
         "200":
-          description: Local mode descriptor
           content:
             application/json:
               schema:
                 type: object
-                required: [mode, schema_version]
                 properties:
-                  mode:
-                    type: string
-                    enum: [local]
-                  schema_version:
-                    type: integer
-                  allow_post_runs:
-                    type: boolean
+                  status: { type: string, enum: [ok] }
+                  queue_active: { type: integer }
+                  post_enabled: { type: boolean }
+  /api/config:
+    get:
+      summary: Server mode and capabilities
   /api/runs:
     get:
       summary: List completed runs and active queued/running jobs
-      responses:
-        "200":
-          content:
-            application/json:
-              schema:
-                type: array
-                items:
-                  $ref: "#/components/schemas/RunSummary"
     post:
-      summary: Enqueue a public GitHub diff run (optional)
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema:
-              type: object
-              required: [before, after]
-              properties:
-                repo_url:
-                  type: string
-                  description: https://github.com/OWNER/REPO or OWNER/REPO
-                repository:
-                  type: string
-                  description: Alias for repo_url
-                before:
-                  type: string
-                  pattern: "^[0-9a-fA-F]{7,40}$"
-                after:
-                  type: string
-                  pattern: "^[0-9a-fA-F]{7,40}$"
+      summary: Enqueue a public GitHub diff run
+      security:
+        - bearerAuth: []
       responses:
-        "202":
-          description: Job accepted
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/RunStatus"
-        "400":
-          description: Validation error
-        "403":
-          description: POST disabled (DIFFMAGIC_ALLOW_POST_RUNS=0)
-        "409":
-          description: Queue busy (single job)
+        "200": { description: Cached existing run (cached=true) }
+        "202": { description: New job accepted }
+        "400": { description: Validation error }
+        "401": { description: Missing or invalid API key }
+        "403": { description: POST disabled }
+        "429": { description: Rate limit }
+        "503": { description: Queue full }
   /api/runs/{id}:
     get:
       summary: Job or completed run status
-      parameters:
-        - name: id
-          in: path
-          required: true
-          schema:
-            type: string
-      responses:
-        "200":
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/RunStatus"
-        "404":
-          description: Unknown id
   /api/runs/{id}/artifact.zip:
     get:
-      summary: Download artifact ZIP for a completed run
-      parameters:
-        - name: id
-          in: path
-          required: true
-          schema:
-            type: string
-      responses:
-        "200":
-          content:
-            application/zip:
-              schema:
-                type: string
-                format: binary
+      summary: Download artifact ZIP
   /api/runs/{id}/files/{path}:
     get:
-      summary: Source file at commit from git cache
-      parameters:
-        - name: id
-          in: path
-          required: true
-          schema:
-            type: string
-        - name: path
-          in: path
-          required: true
-          schema:
-            type: string
-        - name: ref
-          in: query
-          required: true
-          schema:
-            type: string
-            description: Commit SHA
-      responses:
-        "200":
-          content:
-            text/plain:
-              schema:
-                type: string
+      summary: Source file at commit from git cache (?ref=SHA)
 components:
-  schemas:
-    RunSummary:
-      type: object
-      properties:
-        id:
-          type: string
-        status:
-          type: string
-          enum: [queued, running, done, failed]
-        artifact_name:
-          type: string
-        source_repository:
-          type: string
-        identity:
-          type: object
-    RunStatus:
-      allOf:
-        - $ref: "#/components/schemas/RunSummary"
-        - type: object
-          properties:
-            before:
-              type: string
-            after:
-              type: string
-            created_at:
-              type: number
-            started_at:
-              type: number
-            finished_at:
-              type: number
-            error:
-              type: string
-            log_tail:
-              type: string
-              description: Trailing log bytes (queued/running/failed)
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
 ```
 
 ## Status values
@@ -187,16 +90,29 @@ components:
 |---|---|
 | `queued` | Accepted; waiting for worker |
 | `running` | `diffmagic run` in progress |
-| `done` | Artifact under `/data/{id}/`; listable and downloadable |
-| `failed` | Non-zero exit or timeout; see `error` and `log_tail` |
+| `done` | Artifact under `/data/{id}/` |
+| `failed` | Non-zero exit, timeout, or interrupted restart |
+
+Jobs persist under `/data/.jobs/*.json`. **Running** jobs are marked **failed** on serve restart.
 
 ## Environment
 
-| Name | Effect |
-|---|---|
-| `DIFFMAGIC_ALLOW_POST_RUNS=0` | `POST /api/runs` → 403; `allow_post_runs: false` in `/api/config` |
-| `DIFFMAGIC_RUN_TIMEOUT_SEC` | Worker kill timeout (default 7200) |
+| Name | Default | Effect |
+|---|---|---|
+| `DIFFMAGIC_API_KEY` | (unset) | Bearer token for protected routes |
+| `DIFFMAGIC_GET_REQUIRES_API_KEY` | `0` | When `1` and key set, all `GET /api/*` need Bearer |
+| `DIFFMAGIC_ALLOW_POST_RUNS` | `1` | `0` disables `POST /api/runs` |
+| `DIFFMAGIC_RUN_TIMEOUT_SEC` | `7200` | Per-run subprocess timeout |
+| `DIFFMAGIC_MAX_QUEUE_LENGTH` | `32` | Max queued+running jobs |
+| `DIFFMAGIC_RATE_LIMIT_POST_PER_MIN` | `6` | POST token bucket rate (`0` disables) |
+| `DIFFMAGIC_RATE_LIMIT_BURST` | `3` | Burst capacity |
+| `DIFFMAGIC_MAX_RUNS` | `0` | Retention: max artifact dirs (`0` = unlimited) |
+| `DIFFMAGIC_MAX_DATA_BYTES` | `0` | Retention: max `/data` size |
+| `DIFFMAGIC_MAX_RUN_AGE_SEC` | `0` | Retention: delete runs older than this |
+| `DIFFMAGIC_MAX_REPO_BYTES` | `0` | Max `.git` size per cached repo (`0` = unlimited) |
+| `DIFFMAGIC_REPO_CACHE` | `/cache/repos` | Git clone cache |
+| `DIFFMAGIC_STRUCTURED_LOGS` | `1` | JSON lines on stderr for access/events |
 
 ## MCP (future)
 
-Planned layering: MCP tools would call the same endpoints (or an authenticated gateway) for agents — e.g. `diffmagic_list_runs`, `diffmagic_get_artifact`, `diffmagic_enqueue_run`. Not shipped in this repository yet.
+Planned tools: `diffmagic_list_runs`, `diffmagic_get_artifact`, `diffmagic_enqueue_run` — thin wrappers over this API.

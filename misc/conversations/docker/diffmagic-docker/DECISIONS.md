@@ -41,9 +41,15 @@ Do the reorganization on its own branch. Move rather than delete, and keep the e
 
 ## P-001 — Shared pipeline script
 
-**Status:** Accepted for Docker; reusable workflow still inline (2026-12-10, agent).
+**Status:** Accepted (2026-12-10). Docker and GitHub Actions.
 
-`scripts/diffmagic-pipeline.sh` implements layout setup, `mvn exec:java`, and `stage-diffmagic-artifact.sh`. The Docker entrypoint calls it. `run-diffmagic.yml` is unchanged aside from D-005 script paths until Q-003 is resolved.
+`scripts/diffmagic-pipeline.sh` implements layout setup, `mvn exec:java`, and `stage-diffmagic-artifact.sh`. The Docker entrypoint and `run-diffmagic.yml` call it (Q-003). Central support cache includes `diffmagic-pipeline.sh` beside `materialize.py` / `stage-diffmagic-artifact.sh`.
+
+## D-009 — Public-hosting API hardening (env-configurable)
+
+**Status:** Accepted (agent, 2026-12-10).
+
+Optional `DIFFMAGIC_API_KEY` (Bearer), configurable GET protection, per-IP POST rate limiting, queue length cap, dedupe on `(repo, before, after)`, retention envs, persisted `.jobs` state with interrupted runs failed on restart, `/healthz`, structured stderr logs, and security tests. Defaults preserve localhost-friendly behavior when no API key is set.
 
 ## P-002 — git clone + git diff input picker for public repos
 

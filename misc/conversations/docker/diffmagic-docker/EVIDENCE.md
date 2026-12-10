@@ -68,3 +68,28 @@ Includes: `version`, Python offline tests, `test-run-queue.py`, `test-viewer-loc
 ### `novel_components` QualifiedName
 
 **OPEN (unchanged)** — upstream semantic limitation; not Docker-specific.
+
+---
+
+## 2026-12-10 — Phase 3 (`cursor/docker-phase3-api-hardening-c5ae`)
+
+### API hardening E2E (VM, Podman host network)
+
+**VERIFIED** — `scripts/e2e-api-phase3.sh` with `DIFFMAGIC_API_KEY`, rate limit burst 4:
+
+| Check | Result |
+|---|---|
+| POST without Bearer | HTTP **401** |
+| First kafka run | **18 s** wall clock (`4ef8ecf24c47`) |
+| Repeat same revs (short SHAs) | HTTP **200**, `"cached": true` |
+| POST spam | HTTP **429** |
+| After `podman restart` | `GET /api/runs/{id}` still **done** |
+| Image size | **601 MB** |
+
+### Offline / smoke
+
+**VERIFIED** — `test-api-hardening.py`, `test-diffmagic-pipeline-offline.sh`, `test-run-workflow-cache.py` (pipeline in workflow, no inline `mvn exec:java`); `DIFFMAGIC_SMOKE_HOST_NETWORK=1 DIFFMAGIC_IMAGE=diffmagic:phase3 bash scripts/docker-ci-smoke.sh` PASS (includes `/healthz`).
+
+### Q-003 pipeline wiring
+
+**VERIFIED** — `run-diffmagic.yml` step `Execute shared Diffmagic pipeline and stage artifact` runs `.diffmagic-central/scripts/diffmagic-pipeline.sh` with same env as prior inline steps; central support cache lists `diffmagic-pipeline.sh`.

@@ -1,28 +1,22 @@
 # Progress
 
-**Snapshot (2026-12-10):** Phase 1 merged to `main` (`e003377`). Phase 2 in draft PR on `cursor/docker-phase2-api-ci-docs-c7fb`: operator docs, Docker CI workflow, `POST /api/runs` single-job queue (P-004 groundwork), OpenAPI subset, viewer run form.
+**Snapshot (2026-12-10):** Phase 3 draft on `cursor/docker-phase3-api-hardening-c5ae`. `main` at `82668f9` (phase 1–2 merged). Hardened REST API (auth, rate limit, dedupe, retention, persistence, `/healthz`); Q-003 shared pipeline in `run-diffmagic.yml`.
 
-**Image:** ~631 MB slim runtime ([EVIDENCE](EVIDENCE.md)).
+**Image:** ~601 MB on VM rebuild after `COPY docker/*.py` ([EVIDENCE](EVIDENCE.md)).
 
-## Completed (phase 1 — merged)
+## Completed (phase 3 — this branch)
 
-- [x] D-005 layout, pipeline script, Dockerfile, `run` / `serve` / `version`, P-003 local viewer, PUID/PGID (D-007), slim install tree (D-008).
-
-## Completed (phase 2 — this branch)
-
-- [x] `docker/README.md` + root `README.md` link; `docker/API.md` OpenAPI-ish subset (MCP noted as future).
-- [x] `.github/workflows/docker-ci.yml` — build + `scripts/docker-ci-smoke.sh` (no registry push). Smoke script binds `0.0.0.0` for published ports + JSON readiness retries (fixes GHA empty `/api/config`).
-- [x] P-004 groundwork: `docker/run_queue.py`, `POST /api/runs`, `GET /api/runs/{id}` status + log tail; `DIFFMAGIC_ALLOW_POST_RUNS=0` read-only serve.
-- [x] Viewer local form + polling (`app/viewer-local*.mjs`).
-- [x] E2E VM: POST `apache/kafka` `911dc8d2`→`7ac0725f` (~20 s), viewer screenshot ([EVIDENCE](EVIDENCE.md)).
+- [x] Task A: API hardening modules (`server_config`, auth, rate limit, dedupe, retention, `repo_git`), docs `docker/API.md` + `docker/README.md`, `scripts/test-api-hardening.py`.
+- [x] Task B: `run-diffmagic.yml` → `diffmagic-pipeline.sh`; central cache + `install-diffmagic.yml` verify paths; `test-diffmagic-pipeline-offline.sh` + updated `test-run-workflow-cache.py`.
+- [x] VM E2E: API key 401/200 cached kafka ~18s, 429 rate limit, persist after restart ([EVIDENCE](EVIDENCE.md)).
+- [x] Offline smoke: `docker-ci-smoke.sh` + host-network on Podman VM.
 
 ## Open
 
-- [ ] Q-003 optional workflow → shared pipeline script.
-- [ ] `install-diffmagic.yml` dispatch after I B approval.
-- [ ] Podman bridge DNS / port-map on some VMs (`--network=host` workaround, D-006).
 - [ ] MCP layer on REST API (D-004 future).
-- [ ] `novel_components.py` `QualifiedName` rename limitation ([EVIDENCE](EVIDENCE.md)).
+- [ ] `install-diffmagic.yml` dispatch after I B approval.
+- [ ] Podman port-map CNI on some VMs (`DIFFMAGIC_SMOKE_HOST_NETWORK=1` workaround).
+- [ ] `novel_components.py` `QualifiedName` limitation ([EVIDENCE](EVIDENCE.md)).
 
 ## Gates
 

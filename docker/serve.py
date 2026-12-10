@@ -1,23 +1,28 @@
 #!/usr/bin/env python3
-"""Minimal static viewer host and local artifact listing for Diffmagic Docker."""
+"""Static viewer host and local artifact API for Diffmagic Docker."""
 from __future__ import annotations
 
 import argparse
 import json
 import mimetypes
 import os
+import re
 import subprocess
+import sys
 from dataclasses import dataclass
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
-import sys
 from urllib.parse import parse_qs, unquote, urlparse
 import zipfile
 
 DOCKER_DIR = Path(__file__).resolve().parent
 if str(DOCKER_DIR) not in sys.path:
     sys.path.insert(0, str(DOCKER_DIR))
+from rate_limit import TokenBucketLimiter  # noqa: E402
+from repo_git import safe_repo_relative_path, validate_sha_label  # noqa: E402
+from request_log import log_event  # noqa: E402
 from run_queue import RunQueue  # noqa: E402
+from server_config import ServerConfig  # noqa: E402
 
 CACHE_ROOT = Path(os.environ.get("DIFFMAGIC_REPO_CACHE", "/cache/repos"))
 
@@ -38,7 +43,6 @@ def _load_manifest(path: Path) -> dict | None:
 
 
 def discover_runs(data_root: Path) -> list[RunRef]:
-    """Rescan data_root on every call so new host writes appear without restart."""
     if not data_root.is_dir():
         return []
     by_id: dict[str, RunRef] = {}
@@ -68,8 +72,6 @@ def discover_runs(data_root: Path) -> list[RunRef]:
         if nested_manifests:
             for manifest in nested_manifests:
                 artifact_dir = manifest.parent
-                payload = _load_manifest(manifest)
-                name = payload.get("artifact_name") if payload else artifact_dir.name
                 put(
                     RunRef(
                         entry.name,
@@ -157,7 +159,19 @@ def artifact_zip_path(data_root: Path, ref: RunRef) -> Path | None:
     return None
 
 
+def validate_run_id(run_id: str) -> bool:
+    if not run_id or run_id.startswith("/") or ".." in run_id:
+        return False
+    if any(ch in run_id for ch in ("\x00", "\\", "/")):
+        return False
+    return True
+
+
 def git_show_file(repository: str, rev: str, rel_path: str) -> bytes | None:
+    if not re.fullmatch(r"[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+", repository or ""):
+        return None
+    rev = validate_sha_label("ref", rev)
+    safe_repo_relative_path(rel_path)
     if "/" not in repository:
         return None
     owner, repo = repository.split("/", 1)
@@ -178,10 +192,29 @@ def git_show_file(repository: str, rev: str, rel_path: str) -> bytes | None:
 class Handler(BaseHTTPRequestHandler):
     data_root: Path
     app_root: Path
+    server_config: ServerConfig
     run_queue: RunQueue | None = None
+    rate_limiter: TokenBucketLimiter | None = None
 
     def log_message(self, fmt: str, *args) -> None:  # noqa: A003
-        return
+        if not self.server_config.structured_logs:
+            return
+        log_event("http.access", message=fmt % args, path=getattr(self, "path", ""))
+
+    def _client_ip(self) -> str:
+        forwarded = self.headers.get("X-Forwarded-For", "").split(",")[0].strip()
+        return forwarded or (self.client_address[0] if self.client_address else "unknown")
+
+    def _check_bearer(self, *, for_post: bool) -> bool:
+        cfg = self.server_config
+        required = cfg.auth_required_for_post() if for_post else cfg.auth_required_for_get()
+        if not required:
+            return True
+        auth = self.headers.get("Authorization", "")
+        if not auth.startswith("Bearer "):
+            return False
+        token = auth[7:].strip()
+        return token == cfg.api_key
 
     def _read_json_body(self) -> dict:
         length = int(self.headers.get("Content-Length", "0"))
@@ -206,9 +239,15 @@ class Handler(BaseHTTPRequestHandler):
         if parsed.path != "/api/runs":
             self.send_error(404)
             return
+        if not self._check_bearer(for_post=True):
+            self._json_response(401, {"error": "Unauthorized"})
+            return
         queue = self.run_queue
         if queue is None or not queue.posts_enabled():
             self.send_error(405)
+            return
+        if self.rate_limiter is not None and not self.rate_limiter.allow(self._client_ip()):
+            self._json_response(429, {"error": "Rate limit exceeded"})
             return
         try:
             body = self._read_json_body()
@@ -217,21 +256,46 @@ class Handler(BaseHTTPRequestHandler):
                 body.get("before") or "",
                 body.get("after") or "",
             )
-            self._json_response(202, queue.get_public(job.id) or job.to_public())
+            public = queue.get_public(job.id) or job.to_public()
+            status = 200 if public.get("cached") else 202
+            self._json_response(status, public)
         except PermissionError as exc:
             self._json_response(403, {"error": str(exc)})
+        except OverflowError as exc:
+            self._json_response(503, {"error": str(exc)})
         except (ValueError, json.JSONDecodeError) as exc:
             self._json_response(400, {"error": str(exc)})
-        except RuntimeError as exc:
-            self._json_response(409, {"error": str(exc)})
 
     def do_GET(self) -> None:  # noqa: N802
         parsed = urlparse(self.path)
         path = parsed.path
+        if path == "/healthz":
+            queue = self.run_queue
+            active = queue.active_count() if queue else 0
+            self._json_response(
+                200,
+                {
+                    "status": "ok",
+                    "queue_active": active,
+                    "post_enabled": bool(queue and queue.posts_enabled()),
+                },
+            )
+            return
+        if path.startswith("/api/") and not self._check_bearer(for_post=False):
+            self._json_response(401, {"error": "Unauthorized"})
+            return
         if path == "/api/config":
             allow_post = self.run_queue is not None and self.run_queue.posts_enabled()
+            auth = bool(self.server_config.api_key)
             body = json.dumps(
-                {"mode": "local", "schema_version": 2, "allow_post_runs": allow_post},
+                {
+                    "mode": "local",
+                    "schema_version": 2,
+                    "allow_post_runs": allow_post,
+                    "auth_required_post": self.server_config.auth_required_for_post(),
+                    "auth_required_get": self.server_config.auth_required_for_get(),
+                    "api_key_configured": auth,
+                },
                 indent=2,
             ).encode("utf-8")
             self.send_response(200)
@@ -250,7 +314,7 @@ class Handler(BaseHTTPRequestHandler):
             return
         if path.startswith("/api/runs/") and path.endswith("/artifact.zip"):
             run_id = unquote(path[len("/api/runs/") : -len("/artifact.zip")])
-            if ".." in run_id or run_id.startswith("/"):
+            if not validate_run_id(run_id):
                 self.send_error(400)
                 return
             ref = resolve_run(run_id, self.data_root)
@@ -270,7 +334,7 @@ class Handler(BaseHTTPRequestHandler):
             return
         if path.startswith("/api/runs/") and "/files/" not in path and not path.endswith(".zip"):
             run_id = unquote(path[len("/api/runs/") :].rstrip("/"))
-            if ".." in run_id or run_id.startswith("/") or not run_id:
+            if not validate_run_id(run_id):
                 self.send_error(400)
                 return
             payload = run_status_payload(run_id, self.data_root, self.run_queue)
@@ -283,8 +347,12 @@ class Handler(BaseHTTPRequestHandler):
             suffix = path[len("/api/runs/") :]
             run_id, _, file_part = suffix.partition("/files/")
             run_id = unquote(run_id)
-            rel_path = unquote(file_part)
-            if ".." in run_id or ".." in rel_path or rel_path.startswith("/"):
+            if not validate_run_id(run_id):
+                self.send_error(400)
+                return
+            try:
+                rel_path = safe_repo_relative_path(unquote(file_part))
+            except ValueError:
                 self.send_error(400)
                 return
             query = parse_qs(parsed.query)
@@ -340,11 +408,18 @@ def main() -> None:
     parser.add_argument("--data", type=Path, required=True)
     parser.add_argument("--app", type=Path, required=True)
     args = parser.parse_args()
+    config = ServerConfig.from_environ()
     Handler.data_root = args.data.resolve()
     Handler.app_root = args.app.resolve()
-    allow_post = os.environ.get("DIFFMAGIC_ALLOW_POST_RUNS", "1") != "0"
-    Handler.run_queue = RunQueue(Handler.data_root, allow_post=allow_post) if allow_post else None
+    Handler.server_config = config
+    Handler.rate_limiter = (
+        TokenBucketLimiter(rate_per_min=config.rate_limit_per_min, burst=config.rate_limit_burst)
+        if config.rate_limit_per_min > 0
+        else None
+    )
+    Handler.run_queue = RunQueue(Handler.data_root, config=config) if config.allow_post_runs else None
     server = ThreadingHTTPServer((args.host, args.port), Handler)
+    log_event("serve.start", host=args.host, port=args.port, data=str(Handler.data_root))
     print(f"Serving Diffmagic viewer on http://{args.host}:{args.port} (data={Handler.data_root})")
     server.serve_forever()
 

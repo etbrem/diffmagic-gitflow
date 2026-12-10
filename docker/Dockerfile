@@ -88,8 +88,7 @@ COPY pom.xml /opt/diffmagic/pom.xml
 COPY scripts /opt/diffmagic/scripts
 COPY app /opt/diffmagic/app
 COPY docker/entrypoint.sh /usr/local/bin/diffmagic
-COPY docker/serve.py /opt/diffmagic/docker/serve.py
-COPY docker/run_queue.py /opt/diffmagic/docker/run_queue.py
+COPY docker/*.py /opt/diffmagic/docker/
 RUN chmod +x /usr/local/bin/diffmagic /opt/diffmagic/scripts/*.sh /opt/diffmagic/scripts/materialize-public-git.py \
     && ln -sfn difftastic_for_diffmagic /opt/diffmagic/Diffmagic/difftastic \
     && install -D -m 0644 /opt/diffmagic/pom.xml /opt/diffmagic/Diffmagic/diffmagic/diffmagicmaven/pom.xml \
