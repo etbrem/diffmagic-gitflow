@@ -38,7 +38,7 @@ import {
   buildReportFromLocalZip,
   downloadArtifactZip,
   parseZipBytes
-} from './viewer-artifact.mjs';
+} from './viewer-artifact.mjs?v=f0fc9c6d193500f175caadf8562eff07ed709547';
 import { createReportRenderer } from './viewer-report.mjs';
 import { isArtifactSearchCurrent, loadGithubArtifactFromContext } from './viewer-load-flow.mjs';
 import { checkSetup, explainInstallError, isGithubHttpsUrl, INSTALL_NEW_URL } from './viewer-setup.mjs';
