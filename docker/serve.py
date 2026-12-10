@@ -1,197 +1,68 @@
 #!/usr/bin/env python3
-"""Minimal static viewer host and local artifact listing for Diffmagic Docker."""
+"""Static viewer host and local artifact API for Diffmagic Docker."""
 from __future__ import annotations
 
 import argparse
 import json
 import mimetypes
 import os
-import subprocess
-from dataclasses import dataclass
+import sys
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
-import sys
 from urllib.parse import parse_qs, unquote, urlparse
-import zipfile
 
 DOCKER_DIR = Path(__file__).resolve().parent
 if str(DOCKER_DIR) not in sys.path:
     sys.path.insert(0, str(DOCKER_DIR))
+from api_service import ApiError, ApiService  # noqa: E402
+from mcp_http_proxy import forward_mcp_request  # noqa: E402
+from mcp_server import start_streamable_http_thread  # noqa: E402
+from rate_limit import TokenBucketLimiter  # noqa: E402
+from repo_git import safe_repo_relative_path, validate_sha_label  # noqa: E402
+from request_log import log_event  # noqa: E402
+from run_discovery import artifact_zip_path, resolve_run, validate_run_id  # noqa: E402
 from run_queue import RunQueue  # noqa: E402
+from server_config import ServerConfig  # noqa: E402
 
-CACHE_ROOT = Path(os.environ.get("DIFFMAGIC_REPO_CACHE", "/cache/repos"))
-
-
-@dataclass
-class RunRef:
-    run_id: str
-    manifest_path: Path | None = None
-    artifact_dir: Path | None = None
-    zip_path: Path | None = None
-
-
-def _load_manifest(path: Path) -> dict | None:
-    try:
-        return json.loads(path.read_text(encoding="utf-8"))
-    except (OSError, json.JSONDecodeError):
-        return None
-
-
-def discover_runs(data_root: Path) -> list[RunRef]:
-    """Rescan data_root on every call so new host writes appear without restart."""
-    if not data_root.is_dir():
-        return []
-    by_id: dict[str, RunRef] = {}
-
-    def put(ref: RunRef) -> None:
-        existing = by_id.get(ref.run_id)
-        if existing is None:
-            by_id[ref.run_id] = ref
-            return
-        for field in ("manifest_path", "artifact_dir", "zip_path"):
-            if getattr(ref, field) and not getattr(existing, field):
-                setattr(existing, field, getattr(ref, field))
-
-    if (data_root / "manifest.json").is_file():
-        put(RunRef(data_root.name, manifest_path=data_root / "manifest.json", artifact_dir=data_root))
-
-    for zip_path in sorted(data_root.glob("*.zip")):
-        put(RunRef(zip_path.stem, zip_path=zip_path))
-
-    for entry in sorted(data_root.iterdir()):
-        if not entry.is_dir() or entry.name == ".jobs":
-            continue
-        if (entry / "manifest.json").is_file():
-            put(RunRef(entry.name, manifest_path=entry / "manifest.json", artifact_dir=entry))
-            continue
-        nested_manifests = sorted(entry.glob("*/manifest.json"))
-        if nested_manifests:
-            for manifest in nested_manifests:
-                artifact_dir = manifest.parent
-                payload = _load_manifest(manifest)
-                name = payload.get("artifact_name") if payload else artifact_dir.name
-                put(
-                    RunRef(
-                        entry.name,
-                        manifest_path=manifest,
-                        artifact_dir=artifact_dir,
-                    )
-                )
-            continue
-        zips = sorted(entry.glob("*.zip"))
-        if zips:
-            put(RunRef(entry.name, zip_path=zips[0]))
-
-    return sorted(by_id.values(), key=lambda item: item.run_id)
+# Re-export for scripts/test-serve-discovery.py compatibility
+from run_discovery import RunRef, discover_runs, load_manifest  # noqa: E402, F401
 
 
 def list_runs(data_root: Path, queue: RunQueue | None = None) -> list[dict]:
-    runs: list[dict] = []
-    if queue is not None:
-        for active in queue.list_active():
-            active.setdefault("artifact_name", active.get("id"))
-            runs.append(active)
-
-    for ref in discover_runs(data_root):
-        payload = _load_manifest(ref.manifest_path) if ref.manifest_path else None
-        if payload is None and ref.zip_path and ref.zip_path.is_file():
-            with zipfile.ZipFile(ref.zip_path) as zf:
-                if "manifest.json" in zf.namelist():
-                    payload = json.loads(zf.read("manifest.json"))
-        if payload is None:
-            if queue and queue.get(ref.run_id) and queue.get(ref.run_id).status != "done":
-                continue
-            continue
-        source = payload.get("input_references", {}).get("source_repository")
-        runs.append(
-            {
-                "id": ref.run_id,
-                "status": "done",
-                "artifact_name": payload.get("artifact_name", ref.run_id),
-                "identity": payload.get("identity", {}),
-                "source_repository": source,
-            }
-        )
-    return runs
-
-
-def resolve_run(ref_id: str, data_root: Path) -> RunRef | None:
-    for ref in discover_runs(data_root):
-        if ref.run_id == ref_id:
-            return ref
-    return None
-
-
-def run_status_payload(ref_id: str, data_root: Path, queue: RunQueue | None) -> dict | None:
-    if queue is not None:
-        job_public = queue.get_public(ref_id)
-        if job_public is not None:
-            return job_public
-    ref = resolve_run(ref_id, data_root)
-    if ref is None:
-        return None
-    payload = _load_manifest(ref.manifest_path) if ref.manifest_path else None
-    if payload is None:
-        return None
-    source = payload.get("input_references", {}).get("source_repository")
-    return {
-        "id": ref.run_id,
-        "status": "done",
-        "artifact_name": payload.get("artifact_name", ref.run_id),
-        "identity": payload.get("identity", {}),
-        "source_repository": source,
-    }
-
-
-def artifact_zip_path(data_root: Path, ref: RunRef) -> Path | None:
-    if ref.artifact_dir and (ref.artifact_dir / "manifest.json").is_file():
-        parent = ref.artifact_dir.parent
-        transient = parent / f"{ref.artifact_dir.name}.zip"
-        with zipfile.ZipFile(transient, "w", compression=zipfile.ZIP_DEFLATED) as zf:
-            for path in ref.artifact_dir.rglob("*"):
-                if path.is_file():
-                    zf.write(path, path.relative_to(ref.artifact_dir).as_posix())
-        return transient
-    if ref.zip_path and ref.zip_path.is_file():
-        return ref.zip_path
-    return None
-
-
-def git_show_file(repository: str, rev: str, rel_path: str) -> bytes | None:
-    if "/" not in repository:
-        return None
-    owner, repo = repository.split("/", 1)
-    repo_dir = CACHE_ROOT / owner / repo
-    if not (repo_dir / ".git").is_dir():
-        return None
-    result = subprocess.run(
-        ["git", "-C", str(repo_dir), "show", f"{rev}:{rel_path}"],
-        check=False,
-        stdout=subprocess.PIPE,
-        stderr=subprocess.PIPE,
-    )
-    if result.returncode != 0:
-        return None
-    return result.stdout
+    config = ServerConfig.from_environ()
+    q = queue
+    if q is None and config.allow_post_runs:
+        q = RunQueue(data_root.resolve(), config=config)
+    return ApiService(data_root, config, queue=q).list_runs(limit=500)
 
 
 class Handler(BaseHTTPRequestHandler):
     data_root: Path
     app_root: Path
-    run_queue: RunQueue | None = None
+    server_config: ServerConfig
+    api: ApiService
+    mcp_upstream_port: int | None = None
 
     def log_message(self, fmt: str, *args) -> None:  # noqa: A003
-        return
+        if not self.server_config.structured_logs:
+            return
+        log_event("http.access", message=fmt % args, path=getattr(self, "path", ""))
 
-    def _read_json_body(self) -> dict:
+    def _client_ip(self) -> str:
+        forwarded = self.headers.get("X-Forwarded-For", "").split(",")[0].strip()
+        return forwarded or (self.client_address[0] if self.client_address else "unknown")
+
+    def _bearer(self) -> str | None:
+        auth = self.headers.get("Authorization", "")
+        if auth.startswith("Bearer "):
+            return auth[7:].strip()
+        return None
+
+    def _read_body(self) -> bytes:
         length = int(self.headers.get("Content-Length", "0"))
-        if length <= 0 or length > 65_536:
-            raise ValueError("Request body must be 1–65536 bytes of JSON")
-        raw = self.rfile.read(length)
-        payload = json.loads(raw.decode("utf-8"))
-        if not isinstance(payload, dict):
-            raise ValueError("JSON body must be an object")
-        return payload
+        if length <= 0:
+            return b""
+        return self.rfile.read(length)
 
     def _json_response(self, status: int, payload: object) -> None:
         body = json.dumps(payload, indent=2).encode("utf-8")
@@ -201,56 +72,100 @@ class Handler(BaseHTTPRequestHandler):
         self.end_headers()
         self.wfile.write(body)
 
+    def _handle_api_error(self, exc: ApiError) -> None:
+        self._json_response(exc.code, {"error": exc.message})
+
+    def _mcp_path(self, path: str) -> bool:
+        return path == "/mcp" or path.startswith("/mcp/")
+
+    def _proxy_mcp(self, method: str) -> None:
+        if self.mcp_upstream_port is None:
+            self.send_error(404)
+            return
+        if self.server_config.api_key:
+            token = self._bearer()
+            if not token or token != self.server_config.api_key:
+                self._json_response(401, {"error": "Unauthorized"})
+                return
+        body = self._read_body() if method in ("POST", "PUT", "PATCH") else None
+        headers = list(self.headers.items())
+        try:
+            status, resp_headers, data = forward_mcp_request(
+                method=method,
+                path=self.path,
+                headers=headers,
+                body=body,
+                upstream_host="127.0.0.1",
+                upstream_port=self.mcp_upstream_port,
+            )
+        except OSError as exc:
+            self._json_response(502, {"error": f"MCP upstream unavailable: {exc}"})
+            return
+        self.send_response(status)
+        for key, value in resp_headers:
+            if key.lower() in ("transfer-encoding", "connection"):
+                continue
+            self.send_header(key, value)
+        self.end_headers()
+        self.wfile.write(data)
+
     def do_POST(self) -> None:  # noqa: N802
         parsed = urlparse(self.path)
+        if self._mcp_path(parsed.path):
+            self._proxy_mcp("POST")
+            return
         if parsed.path != "/api/runs":
             self.send_error(404)
             return
-        queue = self.run_queue
-        if queue is None or not queue.posts_enabled():
-            self.send_error(405)
+        try:
+            self.api.check_auth(self._bearer(), for_write=True)
+        except ApiError as exc:
+            self._handle_api_error(exc)
             return
         try:
-            body = self._read_json_body()
-            job = queue.enqueue(
-                body.get("repo_url") or body.get("repository") or "",
-                body.get("before") or "",
-                body.get("after") or "",
+            length = int(self.headers.get("Content-Length", "0"))
+            if length <= 0 or length > 65_536:
+                raise ApiError(400, "Request body must be 1–65536 bytes of JSON")
+            payload = json.loads(self._read_body().decode("utf-8"))
+            if not isinstance(payload, dict):
+                raise ApiError(400, "JSON body must be an object")
+            result = self.api.start_run(
+                payload.get("repo_url") or payload.get("repository") or "",
+                payload.get("before") or "",
+                payload.get("after") or "",
+                client_key=self._client_ip(),
             )
-            self._json_response(202, queue.get_public(job.id) or job.to_public())
-        except PermissionError as exc:
-            self._json_response(403, {"error": str(exc)})
-        except (ValueError, json.JSONDecodeError) as exc:
-            self._json_response(400, {"error": str(exc)})
-        except RuntimeError as exc:
-            self._json_response(409, {"error": str(exc)})
+            status = int(result.pop("_http_status", 202))
+            self._json_response(status, result)
+        except ApiError as exc:
+            self._handle_api_error(exc)
+        except json.JSONDecodeError as exc:
+            self._handle_api_error(ApiError(400, str(exc)))
 
     def do_GET(self) -> None:  # noqa: N802
         parsed = urlparse(self.path)
         path = parsed.path
+        if self._mcp_path(path):
+            self._proxy_mcp("GET")
+            return
+        if path == "/healthz":
+            self._json_response(200, self.api.health_payload())
+            return
+        if path.startswith("/api/"):
+            try:
+                self.api.check_auth(self._bearer(), for_write=False)
+            except ApiError as exc:
+                self._handle_api_error(exc)
+                return
         if path == "/api/config":
-            allow_post = self.run_queue is not None and self.run_queue.posts_enabled()
-            body = json.dumps(
-                {"mode": "local", "schema_version": 2, "allow_post_runs": allow_post},
-                indent=2,
-            ).encode("utf-8")
-            self.send_response(200)
-            self.send_header("Content-Type", "application/json; charset=utf-8")
-            self.send_header("Content-Length", str(len(body)))
-            self.end_headers()
-            self.wfile.write(body)
+            self._json_response(200, self.api.config_payload())
             return
         if path == "/api/runs":
-            body = json.dumps(list_runs(self.data_root, self.run_queue), indent=2).encode("utf-8")
-            self.send_response(200)
-            self.send_header("Content-Type", "application/json; charset=utf-8")
-            self.send_header("Content-Length", str(len(body)))
-            self.end_headers()
-            self.wfile.write(body)
+            self._json_response(200, self.api.list_runs(limit=500))
             return
         if path.startswith("/api/runs/") and path.endswith("/artifact.zip"):
             run_id = unquote(path[len("/api/runs/") : -len("/artifact.zip")])
-            if ".." in run_id or run_id.startswith("/"):
+            if not validate_run_id(run_id):
                 self.send_error(400)
                 return
             ref = resolve_run(run_id, self.data_root)
@@ -270,21 +185,24 @@ class Handler(BaseHTTPRequestHandler):
             return
         if path.startswith("/api/runs/") and "/files/" not in path and not path.endswith(".zip"):
             run_id = unquote(path[len("/api/runs/") :].rstrip("/"))
-            if ".." in run_id or run_id.startswith("/") or not run_id:
+            if not validate_run_id(run_id):
                 self.send_error(400)
                 return
-            payload = run_status_payload(run_id, self.data_root, self.run_queue)
-            if payload is None:
-                self.send_error(404)
-                return
-            self._json_response(200, payload)
+            try:
+                self._json_response(200, self.api.get_run(run_id))
+            except ApiError as exc:
+                self._handle_api_error(exc)
             return
         if path.startswith("/api/runs/") and "/files/" in path:
             suffix = path[len("/api/runs/") :]
             run_id, _, file_part = suffix.partition("/files/")
             run_id = unquote(run_id)
-            rel_path = unquote(file_part)
-            if ".." in run_id or ".." in rel_path or rel_path.startswith("/"):
+            if not validate_run_id(run_id):
+                self.send_error(400)
+                return
+            try:
+                rel_path = safe_repo_relative_path(unquote(file_part))
+            except ValueError:
                 self.send_error(400)
                 return
             query = parse_qs(parsed.query)
@@ -296,12 +214,13 @@ class Handler(BaseHTTPRequestHandler):
             if ref is None or ref.manifest_path is None:
                 self.send_error(404)
                 return
-            manifest = _load_manifest(ref.manifest_path)
+            manifest = load_manifest(ref.manifest_path)
             repository = manifest.get("input_references", {}).get("source_repository") if manifest else None
             if not repository:
                 self.send_error(404)
                 return
-            content = git_show_file(repository, rev, rel_path)
+            rev = validate_sha_label("ref", rev)
+            content = self.api.git_show_file(repository, rev, rel_path)
             if content is None:
                 self.send_error(404)
                 return
@@ -333,6 +252,13 @@ class Handler(BaseHTTPRequestHandler):
         self.wfile.write(content)
 
 
+def _env_bool(name: str, default: bool) -> bool:
+    raw = os.environ.get(name)
+    if raw is None:
+        return default
+    return raw.strip().lower() not in ("0", "false", "no", "off")
+
+
 def main() -> None:
     parser = argparse.ArgumentParser()
     parser.add_argument("--host", default="127.0.0.1")
@@ -340,12 +266,31 @@ def main() -> None:
     parser.add_argument("--data", type=Path, required=True)
     parser.add_argument("--app", type=Path, required=True)
     args = parser.parse_args()
-    Handler.data_root = args.data.resolve()
+    config = ServerConfig.from_environ()
+    data_root = args.data.resolve()
+    rate_limiter = (
+        TokenBucketLimiter(rate_per_min=config.rate_limit_per_min, burst=config.rate_limit_burst)
+        if config.rate_limit_per_min > 0
+        else None
+    )
+    public_base = os.environ.get(
+        "DIFFMAGIC_PUBLIC_BASE_URL",
+        f"http://{args.host}:{args.port}" if args.host != "0.0.0.0" else f"http://127.0.0.1:{args.port}",
+    )
+    api = ApiService(data_root, config, rate_limiter=rate_limiter, public_base_url=public_base)
+    Handler.data_root = data_root
     Handler.app_root = args.app.resolve()
-    allow_post = os.environ.get("DIFFMAGIC_ALLOW_POST_RUNS", "1") != "0"
-    Handler.run_queue = RunQueue(Handler.data_root, allow_post=allow_post) if allow_post else None
+    Handler.server_config = config
+    Handler.api = api
+    Handler.mcp_upstream_port = None
+    if _env_bool("DIFFMAGIC_MCP_HTTP", True):
+        mcp_port = int(os.environ.get("DIFFMAGIC_MCP_PORT", str(args.port + 1)))
+        start_streamable_http_thread(api, host="127.0.0.1", port=mcp_port)
+        Handler.mcp_upstream_port = mcp_port
+        log_event("mcp.http.start", port=mcp_port, proxy_path="/mcp")
     server = ThreadingHTTPServer((args.host, args.port), Handler)
-    print(f"Serving Diffmagic viewer on http://{args.host}:{args.port} (data={Handler.data_root})")
+    log_event("serve.start", host=args.host, port=args.port, data=str(data_root))
+    print(f"Serving Diffmagic viewer on http://{args.host}:{args.port} (data={data_root})")
     server.serve_forever()
 
 

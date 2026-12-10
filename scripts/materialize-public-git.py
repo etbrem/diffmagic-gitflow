@@ -12,6 +12,7 @@ import sys
 from pathlib import Path, PurePosixPath
 
 SHA_RE = re.compile(r"^[0-9a-fA-F]{40}$")
+SHA_SHORT_RE = re.compile(r"^[0-9a-fA-F]{7,40}$")
 
 
 class MaterializeError(RuntimeError):
@@ -51,21 +52,48 @@ def run_git(repo_dir: Path, *args: str) -> str:
     return result.stdout
 
 
+def repo_disk_bytes(repo_dir: Path) -> int:
+    total = 0
+    git_dir = repo_dir / ".git"
+    if not git_dir.exists():
+        return 0
+    for path in git_dir.rglob("*"):
+        if path.is_file():
+            try:
+                total += path.stat().st_size
+            except OSError:
+                continue
+    return total
+
+
+def enforce_repo_size_limit(repo_dir: Path, max_bytes: int) -> None:
+    if max_bytes <= 0:
+        return
+    used = repo_disk_bytes(repo_dir)
+    if used > max_bytes:
+        raise MaterializeError(
+            f"Repository cache size {used} bytes exceeds DIFFMAGIC_MAX_REPO_BYTES={max_bytes}"
+        )
+
+
 def ensure_clone(owner: str, repo: str, cache_root: Path) -> Path:
     dest = cache_root / owner / repo
     url = f"https://github.com/{owner}/{repo}.git"
     dest.parent.mkdir(parents=True, exist_ok=True)
+    max_bytes = int(os.environ.get("DIFFMAGIC_MAX_REPO_BYTES", "0") or "0")
     if not (dest / ".git").is_dir():
         if dest.exists():
             shutil.rmtree(dest)
         subprocess.run(["git", "clone", "--filter=blob:none", url, str(dest)], check=True)
+        enforce_repo_size_limit(dest, max_bytes)
     run_git(dest, "fetch", "--tags", "origin")
+    enforce_repo_size_limit(dest, max_bytes)
     return dest
 
 
 def resolve_commit(repo_dir: Path, rev: str) -> str:
-    if not SHA_RE.fullmatch(rev):
-        raise MaterializeError("before/after must be full 40-character commit SHAs")
+    if not SHA_SHORT_RE.fullmatch(rev):
+        raise MaterializeError("before/after must be git commit SHAs (7–40 hex digits)")
     full = run_git(repo_dir, "rev-parse", "--verify", f"{rev}^{{commit}}").strip()
     if not SHA_RE.fullmatch(full):
         raise MaterializeError(f"Could not resolve commit: {rev}")

@@ -1,0 +1,138 @@
+#!/usr/bin/env python3
+"""MCP server (stdio + streamable HTTP) over Diffmagic ApiService."""
+from __future__ import annotations
+
+import argparse
+import asyncio
+import os
+import sys
+import threading
+from pathlib import Path
+from typing import Any
+
+DOCKER_DIR = Path(__file__).resolve().parent
+if str(DOCKER_DIR) not in sys.path:
+    sys.path.insert(0, str(DOCKER_DIR))
+
+from api_service import ApiError, ApiService  # noqa: E402
+from server_config import ServerConfig  # noqa: E402
+
+try:
+    from mcp.server.fastmcp import FastMCP
+except ImportError as exc:  # pragma: no cover
+    raise SystemExit("mcp package required; pip install 'mcp==1.30.0'") from exc
+
+
+def _tool_error(exc: Exception) -> dict[str, Any]:
+    if isinstance(exc, ApiError):
+        return {"error": exc.message, "code": exc.code}
+    return {"error": str(exc), "code": 500}
+
+
+def build_mcp(service: ApiService, *, host: str = "127.0.0.1", port: int = 8091) -> FastMCP:
+    mcp = FastMCP(
+        "diffmagic",
+        instructions=(
+            "Diffmagic semantic diff runs for public GitHub repositories. "
+            "Use start_run then wait_for_run or poll get_run; fetch artifacts via get_results."
+        ),
+        host=host,
+        port=port,
+        streamable_http_path="/mcp",
+        stateless_http=True,
+        json_response=True,
+    )
+
+    @mcp.tool()
+    def start_run(repo_url: str, before: str, after: str) -> dict:
+        """Enqueue a public-repo diff run (dedupe honored)."""
+        try:
+            return service.start_run(repo_url, before, after, client_key="mcp")
+        except Exception as exc:  # noqa: BLE001
+            return _tool_error(exc)
+
+    @mcp.tool()
+    def get_run(run_id: str) -> dict:
+        """Return run status and optional log tail."""
+        try:
+            return service.get_run(run_id)
+        except Exception as exc:  # noqa: BLE001
+            return _tool_error(exc)
+
+    @mcp.tool()
+    def wait_for_run(run_id: str, timeout_sec: int = 3600) -> dict:
+        """Block until run is done/failed or timeout."""
+        try:
+            return service.wait_for_run(run_id, timeout_sec=timeout_sec)
+        except Exception as exc:  # noqa: BLE001
+            return _tool_error(exc)
+
+    @mcp.tool()
+    def list_runs(limit: int = 20) -> dict:
+        """List recent and active runs."""
+        try:
+            return {"runs": service.list_runs(limit=limit)}
+        except Exception as exc:  # noqa: BLE001
+            return _tool_error(exc)
+
+    @mcp.tool()
+    def get_results(run_id: str) -> dict:
+        """Manifest, output summaries, and HTTP/resource links for a completed run."""
+        try:
+            return service.get_results(run_id)
+        except Exception as exc:  # noqa: BLE001
+            return _tool_error(exc)
+
+    @mcp.tool()
+    def get_file(run_id: str, path: str) -> dict:
+        """Read one artifact output (outputs/*, manifest.json) with size cap."""
+        try:
+            return service.get_output_file(run_id, path)
+        except Exception as exc:  # noqa: BLE001
+            return _tool_error(exc)
+
+    @mcp.resource("diffmagic://runs/{run_id}/manifest")
+    def run_manifest(run_id: str) -> str:
+        text, _ = service.read_resource(f"diffmagic://runs/{run_id}/manifest")
+        return text
+
+    @mcp.resource("diffmagic://runs/{run_id}/artifact.zip")
+    def run_artifact_zip(run_id: str) -> str:
+        text, _ = service.read_resource(f"diffmagic://runs/{run_id}/artifact.zip")
+        return text
+
+    return mcp
+
+
+def start_streamable_http_thread(service: ApiService, *, host: str, port: int) -> threading.Thread:
+    mcp = build_mcp(service, host=host, port=port)
+
+    def _run() -> None:
+        asyncio.run(mcp.run_streamable_http_async())
+
+    thread = threading.Thread(target=_run, name="diffmagic-mcp-http", daemon=True)
+    thread.start()
+    return thread
+
+
+def main() -> None:
+    parser = argparse.ArgumentParser(description="Diffmagic MCP server")
+    parser.add_argument("--data", type=Path, default=Path(os.environ.get("DIFFMAGIC_DATA", "/data")))
+    parser.add_argument("--stdio", action="store_true", help="Run MCP over stdio (default)")
+    parser.add_argument("--http", action="store_true", help="Run streamable HTTP only")
+    parser.add_argument("--host", default=os.environ.get("DIFFMAGIC_MCP_HOST", "127.0.0.1"))
+    parser.add_argument("--port", type=int, default=int(os.environ.get("DIFFMAGIC_MCP_PORT", "8091")))
+    args = parser.parse_args()
+
+    config = ServerConfig.from_environ()
+    service = ApiService(args.data.resolve(), config)
+    mcp = build_mcp(service, host=args.host, port=args.port)
+
+    if args.http:
+        mcp.run(transport="streamable-http")
+    else:
+        mcp.run(transport="stdio")
+
+
+if __name__ == "__main__":
+    main()

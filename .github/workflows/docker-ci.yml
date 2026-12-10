@@ -41,6 +41,9 @@ jobs:
           cache-from: type=gha
           cache-to: type=gha,mode=max
 
+      - name: Install MCP SDK for offline MCP tests
+        run: python3 -m pip install --disable-pip-version-check 'mcp==1.30.0'
+
       - name: Smoke test
         env:
           DIFFMAGIC_IMAGE: diffmagic:ci

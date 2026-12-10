@@ -44,6 +44,7 @@ usage() {
 Usage:
   diffmagic run <repo> <before-sha> <after-sha> --out DIR [--prefix NAME]
   diffmagic serve [--port PORT] [--data DIR] [--host HOST]
+  diffmagic mcp [--data DIR]
   diffmagic version
 
 Environment:
@@ -145,6 +146,18 @@ cmd_run() {
   rm -rf "$work"
 }
 
+cmd_mcp() {
+  local data=/data
+  while [[ $# -gt 0 ]]; do
+    case "$1" in
+      --data) data="$2"; shift 2 ;;
+      *) echo "Unknown option: $1" >&2; exit 1 ;;
+    esac
+  done
+  export DIFFMAGIC_REPO_CACHE="${DIFFMAGIC_REPO_CACHE:-/cache/repos}" DIFFMAGIC_DATA="$data"
+  exec python3 "$DIFFMAGIC_HOME/docker/mcp_server.py" --stdio --data "$data"
+}
+
 cmd_serve() {
   local port=8080 data=/data host=127.0.0.1
   while [[ $# -gt 0 ]]; do
@@ -164,6 +177,7 @@ main() {
   case "$1" in
     run) shift; cmd_run "$@" ;;
     serve) shift; cmd_serve "$@" ;;
+    mcp) shift; cmd_mcp "$@" ;;
     version) shift; cmd_version ;;
     -h|--help) usage ;;
     *) usage >&2; exit 1 ;;

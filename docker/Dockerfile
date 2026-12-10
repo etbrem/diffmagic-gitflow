@@ -4,6 +4,7 @@ ARG JAVA_SHA=aa35f2546c879a247102c7b7365a818cab32f572
 ARG MAVEN_VERSION=3.8.7
 ARG RUST_VERSION=1.75.0
 ARG NETWORKX_VERSION=2.8.8
+ARG MCP_VERSION=1.30.0
 
 FROM docker.io/library/eclipse-temurin:21-jdk-jammy AS builder
 ARG DIFFTASTIC_SHA JAVA_SHA MAVEN_VERSION RUST_VERSION NETWORKX_VERSION
@@ -68,7 +69,7 @@ RUN set -eux; \
     install -m 0644 "$src/diffmagic/precompute_diffs.py" "$out/diffmagic/precompute_diffs.py"
 
 FROM docker.io/library/eclipse-temurin:21-jre-jammy AS runtime
-ARG DIFFTASTIC_SHA JAVA_SHA MAVEN_VERSION RUST_VERSION NETWORKX_VERSION
+ARG DIFFTASTIC_SHA JAVA_SHA MAVEN_VERSION RUST_VERSION NETWORKX_VERSION MCP_VERSION
 LABEL org.opencontainers.image.title="diffmagic" \
       org.opencontainers.image.description="Diffmagic CLI and local viewer host (public repos only)" \
       diffmagic.difftastic.sha="${DIFFTASTIC_SHA}" \
@@ -78,8 +79,10 @@ LABEL org.opencontainers.image.title="diffmagic" \
       diffmagic.networkx.version="${NETWORKX_VERSION}"
 ENV DEBIAN_FRONTEND=noninteractive
 RUN apt-get update && apt-get install -y --no-install-recommends \
-    git python3 python-is-python3 diffutils zip bash ca-certificates gosu \
+    git python3 python-is-python3 python3-pip diffutils zip bash ca-certificates gosu \
     && rm -rf /var/lib/apt/lists/*
+RUN python3 -m pip install --disable-pip-version-check --no-cache-dir "mcp==${MCP_VERSION}" \
+    && rm -rf /root/.cache/pip
 RUN useradd --create-home --uid 10001 diffmagic || true
 COPY --from=builder /build/maven /opt/diffmagic/Diffmagic/runtime/apache-maven-3.8.7
 COPY --from=builder /build/python-site /opt/diffmagic/Diffmagic/runtime/python-site-packages
@@ -88,8 +91,7 @@ COPY pom.xml /opt/diffmagic/pom.xml
 COPY scripts /opt/diffmagic/scripts
 COPY app /opt/diffmagic/app
 COPY docker/entrypoint.sh /usr/local/bin/diffmagic
-COPY docker/serve.py /opt/diffmagic/docker/serve.py
-COPY docker/run_queue.py /opt/diffmagic/docker/run_queue.py
+COPY docker/*.py /opt/diffmagic/docker/
 RUN chmod +x /usr/local/bin/diffmagic /opt/diffmagic/scripts/*.sh /opt/diffmagic/scripts/materialize-public-git.py \
     && ln -sfn difftastic_for_diffmagic /opt/diffmagic/Diffmagic/difftastic \
     && install -D -m 0644 /opt/diffmagic/pom.xml /opt/diffmagic/Diffmagic/diffmagic/diffmagicmaven/pom.xml \

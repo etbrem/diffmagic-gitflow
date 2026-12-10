@@ -35,15 +35,15 @@ def test_validate_sha() -> None:
         pass
 
 
-def test_single_job_queue() -> None:
+def test_single_worker_queue() -> None:
     with tempfile.TemporaryDirectory() as temp:
         data = Path(temp)
-        queue = RunQueue(data, allow_post=True, diffmagic_bin="/bin/false")
+        queue = RunQueue(data, allow_post=True, diffmagic_bin="/bin/false", timeout_sec=30)
 
         class FakeProc:
             returncode = 0
 
-        def fake_run(cmd, stdout=None, stderr=None, timeout=None, check=False):  # noqa: ANN001
+        def fake_run(cmd, stdout=None, stderr=None, timeout=None, check=False, env=None):  # noqa: ANN001
             if stdout:
                 stdout.write(b"ok\n")
             return FakeProc()
@@ -59,11 +59,6 @@ def test_single_job_queue() -> None:
                 "7ac0725f2d8bda9bba7a6f2656c902860f568bf5",
             )
             assert job.status in ("queued", "running", "done")
-            try:
-                queue.enqueue("apache/kafka", "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb")
-                raise AssertionError("expected busy queue error")
-            except RuntimeError:
-                pass
             import time
 
             deadline = time.time() + 5
@@ -85,7 +80,7 @@ def test_single_job_queue() -> None:
 def main() -> None:
     test_normalize_repo()
     test_validate_sha()
-    test_single_job_queue()
+    test_single_worker_queue()
     print("run queue tests passed")
 
 

@@ -18,11 +18,9 @@ One image supports both a local CLI (`run`, `version`) and an optional local web
 
 Phase 1 handles public repositories only. The container must not need a GitHub login, token or GitHub App credentials. Proposed input method: `git clone` + `git diff` rather than the unauthenticated GitHub REST API ([P-002](#p-002--git-clone--git-diff-input-picker-for-public-repos)).
 
-## D-004 — Future self-hosted website, REST API and MCP server, deferred
+## D-004 — Self-hosted website, REST API and MCP server
 
-**Status:** Accepted as a future direction; not in phase 1.
-
-Later we will host our own Docker deployment that serves Diffmagic as a website plus a REST API plus an MCP server. Keep phase 1 interfaces (CLI, artifact layout, local server endpoints) simple enough to extend, but do not build these now.
+**Status:** Partial (2026-12-10). REST API hardened in phase 3; **MCP** shipped on the same `ApiService` (`docker/mcp_server.py`, stdio + `/mcp` HTTP). Public website / multi-tenant hosting still deferred.
 
 ## D-005 — Repository directory layout
 
@@ -41,9 +39,15 @@ Do the reorganization on its own branch. Move rather than delete, and keep the e
 
 ## P-001 — Shared pipeline script
 
-**Status:** Accepted for Docker; reusable workflow still inline (2026-12-10, agent).
+**Status:** Accepted (2026-12-10). Docker and GitHub Actions.
 
-`scripts/diffmagic-pipeline.sh` implements layout setup, `mvn exec:java`, and `stage-diffmagic-artifact.sh`. The Docker entrypoint calls it. `run-diffmagic.yml` is unchanged aside from D-005 script paths until Q-003 is resolved.
+`scripts/diffmagic-pipeline.sh` implements layout setup, `mvn exec:java`, and `stage-diffmagic-artifact.sh`. The Docker entrypoint and `run-diffmagic.yml` call it (Q-003). Central support cache includes `diffmagic-pipeline.sh` beside `materialize.py` / `stage-diffmagic-artifact.sh`.
+
+## D-009 — Public-hosting API hardening (env-configurable)
+
+**Status:** Accepted (agent, 2026-12-10).
+
+Optional `DIFFMAGIC_API_KEY` (Bearer), configurable GET protection, per-IP POST rate limiting, queue length cap, dedupe on `(repo, before, after)`, retention envs, persisted `.jobs` state with interrupted runs failed on restart, `/healthz`, structured stderr logs, and security tests. Defaults preserve localhost-friendly behavior when no API key is set.
 
 ## P-002 — git clone + git diff input picker for public repos
 
@@ -55,7 +59,7 @@ Do the reorganization on its own branch. Move rather than delete, and keep the e
 
 ## P-004 — Browser-started runs with a single-job queue
 
-**Status:** Implemented (groundwork, 2026-12-10). `POST /api/runs` + worker in `docker/run_queue.py`; viewer form in local mode; single concurrent job. Hosted/MCP layers still deferred ([D-004](#d-004--future-self-hosted-website-rest-api-and-mcp-server-deferred)).
+**Status:** Implemented (2026-12-10). `POST /api/runs` + worker in `docker/run_queue.py`; viewer form; MCP tools call the same queue via `ApiService`.
 
 ## D-006 — Podman host networking for image build and `run`
 

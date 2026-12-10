@@ -118,7 +118,8 @@ def main() -> None:
     assert "restore-keys:" not in run_workflow
     assert "DIFFMAGIC_RUNTIME_IMAGE" not in run_workflow
     assert "cargo build" not in run_workflow and "mvn package" not in run_workflow
-    assert "mvn -B -q exec:java" in run_workflow
+    assert "diffmagic-pipeline.sh" in run_workflow
+    assert "mvn -B -q exec:java" not in run_workflow
     assert "apt-get update" not in run_workflow and "apt-get install" not in run_workflow
     assert "python3 -m pip install" not in run_workflow
     assert "apache-maven-3.8.7-bin.tar.gz" not in run_workflow
@@ -144,6 +145,7 @@ def main() -> None:
         ".diffmagic-central/pom.xml",
         ".diffmagic-central/scripts/materialize.py",
         ".diffmagic-central/scripts/stage-diffmagic-artifact.sh",
+        ".diffmagic-central/scripts/diffmagic-pipeline.sh",
         ".diffmagic-central/.central-support-sha",
     ):
         assert path in run_workflow and path in install_workflow, f"cache path mismatch: {path}"
@@ -186,6 +188,7 @@ def main() -> None:
             ".diffmagic-central/pom.xml",
             ".diffmagic-central/scripts/materialize.py",
             ".diffmagic-central/scripts/stage-diffmagic-artifact.sh",
+            ".diffmagic-central/scripts/diffmagic-pipeline.sh",
         ):
             target = root / relative
             target.parent.mkdir(parents=True, exist_ok=True)

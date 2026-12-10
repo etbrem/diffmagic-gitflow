@@ -77,6 +77,7 @@ jobs:
           test -s .diffmagic-central/pom.xml
           test -s .diffmagic-central/scripts/materialize.py
           test -s .diffmagic-central/scripts/stage-diffmagic-artifact.sh
+          test -s .diffmagic-central/scripts/diffmagic-pipeline.sh
           test "$(git -C .diffmagic-central rev-parse HEAD)" = "$CENTRAL_SHA"
           printf '%s\n' "$CENTRAL_SHA" > .diffmagic-central/.central-support-sha
 
@@ -88,6 +89,7 @@ jobs:
             .diffmagic-central/pom.xml
             .diffmagic-central/scripts/materialize.py
             .diffmagic-central/scripts/stage-diffmagic-artifact.sh
+            .diffmagic-central/scripts/diffmagic-pipeline.sh
             .diffmagic-central/.central-support-sha
           key: ${{ runner.os }}-${{ runner.arch }}-diffmagic-central-support-v1-${{ job.workflow_repository }}-${{ job.workflow_sha }}
 

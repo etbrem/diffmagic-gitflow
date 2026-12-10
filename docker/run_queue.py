@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Single-worker run queue for Diffmagic Docker serve (POST /api/runs)."""
+"""Run queue for Diffmagic Docker serve (POST /api/runs) with persistence and dedupe."""
 from __future__ import annotations
 
 import json
@@ -13,12 +13,15 @@ from dataclasses import asdict, dataclass
 from pathlib import Path
 from typing import Callable
 
+from repo_git import dedupe_key, repo_dir_for_slug, resolve_full_sha, validate_sha_label
+from retention import apply_retention
+from server_config import ServerConfig
+
 GITHUB_HTTPS = re.compile(
     r"^https://github\.com/(?P<owner>[A-Za-z0-9_.-]+)/(?P<repo>[A-Za-z0-9_.-]+?)(?:\.git)?/?$",
     re.IGNORECASE,
 )
 GITHUB_SLUG = re.compile(r"^(?P<owner>[A-Za-z0-9_.-]+)/(?P<repo>[A-Za-z0-9_.-]+)$")
-SHA_RE = re.compile(r"^[0-9a-fA-F]{7,40}$")
 LOG_TAIL_BYTES = 16_384
 
 
@@ -35,6 +38,8 @@ class RunJob:
     error: str | None = None
     artifact_name: str | None = None
     log_path: str | None = None
+    dedupe_key: str | None = None
+    cached_hit: bool = False
 
     def to_public(self, log_tail: str | None = None) -> dict:
         payload = {
@@ -55,6 +60,8 @@ class RunJob:
             payload["artifact_name"] = self.artifact_name
         if log_tail is not None:
             payload["log_tail"] = log_tail
+        if self.cached_hit:
+            payload["cached"] = True
         return payload
 
 
@@ -72,10 +79,7 @@ def normalize_public_repo(repo_url: str) -> str:
 
 
 def validate_sha(label: str, value: str) -> str:
-    sha = (value or "").strip()
-    if not SHA_RE.fullmatch(sha):
-        raise ValueError(f"{label} must be a git commit SHA (7–40 hex digits)")
-    return sha.lower()
+    return validate_sha_label(label, value)
 
 
 def read_log_tail(path: Path | None) -> str:
@@ -95,35 +99,72 @@ class RunQueue:
         self,
         data_root: Path,
         *,
+        config: ServerConfig | None = None,
         diffmagic_bin: str = "/usr/local/bin/diffmagic",
         allow_post: bool | None = None,
         timeout_sec: int | None = None,
         on_complete: Callable[[], None] | None = None,
     ) -> None:
         self.data_root = data_root.resolve()
+        self.config = config or ServerConfig.from_environ()
         self.jobs_dir = self.data_root / ".jobs"
+        self.dedupe_path = self.jobs_dir / "dedupe-index.json"
         self.diffmagic_bin = diffmagic_bin
-        self.allow_post = allow_post if allow_post is not None else os.environ.get("DIFFMAGIC_ALLOW_POST_RUNS", "1") != "0"
-        timeout_env = os.environ.get("DIFFMAGIC_RUN_TIMEOUT_SEC", "7200")
-        self.timeout_sec = timeout_sec if timeout_sec is not None else max(60, int(timeout_env))
+        if allow_post is not None:
+            self.allow_post = allow_post
+        else:
+            self.allow_post = self.config.allow_post_runs
+        self.timeout_sec = timeout_sec if timeout_sec is not None else self.config.run_timeout_sec
+        self.max_queue_length = self.config.max_queue_length
         self.on_complete = on_complete
         self._lock = threading.Lock()
         self._jobs: dict[str, RunJob] = {}
+        self._dedupe_index: dict[str, str] = {}
         self._wake = threading.Event()
         self._worker: threading.Thread | None = None
         if self.allow_post:
             self.jobs_dir.mkdir(parents=True, exist_ok=True)
+            self._load_dedupe_index()
             self._load_jobs_from_disk()
+            self._recover_interrupted()
+            self._ensure_worker()
+
+    def _load_dedupe_index(self) -> None:
+        if not self.dedupe_path.is_file():
+            return
+        try:
+            raw = json.loads(self.dedupe_path.read_text(encoding="utf-8"))
+            if isinstance(raw, dict):
+                self._dedupe_index = {str(k): str(v) for k, v in raw.items()}
+        except (OSError, json.JSONDecodeError):
+            self._dedupe_index = {}
+
+    def _save_dedupe_index(self) -> None:
+        self.dedupe_path.write_text(json.dumps(self._dedupe_index, indent=2, sort_keys=True), encoding="utf-8")
 
     def _load_jobs_from_disk(self) -> None:
         for path in sorted(self.jobs_dir.glob("*.json")):
+            if path.name == "dedupe-index.json":
+                continue
             try:
                 raw = json.loads(path.read_text(encoding="utf-8"))
                 job = RunJob(**{k: raw[k] for k in RunJob.__dataclass_fields__ if k in raw})
                 self._jobs[job.id] = job
             except (OSError, json.JSONDecodeError, TypeError, KeyError):
                 continue
-        self._ensure_worker()
+
+    def _recover_interrupted(self) -> None:
+        changed = False
+        with self._lock:
+            for job in self._jobs.values():
+                if job.status == "running":
+                    job.status = "failed"
+                    job.finished_at = time.time()
+                    job.error = "Interrupted by server restart"
+                    self._persist(job)
+                    changed = True
+        if changed:
+            self._wake.set()
 
     def _persist(self, job: RunJob) -> None:
         path = self.jobs_dir / f"{job.id}.json"
@@ -138,12 +179,67 @@ class RunQueue:
     def posts_enabled(self) -> bool:
         return self.allow_post
 
+    def active_count(self) -> int:
+        with self._lock:
+            return sum(1 for j in self._jobs.values() if j.status in ("queued", "running"))
+
+    def _normalize_shas(self, repo: str, before: str, after: str) -> tuple[str, str]:
+        before_v = validate_sha("before", before)
+        after_v = validate_sha("after", after)
+        cache_root = Path(self.config.repo_cache)
+        repo_dir = repo_dir_for_slug(cache_root, repo)
+        try:
+            before_v = resolve_full_sha(repo_dir, before_v)
+        except ValueError:
+            pass
+        try:
+            after_v = resolve_full_sha(repo_dir, after_v)
+        except ValueError:
+            pass
+        return before_v, after_v
+
+    def _find_dedupe_job(self, key: str) -> RunJob | None:
+        job_id = self._dedupe_index.get(key)
+        if job_id:
+            job = self._jobs.get(job_id)
+            if job and job.status == "done" and self._artifact_exists(job):
+                job.cached_hit = True
+                return job
+        with self._lock:
+            for job in self._jobs.values():
+                if job.dedupe_key == key and job.status == "done" and self._artifact_exists(job):
+                    job.cached_hit = True
+                    self._dedupe_index[key] = job.id
+                    self._save_dedupe_index()
+                    return job
+        return None
+
+    def _artifact_exists(self, job: RunJob) -> bool:
+        out_dir = self.data_root / job.id
+        if not out_dir.is_dir():
+            return False
+        for child in out_dir.iterdir():
+            if child.is_dir() and (child / "manifest.json").is_file():
+                return True
+        return bool(list(out_dir.glob("*.zip")))
+
     def enqueue(self, repo_url: str, before: str, after: str) -> RunJob:
         if not self.allow_post:
             raise PermissionError("POST /api/runs is disabled (DIFFMAGIC_ALLOW_POST_RUNS=0)")
         repo = normalize_public_repo(repo_url)
-        before_sha = validate_sha("before", before)
-        after_sha = validate_sha("after", after)
+        before_sha, after_sha = self._normalize_shas(repo, before, after)
+        key = dedupe_key(repo, before_sha, after_sha)
+        existing = self._find_dedupe_job(key)
+        if existing is not None:
+            return existing
+
+        with self._lock:
+            active = sum(1 for j in self._jobs.values() if j.status in ("queued", "running"))
+            if active >= self.max_queue_length:
+                raise OverflowError(
+                    f"Queue is full ({active} jobs, limit {self.max_queue_length}); try again later"
+                )
+
         job_id = uuid.uuid4().hex[:12]
         log_path = self.jobs_dir / f"{job_id}.log"
         job = RunJob(
@@ -154,10 +250,9 @@ class RunQueue:
             status="queued",
             created_at=time.time(),
             log_path=str(log_path),
+            dedupe_key=key,
         )
         with self._lock:
-            if any(j.status in ("queued", "running") for j in self._jobs.values()):
-                raise RuntimeError("Another run is already queued or running (single-job queue)")
             self._jobs[job_id] = job
             self._persist(job)
         self._wake.set()
@@ -196,6 +291,9 @@ class RunQueue:
 
     def _pick_next(self) -> RunJob | None:
         with self._lock:
+            running = sum(1 for j in self._jobs.values() if j.status == "running")
+            if running > 0:
+                return None
             for job in sorted(self._jobs.values(), key=lambda j: j.created_at):
                 if job.status == "queued":
                     job.status = "running"
@@ -208,6 +306,9 @@ class RunQueue:
         out_dir = self.data_root / job.id
         log_path = Path(job.log_path) if job.log_path else self.jobs_dir / f"{job.id}.log"
         out_dir.mkdir(parents=True, exist_ok=True)
+        env = os.environ.copy()
+        if self.config.max_repo_bytes > 0:
+            env["DIFFMAGIC_MAX_REPO_BYTES"] = str(self.config.max_repo_bytes)
         cmd = [
             self.diffmagic_bin,
             "run",
@@ -227,6 +328,7 @@ class RunQueue:
                     stderr=subprocess.STDOUT,
                     timeout=self.timeout_sec,
                     check=False,
+                    env=env,
                 )
             if result.returncode != 0:
                 raise subprocess.CalledProcessError(result.returncode, cmd)
@@ -235,7 +337,18 @@ class RunQueue:
                 job.status = "done"
                 job.finished_at = time.time()
                 job.artifact_name = artifact_name
+                if job.dedupe_key:
+                    self._dedupe_index[job.dedupe_key] = job.id
+                    self._save_dedupe_index()
                 self._persist(job)
+            protect = {j.id for j in self._jobs.values() if j.status in ("queued", "running")}
+            apply_retention(
+                self.data_root,
+                max_runs=self.config.max_runs,
+                max_data_bytes=self.config.max_data_bytes,
+                max_run_age_sec=self.config.max_run_age_sec,
+                protect_ids=protect,
+            )
         except subprocess.TimeoutExpired:
             with self._lock:
                 job.status = "failed"
