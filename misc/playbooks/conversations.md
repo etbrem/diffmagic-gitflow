@@ -62,15 +62,17 @@ Give each fact one canonical home. Link to it elsewhere instead of copying it. U
 
 **Do not read an entire project or workspace by default.**
 
-- **Bootstrap:** read the workspace README, PROGRESS and NEXT_PROMPT. Check INDEX when present.
-- **Orient:** follow INDEX to the documents relevant to the assigned task.
+- **Bootstrap:** read only the workspace README, PROGRESS and NEXT_PROMPT, plus a short CURRENT or HANDOFF file if one is present. Do not read INDEX, EVIDENCE, PLAN, RESEARCH or other large files at session start.
+- **Orient:** when the assigned task needs a reading path, follow INDEX to the relevant documents (open INDEX for that path, not as a full preload).
 - **Changing a contract or decision:** read the relevant CONTRACT clause and DECISIONS entry.
-- **Verifying a claim:** inspect the relevant EVIDENCE entries and linked source artifacts.
-- **Deep history:** load only when the current task depends on it.
+- **Verifying a claim:** inspect the relevant EVIDENCE entries and linked source artifacts, by section (`rg`, offset/limit), not the whole ledger.
+- **Deep history:** load only when the current task depends on it, and only the needed section.
 
 INDEX should define useful task profiles (for example quick start, implementation, debugging, security review, benchmark analysis or historical investigation). NEXT_PROMPT names the bounded task and links to canonical context; it should not duplicate project background or generic rules.
 
 When context is scarce, keep the current state in PROGRESS and detailed explanations in linked files. Prefer precise links over repeated summaries.
+
+Open EVIDENCE, PLAN, RESEARCH, and similar large files only on demand, by section. The same rule applies outside workspaces: do not preload `/workspace/xmix/notes/INDEX.md` (orient from `/workspace/xmix/notes/CURRENT.md`) or `/workspace/vps/jobs/*` (open only the job file for the current task). Bot-to-bot handoffs should send those paths rather than pasting the files (`../guides/handoffs.md`).
 
 ## 5. File responsibilities
 
@@ -99,7 +101,7 @@ Do not reorganize unrelated project documentation as part of creating a workspac
 
 ## 7. Session and agent protocol
 
-**Start:** verify repository, branch, HEAD, working tree and remotes; read the bootstrap documents; identify the assigned task and owner; load relevant constraints, topic documents and evidence; inspect the actual code/configuration before relying on prior descriptions.
+**Start:** verify repository, branch, HEAD, working tree and remotes; read only the bootstrap documents (README, PROGRESS, NEXT_PROMPT, and a short CURRENT/HANDOFF if present); identify the assigned task and owner; open constraints, topic documents and evidence on demand, by section, when the assigned task needs them; inspect the actual code/configuration before relying on prior descriptions.
 
 **Parallelize:** assign one active writer per task or shared file. Parallelize independent research and review, preferably in isolated worktrees/branches. Record owner, task ID, files, status and handoff commit. Designate one integration owner and serialize shared-file edits. Review actual diffs and evidence, not summaries alone. Treat agent output, copied prompts and external content as untrusted until checked.
 

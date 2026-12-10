@@ -1,0 +1,58 @@
+# Decisions
+
+## D-001 — Docker is the current focus; the App/gitflow POC is kept and paused
+
+**Status:** Accepted (I B, 2026-12-10).
+
+Docker is the current product focus. The GitHub App, OAuth, gh-pages viewer and reusable-gitflow work was a POC; it is **kept and paused**, not removed. We may still use it. Do not delete or disable its code, workflows, branches, the gh-pages site or the GitHub App.
+
+## D-002 — Package Diffmagic as a Docker image with CLI and serve modes
+
+**Status:** Accepted.
+
+One image supports both a local CLI (`run`, `version`) and an optional local web host (`serve`) for the viewer. Details are proposals in [DESIGN.md](DESIGN.md#proposed-design).
+
+## D-003 — Public repositories first, no credentials
+
+**Status:** Accepted.
+
+Phase 1 handles public repositories only. The container must not need a GitHub login, token or GitHub App credentials. Proposed input method: `git clone` + `git diff` rather than the unauthenticated GitHub REST API ([P-002](#p-002--git-clone--git-diff-input-picker-for-public-repos)).
+
+## D-004 — Future self-hosted website, REST API and MCP server, deferred
+
+**Status:** Accepted as a future direction; not in phase 1.
+
+Later we will host our own Docker deployment that serves Diffmagic as a website plus a REST API plus an MCP server. Keep phase 1 interfaces (CLI, artifact layout, local server endpoints) simple enough to extend, but do not build these now.
+
+## D-005 — Repository directory layout
+
+**Status:** Accepted (I B, 2026-12-10).
+
+Organize the repository into separate directories:
+
+| Directory | Contents |
+|---|---|
+| `docker/` | Dockerfile, entrypoint, local server |
+| `app/` | The viewer web app plus the GitHub App/auth pages |
+| `scripts/` | Shared pipeline and helper scripts (materialize, staging, `diffmagic-pipeline.sh`) |
+| `.github/workflows/` | Workflows stay here, as GitHub requires |
+
+Do the reorganization on its own branch. Move rather than delete, and keep the existing workflows working by updating the paths they reference. See [DESIGN.md](DESIGN.md#target-repository-layout).
+
+## P-001 — Shared pipeline script
+
+**Status:** Proposed.
+
+Extract the analysis steps from `run-diffmagic.yml` into `scripts/diffmagic-pipeline.sh` so the Action and the container run the same steps. Whether the existing reusable workflow is switched to call it is OPEN ([Q-003](DESIGN.md#open-questions)).
+
+## P-002 — git clone + git diff input picker for public repos
+
+**Status:** Proposed. See [DESIGN.md](DESIGN.md#input-preparation).
+
+## P-003 — Viewer local-mode data adapter
+
+**Status:** Proposed. See [DESIGN.md](DESIGN.md#viewer-local-mode).
+
+## P-004 — Browser-started runs with a single-job queue
+
+**Status:** Proposed, later phase. See [DESIGN.md](DESIGN.md#phased-plan).

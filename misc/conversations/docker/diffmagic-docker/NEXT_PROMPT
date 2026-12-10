@@ -1,0 +1,17 @@
+Diffmagic Docker — phase 1 start
+
+Repository: etbrem/diffmagic-gitflow (public). Workspace: misc/conversations/docker/diffmagic-docker/
+
+Bootstrap: read README.md, PROGRESS.md and this file only. Open DESIGN.md / DECISIONS.md sections on demand.
+
+1. FIRST: reorganize the repository layout (DECISIONS D-005) on its own branch off main:
+   docker/ (Dockerfile, entrypoint, local server), app/ (viewer web app + GitHub App/auth pages,
+   from misc/conversations/engineering/diffmagic-gitflow/proof/), scripts/ (shared pipeline and
+   helpers, from .github/scripts/), .github/workflows/ stays. Move with git mv, never delete.
+   Update paths referenced by the existing workflows so they keep working; do not change their behavior.
+2. Then: shared scripts/diffmagic-pipeline.sh, multi-stage docker/Dockerfile, entrypoint run/serve/version
+   for public repos only (no credentials). See DESIGN.md.
+
+Rules: the GitHub App / gitflow POC is kept and paused, not removed. Don't touch gh-pages, the GitHub App,
+PR #4 or other PRs. No merges, force-pushes, hosted workflow dispatches or image publishing without I B's okay.
+Verify claims against the code before relying on these docs.
