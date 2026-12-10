@@ -11,7 +11,7 @@
 ## Completed (phase 2 — this branch)
 
 - [x] `docker/README.md` + root `README.md` link; `docker/API.md` OpenAPI-ish subset (MCP noted as future).
-- [x] `.github/workflows/docker-ci.yml` — build + `scripts/docker-ci-smoke.sh` (no registry push).
+- [x] `.github/workflows/docker-ci.yml` — build + `scripts/docker-ci-smoke.sh` (no registry push). Smoke script binds `0.0.0.0` for published ports + JSON readiness retries (fixes GHA empty `/api/config`).
 - [x] P-004 groundwork: `docker/run_queue.py`, `POST /api/runs`, `GET /api/runs/{id}` status + log tail; `DIFFMAGIC_ALLOW_POST_RUNS=0` read-only serve.
 - [x] Viewer local form + polling (`app/viewer-local*.mjs`).
 - [x] E2E VM: POST `apache/kafka` `911dc8d2`→`7ac0725f` (~20 s), viewer screenshot ([EVIDENCE](EVIDENCE.md)).

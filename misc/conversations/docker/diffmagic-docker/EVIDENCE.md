@@ -49,7 +49,9 @@ artifact_name: diffmagic-1fc90a7e4604e1e2
 
 ### Docker CI smoke (VM)
 
-**VERIFIED** — `DIFFMAGIC_SMOKE_HOST_NETWORK=1 DIFFMAGIC_IMAGE=diffmagic:local bash scripts/docker-ci-smoke.sh` (host networking required on this VM; GitHub Actions uses bridge port-map).
+**VERIFIED** — `DIFFMAGIC_SMOKE_HOST_NETWORK=1 DIFFMAGIC_IMAGE=diffmagic:local bash scripts/docker-ci-smoke.sh` (host networking required on this Podman VM when port-map CNI fails).
+
+**VERIFIED (bridge / port-publish, GHA-like)** — `DIFFMAGIC_IMAGE=diffmagic:local bash scripts/docker-ci-smoke.sh` without host network: serve must bind `0.0.0.0:8080` inside the container (not `127.0.0.1`, which breaks `-p host:8080`). Readiness waits for non-empty JSON via `curl -fsS` with container-running guard and logs on failure.
 
 Includes: `version`, Python offline tests, `test-run-queue.py`, `test-viewer-local-static.mjs`, fixture `GET /api/config` + `/api/runs` + `viewer.html`.
 
