@@ -1,0 +1,258 @@
+#!/usr/bin/env python3
+"""Minimal static viewer host and local artifact listing for Diffmagic Docker."""
+from __future__ import annotations
+
+import argparse
+import json
+import mimetypes
+import os
+import subprocess
+from dataclasses import dataclass
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+from urllib.parse import parse_qs, unquote, urlparse
+import zipfile
+
+CACHE_ROOT = Path(os.environ.get("DIFFMAGIC_REPO_CACHE", "/cache/repos"))
+
+
+@dataclass
+class RunRef:
+    run_id: str
+    manifest_path: Path | None = None
+    artifact_dir: Path | None = None
+    zip_path: Path | None = None
+
+
+def _load_manifest(path: Path) -> dict | None:
+    try:
+        return json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError):
+        return None
+
+
+def discover_runs(data_root: Path) -> list[RunRef]:
+    """Rescan data_root on every call so new host writes appear without restart."""
+    if not data_root.is_dir():
+        return []
+    by_id: dict[str, RunRef] = {}
+
+    def put(ref: RunRef) -> None:
+        existing = by_id.get(ref.run_id)
+        if existing is None:
+            by_id[ref.run_id] = ref
+            return
+        for field in ("manifest_path", "artifact_dir", "zip_path"):
+            if getattr(ref, field) and not getattr(existing, field):
+                setattr(existing, field, getattr(ref, field))
+
+    if (data_root / "manifest.json").is_file():
+        put(RunRef(data_root.name, manifest_path=data_root / "manifest.json", artifact_dir=data_root))
+
+    for zip_path in sorted(data_root.glob("*.zip")):
+        put(RunRef(zip_path.stem, zip_path=zip_path))
+
+    for entry in sorted(data_root.iterdir()):
+        if not entry.is_dir():
+            continue
+        if (entry / "manifest.json").is_file():
+            put(RunRef(entry.name, manifest_path=entry / "manifest.json", artifact_dir=entry))
+            continue
+        nested_manifests = sorted(entry.glob("*/manifest.json"))
+        if nested_manifests:
+            for manifest in nested_manifests:
+                artifact_dir = manifest.parent
+                payload = _load_manifest(manifest)
+                name = payload.get("artifact_name") if payload else artifact_dir.name
+                put(
+                    RunRef(
+                        entry.name,
+                        manifest_path=manifest,
+                        artifact_dir=artifact_dir,
+                    )
+                )
+            continue
+        zips = sorted(entry.glob("*.zip"))
+        if zips:
+            put(RunRef(entry.name, zip_path=zips[0]))
+
+    return sorted(by_id.values(), key=lambda item: item.run_id)
+
+
+def list_runs(data_root: Path) -> list[dict]:
+    runs: list[dict] = []
+    for ref in discover_runs(data_root):
+        payload = _load_manifest(ref.manifest_path) if ref.manifest_path else None
+        if payload is None and ref.zip_path and ref.zip_path.is_file():
+            with zipfile.ZipFile(ref.zip_path) as zf:
+                if "manifest.json" in zf.namelist():
+                    payload = json.loads(zf.read("manifest.json"))
+        if payload is None:
+            continue
+        source = payload.get("input_references", {}).get("source_repository")
+        runs.append(
+            {
+                "id": ref.run_id,
+                "artifact_name": payload.get("artifact_name", ref.run_id),
+                "identity": payload.get("identity", {}),
+                "source_repository": source,
+            }
+        )
+    return runs
+
+
+def resolve_run(ref_id: str, data_root: Path) -> RunRef | None:
+    for ref in discover_runs(data_root):
+        if ref.run_id == ref_id:
+            return ref
+    return None
+
+
+def artifact_zip_path(data_root: Path, ref: RunRef) -> Path | None:
+    if ref.artifact_dir and (ref.artifact_dir / "manifest.json").is_file():
+        parent = ref.artifact_dir.parent
+        transient = parent / f"{ref.artifact_dir.name}.zip"
+        with zipfile.ZipFile(transient, "w", compression=zipfile.ZIP_DEFLATED) as zf:
+            for path in ref.artifact_dir.rglob("*"):
+                if path.is_file():
+                    zf.write(path, path.relative_to(ref.artifact_dir).as_posix())
+        return transient
+    if ref.zip_path and ref.zip_path.is_file():
+        return ref.zip_path
+    return None
+
+
+def git_show_file(repository: str, rev: str, rel_path: str) -> bytes | None:
+    if "/" not in repository:
+        return None
+    owner, repo = repository.split("/", 1)
+    repo_dir = CACHE_ROOT / owner / repo
+    if not (repo_dir / ".git").is_dir():
+        return None
+    result = subprocess.run(
+        ["git", "-C", str(repo_dir), "show", f"{rev}:{rel_path}"],
+        check=False,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+    )
+    if result.returncode != 0:
+        return None
+    return result.stdout
+
+
+class Handler(BaseHTTPRequestHandler):
+    data_root: Path
+    app_root: Path
+
+    def log_message(self, fmt: str, *args) -> None:  # noqa: A003
+        return
+
+    def do_GET(self) -> None:  # noqa: N802
+        parsed = urlparse(self.path)
+        path = parsed.path
+        if path == "/api/config":
+            body = json.dumps({"mode": "local", "schema_version": 1}, indent=2).encode("utf-8")
+            self.send_response(200)
+            self.send_header("Content-Type", "application/json; charset=utf-8")
+            self.send_header("Content-Length", str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
+            return
+        if path == "/api/runs":
+            body = json.dumps(list_runs(self.data_root), indent=2).encode("utf-8")
+            self.send_response(200)
+            self.send_header("Content-Type", "application/json; charset=utf-8")
+            self.send_header("Content-Length", str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
+            return
+        if path.startswith("/api/runs/") and path.endswith("/artifact.zip"):
+            run_id = unquote(path[len("/api/runs/") : -len("/artifact.zip")])
+            if ".." in run_id or run_id.startswith("/"):
+                self.send_error(400)
+                return
+            ref = resolve_run(run_id, self.data_root)
+            if ref is None:
+                self.send_error(404)
+                return
+            artifact = artifact_zip_path(self.data_root, ref)
+            if artifact is None or not artifact.is_file():
+                self.send_error(404)
+                return
+            data = artifact.read_bytes()
+            self.send_response(200)
+            self.send_header("Content-Type", "application/zip")
+            self.send_header("Content-Length", str(len(data)))
+            self.end_headers()
+            self.wfile.write(data)
+            return
+        if path.startswith("/api/runs/") and "/files/" in path:
+            suffix = path[len("/api/runs/") :]
+            run_id, _, file_part = suffix.partition("/files/")
+            run_id = unquote(run_id)
+            rel_path = unquote(file_part)
+            if ".." in run_id or ".." in rel_path or rel_path.startswith("/"):
+                self.send_error(400)
+                return
+            query = parse_qs(parsed.query)
+            rev = (query.get("ref") or [""])[0]
+            if not rev:
+                self.send_error(400)
+                return
+            ref = resolve_run(run_id, self.data_root)
+            if ref is None or ref.manifest_path is None:
+                self.send_error(404)
+                return
+            manifest = _load_manifest(ref.manifest_path)
+            repository = manifest.get("input_references", {}).get("source_repository") if manifest else None
+            if not repository:
+                self.send_error(404)
+                return
+            content = git_show_file(repository, rev, rel_path)
+            if content is None:
+                self.send_error(404)
+                return
+            self.send_response(200)
+            self.send_header("Content-Type", "text/plain; charset=utf-8")
+            self.send_header("Content-Length", str(len(content)))
+            self.end_headers()
+            self.wfile.write(content)
+            return
+        rel = path.lstrip("/") or "index.html"
+        if ".." in rel.split("/"):
+            self.send_error(400)
+            return
+        file_path = (self.app_root / rel).resolve()
+        if not str(file_path).startswith(str(self.app_root.resolve())):
+            self.send_error(403)
+            return
+        if file_path.is_dir():
+            file_path = file_path / "index.html"
+        if not file_path.is_file():
+            self.send_error(404)
+            return
+        content = file_path.read_bytes()
+        mime, _ = mimetypes.guess_type(str(file_path))
+        self.send_response(200)
+        self.send_header("Content-Type", mime or "application/octet-stream")
+        self.send_header("Content-Length", str(len(content)))
+        self.end_headers()
+        self.wfile.write(content)
+
+
+def main() -> None:
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--host", default="127.0.0.1")
+    parser.add_argument("--port", type=int, default=8080)
+    parser.add_argument("--data", type=Path, required=True)
+    parser.add_argument("--app", type=Path, required=True)
+    args = parser.parse_args()
+    Handler.data_root = args.data.resolve()
+    Handler.app_root = args.app.resolve()
+    server = ThreadingHTTPServer((args.host, args.port), Handler)
+    print(f"Serving Diffmagic viewer on http://{args.host}:{args.port} (data={Handler.data_root})")
+    server.serve_forever()
+
+
+if __name__ == "__main__":
+    main()

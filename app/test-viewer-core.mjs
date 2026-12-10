@@ -7,7 +7,8 @@ import {
   getDiffFiles,
   parsePosition,
   projectComponents,
-  verifyArtifact
+  verifyArtifact,
+  verifyArtifactOffline
 } from './viewer-core.mjs';
 
 const dir = process.env.DIFFMAGIC_ARTIFACT_DIR;
@@ -27,7 +28,35 @@ function walk(folder, prefix = '') {
 }
 walk(dir);
 
-const zipBytes = new Uint8Array(fs.readFileSync(process.env.DIFFMAGIC_ARTIFACT_ZIP || '/mnt/data/tmptest-report.zip'));
+assert.deepEqual(parsePosition('12:19-26'), { startLine: 12, startColumn: 19, endLine: 12, endColumn: 26 });
+assert.deepEqual(parsePosition('12:4-14:5'), { startLine: 12, startColumn: 4, endLine: 14, endColumn: 5 });
+assert.equal(parsePosition('../12:4-14:5'), null);
+
+if (process.env.DIFFMAGIC_ARTIFACT_ZIP) {
+  const zipBytes = new Uint8Array(fs.readFileSync(process.env.DIFFMAGIC_ARTIFACT_ZIP));
+  const repo = process.env.DIFFMAGIC_SOURCE_REPOSITORY;
+  const verified = await verifyArtifactOffline({ zipBytes, entries, repositoryFullName: repo });
+  assert.equal(verified.manifest.schema_version, 2);
+  const checksums = verified.manifest.file_checksums_sha256;
+  for (const name of [
+    'input-diff.patch', 'provenance.txt', 'outputs/lhs.json', 'outputs/rhs.json',
+    'outputs/result.txt', 'outputs/log.txt', 'outputs/diff_components.json',
+    'outputs/diff_nodes.json', 'outputs/precomputed_diffs.json'
+  ]) {
+    assert.ok(checksums[name], `missing checksum for ${name}`);
+  }
+  assert.ok(getDiffFiles(verified.precomputedDiffs).length >= 1, 'expected at least one diff file');
+  const brokenEntries = new Map(entries);
+  brokenEntries.set('outputs/diff_components.json', new TextEncoder().encode('{}'));
+  await assert.rejects(
+    () => verifyArtifactOffline({ zipBytes, entries: brokenEntries, repositoryFullName: repo }),
+  /SHA-256 checksum mismatch/
+  );
+  console.log('PASS: offline artifact verified (manifest schema 2, checksums, precomputed diffs).');
+  process.exit(0);
+}
+
+const zipBytes = new Uint8Array(fs.readFileSync('/mnt/data/tmptest-report.zip'));
 const artifact = {
   id: 16239748567,
   name: 'push-2-a1-1782716651030307',
@@ -38,10 +67,6 @@ const artifact = {
 };
 const repository = { id: 1489256996, full_name: 'etbrem/tmptest' };
 const run = { id: 48210573726, head_sha: '529bb25b10bc9ad2c5090512ceb777b35631f8fc' };
-
-assert.deepEqual(parsePosition('12:19-26'), { startLine: 12, startColumn: 19, endLine: 12, endColumn: 26 });
-assert.deepEqual(parsePosition('12:4-14:5'), { startLine: 12, startColumn: 4, endLine: 14, endColumn: 5 });
-assert.equal(parsePosition('../12:4-14:5'), null);
 
 const verified = await verifyArtifact({ zipBytes, entries, artifact, repository, run });
 assert.equal(verified.manifest.schema_version, 2);

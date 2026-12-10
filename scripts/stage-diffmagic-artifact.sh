@@ -3,7 +3,10 @@
 set -euo pipefail
 : "${FILES_DIR:?FILES_DIR is required}"
 : "${PROVENANCE_FILE:?PROVENANCE_FILE is required}"
-: "${GITHUB_OUTPUT:?GITHUB_OUTPUT is required}"
+if [[ -z "${GITHUB_OUTPUT:-}" ]]; then
+  GITHUB_OUTPUT="${DIFFMAGIC_OUTPUT_FILE:-$(mktemp)}"
+  export _DIFFMAGIC_GITHUB_OUTPUT_TEMP="${GITHUB_OUTPUT}"
+fi
 required_outputs=(lhs.json rhs.json result.txt log.txt diff_components.json diff_nodes.json precomputed_diffs.json)
 for name in "${required_outputs[@]}"; do
   file="$FILES_DIR/$name"
@@ -68,7 +71,11 @@ manifest = {
 }
 (root/"manifest.json").write_text(json.dumps(manifest,indent=2,sort_keys=True)+"\n")
 PY
-run_url="${GITHUB_SERVER_URL:-https://github.com}/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID}"
+if [[ -n "${GITHUB_SERVER_URL:-}" && -n "${GITHUB_REPOSITORY:-}" && -n "${GITHUB_RUN_ID:-}" ]]; then
+  run_url="${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID}"
+else
+  run_url="${DIFFMAGIC_RUN_URL:-local}"
+fi
 {
  echo "artifact_name=$artifact_name"
  echo "artifact_path=$artifact_path"

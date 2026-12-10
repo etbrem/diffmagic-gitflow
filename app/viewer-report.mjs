@@ -73,7 +73,9 @@ export function createReportRenderer({ reportEl, getContext, sourceCache, client
       if (sequence !== componentSourceSequence) return;
       const sha = range.side === 'before' ? beforeSha : afterSha;
       try {
-        const source = await fetchSourceFile(client, current.repository, range.file, sha, sourceCache);
+        const source = await fetchSourceFile(client, current.repository, range.file, sha, sourceCache, {
+          runId: current.localRunId
+        });
         if (sequence !== componentSourceSequence) return;
         if (source === null) {
           sourcePanel.append(el('p', 'muted', `${range.file} is absent at the ${range.side} revision.`));

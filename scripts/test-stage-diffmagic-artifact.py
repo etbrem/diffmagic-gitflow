@@ -8,8 +8,8 @@ from pathlib import Path
 import subprocess
 import tempfile
 
-ROOT = Path(__file__).resolve().parents[2]
-HELPER = ROOT / ".github/scripts/stage-diffmagic-artifact.sh"
+ROOT = Path(__file__).resolve().parents[1]
+HELPER = ROOT / "scripts/stage-diffmagic-artifact.sh"
 OUTPUTS = (
     "lhs.json",
     "rhs.json",

@@ -1,20 +1,23 @@
 # Progress
 
-**Snapshot (2026-12-10):** Documentation only. No Docker code exists yet. Docker is the current focus; the App/gitflow POC is kept and paused ([D-001](DECISIONS.md#d-001--docker-is-the-current-focus-the-appgitflow-poc-is-kept-and-paused)). Docker is not installed on the assistant's box, so image builds need another environment (cloud agent, VPS or I B's machine).
+**Snapshot (2026-12-10):** Draft PR #24 (`cursor/docker-phase1-7781`). Docker image **VERIFIED** (build, `run`, `serve`, P-003 local viewer). Image slimmed to **~631 MB** (from **~3.3 GB**). Bind mounts work with **PUID/PGID** (no manual `chown`).
 
-Reference heads at writing: `main` `e3372c9`; `viewer/minimal-report` `af31aa0`. Re-check before starting.
+## Completed
 
-## Next actions
+- [x] P-003 local viewer: `/api/config`, `viewer.html`, `startLocalViewer`, index auto-redirect when served by Docker (`VERIFIED` headless + screenshot).
+- [x] `serve`: tolerant `/data` layouts, rescan per request, flat artifact ZIP from extracted dir, optional `/api/runs/.../files/...` source reads from git cache (`VERIFIED`).
+- [x] Entrypoint: root + `gosu`, `PUID`/`PGID`, writable `HOME` for Maven, flat ZIP packaging (`VERIFIED`).
+- [x] Slim runtime: builder `/build/install` tree only (JRE in runtime; no Rust/JDK in final image) (`VERIFIED`).
+- [x] E2E `apache/kafka` `911dc8d2`→`7ac0725f` (~16 s run with cache), offline tests (`VERIFIED`).
 
-1. **Reorganize the repository layout** ([D-005](DECISIONS.md#d-005--repository-directory-layout)): on its own branch off `main`, move (never delete) the viewer into `app/` and the shared scripts into `scripts/`, create `docker/`, and update the paths the existing workflows reference so they keep working. See [DESIGN.md § Target repository layout](DESIGN.md#target-repository-layout).
-2. Extract the pipeline steps into `scripts/diffmagic-pipeline.sh` (P-001) without changing workflow behavior.
-3. Add a multi-stage `docker/Dockerfile` and entrypoint with `run` / `serve` / `version`.
-4. Verify `run` on the Kafka example against a real Action artifact (same outputs).
-5. Add `serve` and the viewer local mode.
+## Open
+
+- [ ] P-004 browser-started runs + queue.
+- [ ] Q-003 optional workflow → shared pipeline script.
+- [ ] `install-diffmagic.yml` dispatch after I B approval (cache republish).
+- [ ] Podman bridge DNS on cloud VM: still needs `--network=host` (documented D-006); not fixable in-repo.
+- [ ] `novel_components.py` `QualifiedName` rename on `diffmagic` `bbb72dd`→`f3a7d4` — upstream limitation (`OPEN`, see EVIDENCE).
 
 ## Gates
 
-- No merges, force-pushes or history rewrites without I B's okay.
-- Do not remove the App/gitflow POC; do not touch the gh-pages branch or the GitHub App.
-- Do not publish an image to any registry.
-- No credentials in the image, docs or logs.
+Unchanged: draft PR only, no merges, no registry publish, no workflow dispatches, App/gitflow POC preserved.

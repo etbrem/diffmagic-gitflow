@@ -76,8 +76,8 @@ jobs:
         with:
           path: |
             .diffmagic-central/pom.xml
-            .diffmagic-central/.github/scripts/materialize.py
-            .diffmagic-central/.github/scripts/stage-diffmagic-artifact.sh
+            .diffmagic-central/scripts/materialize.py
+            .diffmagic-central/scripts/stage-diffmagic-artifact.sh
             .diffmagic-central/.central-support-sha
           key: ${{ runner.os }}-${{ runner.arch }}-diffmagic-central-support-v1-${{ job.workflow_repository }}-${{ job.workflow_sha }}
 
@@ -92,8 +92,8 @@ jobs:
             exit 1
           fi
           test -s .diffmagic-central/pom.xml
-          test -s .diffmagic-central/.github/scripts/materialize.py
-          test -s .diffmagic-central/.github/scripts/stage-diffmagic-artifact.sh
+          test -s .diffmagic-central/scripts/materialize.py
+          test -s .diffmagic-central/scripts/stage-diffmagic-artifact.sh
           actual="$(cat .diffmagic-central/.central-support-sha)"
           if [ "$actual" != "$CENTRAL_SHA" ]; then
             echo "::error::Central support cache contains $actual, expected $CENTRAL_SHA."
@@ -310,7 +310,7 @@ jobs:
           [ -z "$RHS" ] || args+=(--rhs "$RHS")
           [ -z "$BEFORE" ] || args+=(--before "$BEFORE")
           [ -z "$AFTER" ] || args+=(--after "$AFTER")
-          python3 .diffmagic-central/.github/scripts/materialize.py "${args[@]}" | tee "$GITHUB_WORKSPACE/materialization.json"
+          python3 .diffmagic-central/scripts/materialize.py "${args[@]}" | tee "$GITHUB_WORKSPACE/materialization.json"
 
       - name: Record runtime and input provenance
         env:
@@ -357,7 +357,7 @@ jobs:
           JAVA_REVISION: ${{ steps.source.outputs.java_revision }}
           ARTIFACT_PREFIX: ${{ inputs.artifact_prefix }}
           STAGING_PARENT: ${{ github.workspace }}/artifact-staging
-        run: bash .diffmagic-central/.github/scripts/stage-diffmagic-artifact.sh
+        run: bash .diffmagic-central/scripts/stage-diffmagic-artifact.sh
 
       - name: Upload verified artifact
         uses: actions/upload-artifact@v4
