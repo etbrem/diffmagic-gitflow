@@ -55,7 +55,7 @@ Do the reorganization on its own branch. Move rather than delete, and keep the e
 
 ## P-004 — Browser-started runs with a single-job queue
 
-**Status:** Proposed, later phase. See [DESIGN.md](DESIGN.md#phased-plan).
+**Status:** Implemented (groundwork, 2026-12-10). `POST /api/runs` + worker in `docker/run_queue.py`; viewer form in local mode; single concurrent job. Hosted/MCP layers still deferred ([D-004](#d-004--future-self-hosted-website-rest-api-and-mcp-server-deferred)).
 
 ## D-006 — Podman host networking for image build and `run`
 

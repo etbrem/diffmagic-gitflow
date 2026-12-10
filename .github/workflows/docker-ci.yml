@@ -1,0 +1,47 @@
+name: Docker image CI
+
+on:
+  pull_request:
+    paths:
+      - docker/**
+      - scripts/**
+      - app/**
+      - pom.xml
+      - .github/workflows/docker-ci.yml
+  push:
+    branches:
+      - main
+    paths:
+      - docker/**
+      - scripts/**
+      - app/**
+      - pom.xml
+      - .github/workflows/docker-ci.yml
+
+permissions:
+  contents: read
+
+jobs:
+  docker-build-smoke:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v3
+
+      - name: Build image
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: docker/Dockerfile
+          tags: diffmagic:ci
+          load: true
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+
+      - name: Smoke test
+        env:
+          DIFFMAGIC_IMAGE: diffmagic:ci
+        run: bash scripts/docker-ci-smoke.sh

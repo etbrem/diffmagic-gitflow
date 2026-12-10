@@ -1,0 +1,127 @@
+# Diffmagic Docker (operators)
+
+Phase 1 packages the Diffmagic pipeline as a single image with a CLI (`run`), a local viewer (`serve`), and optional `POST /api/runs` to queue public-repo runs from the browser. Public GitHub repositories only — no tokens or GitHub App credentials.
+
+## Build
+
+From the repository root:
+
+```bash
+docker build -f docker/Dockerfile -t diffmagic:local .
+```
+
+On some Podman hosts (including the project cloud VM), the default bridge network cannot resolve DNS during build or `git clone`. Use host networking:
+
+```bash
+sudo docker build --network=host -f docker/Dockerfile -t diffmagic:local .
+```
+
+Fully qualify base images if your registry config requires it (`docker.io/library/eclipse-temurin:…` — already set in `docker/Dockerfile`).
+
+## Commands
+
+| Command | Purpose |
+|---|---|
+| `diffmagic version` | Pinned tool SHAs and runtime versions |
+| `diffmagic run …` | Clone a public repo, diff two commits, write artifact dir + ZIP |
+| `diffmagic serve` | HTTP server for `app/` and `/api/*` over a `/data` volume |
+
+Entrypoint: `/usr/local/bin/diffmagic` (see `docker/entrypoint.sh`).
+
+### `run` (CLI)
+
+```bash
+docker run --rm --network=host \
+  -v "$PWD/out:/data" \
+  -v "$PWD/cache:/cache/repos" \
+  diffmagic:local run apache/kafka \
+  911dc8d2663813a59d2b47364d1807c709bedf4b \
+  7ac0725f2d8bda9bba7a6f2656c902860f568bf5 \
+  --out /data/kafka-demo
+```
+
+Repository argument: `OWNER/REPO` or `https://github.com/OWNER/REPO` (https `github.com` only).
+
+Outputs under `--out`:
+
+- `diffmagic-<hash>/` — extracted artifact (manifest, outputs, provenance)
+- `diffmagic-<hash>.zip` — flat ZIP at archive root (viewer-friendly)
+
+### `serve` (viewer + API)
+
+```bash
+docker run --rm --network=host -p 8080:8080 \
+  -v "$PWD/data:/data" \
+  -v "$PWD/cache:/cache/repos" \
+  diffmagic:local serve --host 0.0.0.0 --port 8080
+```
+
+Open `http://127.0.0.1:8080/` (redirects to `viewer.html` in local mode). API reference: [API.md](API.md).
+
+Environment:
+
+| Variable | Default | Meaning |
+|---|---|---|
+| `DIFFMAGIC_ALLOW_POST_RUNS` | `1` | Set `0` for read-only serve (no `POST /api/runs`) |
+| `DIFFMAGIC_RUN_TIMEOUT_SEC` | `7200` | Max seconds per queued run |
+| `DIFFMAGIC_REPO_CACHE` | `/cache/repos` | Git clone cache for materialize + source file API |
+| `PUID` / `PGID` | ownership of `/data`, else `10001` | User for `run` / `serve` after privilege drop |
+
+## PUID / PGID and volumes
+
+The entrypoint starts as **root**, fixes permissions on `/data`, `/cache/repos`, Maven `HOME/.m2`, and pipeline workspace paths, then drops to `PUID:PGID` via **gosu**. Bind mounts usually work without manual `chown` on the host:
+
+```bash
+mkdir -p ./data ./cache
+docker run --rm -e PUID="$(id -u)" -e PGID="$(id -g)" \
+  -v "$PWD/data:/data" -v "$PWD/cache:/cache/repos" \
+  diffmagic:local version
+```
+
+## `/data` layout
+
+`serve` rescans `/data` on every API request.
+
+| Layout | Example | Listed run id |
+|---|---|---|
+| Nested job output | `/data/<job-id>/diffmagic-abc/` | `<job-id>` |
+| Flat artifact dir | `/data/my-run/manifest.json` | `my-run` |
+| ZIP only | `/data/my-run.zip` | `my-run` (stem) |
+| Queue metadata | `/data/.jobs/*.json` | (not listed; drives `GET /api/runs/{id}` while queued) |
+
+Prefer one artifact per subdirectory when using CLI `run --out /data/<name>` so the run id matches the folder name.
+
+## Networking
+
+- **`run`** needs outbound HTTPS/Git for `git clone` (public repos).
+- **`serve`** defaults to `127.0.0.1`; use `--host 0.0.0.0` only on trusted networks (no auth in phase 1).
+- **Cloud VM / Podman:** if bridge DNS fails (`bad address`), use `--network=host` for build and run (see [D-006](../misc/conversations/docker/diffmagic-docker/DECISIONS.md)). `--dns 8.8.8.8` alone did not fix DNS on that VM.
+
+## REST API (summary)
+
+Read-only: `GET /api/config`, `GET /api/runs`, `GET /api/runs/{id}`, artifact ZIP and source file routes.
+
+Write (optional): `POST /api/runs` with `{"repo_url","before","after"}` — single-job queue (one run at a time; difft uses a fixed filesystem path). Details in [API.md](API.md).
+
+## Troubleshooting
+
+| Symptom | Things to check |
+|---|---|
+| `apt` / `git clone` DNS errors during build or run | `--network=host`; qualified image names |
+| Permission denied on `/data` or `.m2` | Set `PUID`/`PGID` to match mount ownership |
+| Maven / pipeline symlink errors | Writable `Diffmagic/` tree (entrypoint chmod); do not run as wrong user without `PUID` |
+| `POST /api/runs` → 409 | Another job queued or running — wait or inspect `GET /api/runs/{id}` |
+| `POST /api/runs` → 403 | `DIFFMAGIC_ALLOW_POST_RUNS=0` |
+| Viewer empty run list | Artifact must include `manifest.json`; refresh runs; check volume mount path |
+| Source file 404 in report | Repo must be in `/cache/repos` from a prior `run` or queued run |
+
+## Tests (offline)
+
+```bash
+python3 scripts/test-materialize.py
+python3 scripts/test-serve-discovery.py
+python3 scripts/test-run-queue.py
+node --test app/test-viewer-local-static.mjs
+```
+
+CI runs a subset plus image build smoke — see `.github/workflows/docker-ci.yml`.

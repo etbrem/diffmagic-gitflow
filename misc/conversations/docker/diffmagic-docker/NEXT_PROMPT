@@ -1,14 +1,16 @@
-Diffmagic Docker — phase 1 wrap-up / phase 2 prep
+Diffmagic Docker — after phase 2 draft PR
 
-Branch: `cursor/docker-phase1-7781` (draft PR #24). Read PROGRESS.md and EVIDENCE.md.
+Branch: `cursor/docker-phase2-api-ci-docs-c7fb` (draft). `main` at `e003377`.
 
-Done: P-003 local viewer, PUID/PGID mounts, slim image (~631 MB), E2E kafka + local viewer screenshot.
+Read PROGRESS.md and EVIDENCE.md for verification.
 
-Next optional:
+Done this session: operator `docker/README.md`, `docker/API.md`, root README link, `docker-ci.yml`, POST run queue + viewer form, E2E kafka POST (~20s) + screenshot.
 
-1. P-004 browser-started `run` with single-job queue on `serve`.
-2. Q-003 wire `run-diffmagic.yml` to `scripts/diffmagic-pipeline.sh`.
-3. Operator doc in `docker/README.md` (PUID, `/data` layouts, `--network=host` on broken bridge DNS).
-4. After I B approval: one `install-diffmagic.yml` dispatch for cache refresh.
+Optional next:
 
-Rules unchanged.
+1. Q-003 wire `run-diffmagic.yml` to `scripts/diffmagic-pipeline.sh` (behavior unchanged).
+2. Harden queue persistence across serve restarts (resume failed jobs).
+3. MCP tools wrapping REST API (D-004).
+4. `install-diffmagic.yml` dispatch only with I B approval.
+
+Rules unchanged: draft PR, no merge/registry/dispatch, App POC preserved.
