@@ -67,12 +67,19 @@ export function decodeBase64Utf8(value) {
 }
 
 export async function fetchSourceFile(client, repository, path, sha, sourceCache) {
-  const key = `${path}@${sha}`;
+  const fullName = typeof repository === 'string' ? repository : repository?.full_name;
+  if (typeof fullName !== 'string' || !/^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/.test(fullName)) {
+    throw new Error('The manifest source repository is invalid; cannot retrieve source context.');
+  }
+  if (!/^[0-9a-f]{40}$/i.test(sha || '')) throw new Error('The source revision is not a valid immutable commit SHA.');
+  if (typeof path !== 'string' || !path || path.startsWith('/') || path.includes('\\') || path.split('/').some(part => !part || part === '.' || part === '..')) {
+    throw new Error('The source path is invalid; cannot retrieve source context.');
+  }
+  const key = `${fullName.toLowerCase()}:${path}@${sha.toLowerCase()}`;
   if (sourceCache.has(key)) return sourceCache.get(key);
-  const owner = repository.owner.login;
-  const repoName = repository.name;
+  const [owner, repoName] = fullName.split('/');
   const response = await client.api(`/repos/${encodeURIComponent(owner)}/${encodeURIComponent(repoName)}/contents/${encodePath(path)}?ref=${encodeURIComponent(sha)}`);
-  if (response.status === 404) return null;
+  if (response.status === 404) { sourceCache.set(key, null); return null; }
   if (!response.ok) throw new Error(`Unable to retrieve source at immutable revision (${response.status}).`);
   const data = await response.json();
   if (data.encoding !== 'base64' || typeof data.content !== 'string' || data.size > MAX_SOURCE_BYTES) {
