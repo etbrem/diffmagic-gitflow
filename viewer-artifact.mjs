@@ -5,7 +5,7 @@ import {
   projectComponents,
   verifyArtifact,
   verifyArtifactOffline
-} from './viewer-core.mjs';
+} from './viewer-core.mjs?v=f0fc9c6d193500f175caadf8562eff07ed709547';
 import { encodePath } from './viewer-github.mjs';
 import { MAX_SOURCE_BYTES } from './viewer-config.mjs';
 
