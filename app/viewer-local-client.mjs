@@ -31,6 +31,28 @@ export function createLocalServerClient(apiBase = '') {
       }
       return new Uint8Array(await response.arrayBuffer());
     },
+    async postRun(body) {
+      const response = await fetch(`${base}/api/runs`, {
+        method: 'POST',
+        credentials: 'same-origin',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(body)
+      });
+      const payload = await response.json().catch(() => ({}));
+      if (!response.ok) {
+        throw new Error(payload.error || `POST /api/runs failed (${response.status})`);
+      }
+      return payload;
+    },
+    async fetchRunStatus(runId) {
+      const response = await fetch(`${base}/api/runs/${encodeURIComponent(runId)}`, {
+        credentials: 'same-origin'
+      });
+      if (!response.ok) {
+        throw new Error(`Run status failed (${response.status})`);
+      }
+      return response.json();
+    },
     async fetchLocalSource(runId, path, sha, sourceCache) {
       const key = `${runId}:${path}@${sha}`;
       if (sourceCache.has(key)) return sourceCache.get(key);
