@@ -5,7 +5,7 @@ ARG MAVEN_VERSION=3.8.7
 ARG RUST_VERSION=1.75.0
 ARG NETWORKX_VERSION=2.8.8
 
-FROM eclipse-temurin:21-jdk-jammy AS builder
+FROM docker.io/library/eclipse-temurin:21-jdk-jammy AS builder
 ARG DIFFTASTIC_SHA JAVA_SHA MAVEN_VERSION RUST_VERSION NETWORKX_VERSION
 COPY pom.xml /src/pom.xml
 ENV DEBIAN_FRONTEND=noninteractive
@@ -55,7 +55,7 @@ RUN set -eux; \
       -o /build/Diffmagic/diffmagic/precompute_diffs.py; \
     chmod +x /build/Diffmagic/difftastic_for_diffmagic/diffmagic.sh
 
-FROM eclipse-temurin:21-jre-jammy AS runtime
+FROM docker.io/library/eclipse-temurin:21-jre-jammy AS runtime
 ARG DIFFTASTIC_SHA JAVA_SHA MAVEN_VERSION RUST_VERSION NETWORKX_VERSION
 LABEL org.opencontainers.image.title="diffmagic" \
       org.opencontainers.image.description="Diffmagic CLI and local viewer host (public repos only)" \
@@ -82,14 +82,15 @@ RUN chmod +x /usr/local/bin/diffmagic /opt/diffmagic/scripts/*.sh /opt/diffmagic
     && install -D -m 0644 /opt/diffmagic/pom.xml /opt/diffmagic/Diffmagic/diffmagic/diffmagicmaven/pom.xml \
     && mkdir -p /data /cache/repos /opt/diffmagic/workspace /mnt/c/Users/Bitroix/Desktop/Technion/Diff \
     && ln -sfn /opt/diffmagic/Diffmagic/difftastic /mnt/c/Users/Bitroix/Desktop/Technion/Diff/difftastic \
-    && chown -R diffmagic:diffmagic /data /cache/repos /opt/diffmagic/workspace
+    && chown -R diffmagic:diffmagic /data /cache/repos /opt/diffmagic /mnt/c/Users/Bitroix/Desktop/Technion/Diff
 WORKDIR /opt/diffmagic
 USER diffmagic
-ENV DIFFMAGIC_HOME=/opt/diffmagic \
+ENV JAVA_HOME=/opt/java/openjdk \
+    DIFFMAGIC_HOME=/opt/diffmagic \
     DIFFMAGIC_ROOT=/opt/diffmagic/Diffmagic \
     MAVEN_HOME=/opt/diffmagic/Diffmagic/runtime/apache-maven-3.8.7 \
     PYTHONPATH=/opt/diffmagic/Diffmagic/runtime/python-site-packages \
-    PATH=/opt/diffmagic/Diffmagic/runtime/apache-maven-3.8.7/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
+    PATH=/opt/diffmagic/Diffmagic/runtime/apache-maven-3.8.7/bin:/opt/java/openjdk/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
 VOLUME ["/data", "/cache/repos"]
 EXPOSE 8080
 ENTRYPOINT ["/usr/local/bin/diffmagic"]

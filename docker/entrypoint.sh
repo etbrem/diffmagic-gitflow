@@ -62,7 +62,8 @@ cmd_run() {
   local work="$DIFFMAGIC_HOME/workspace/run-$$"
   mkdir -p "$work"
   trap 'rm -rf "$work"' EXIT
-  local files="$work/Files"
+  # Java/Python write under Diffmagic/difftastic/Files (see DESIGN.md layout); keep FILES_DIR there.
+  local files="$DIFFMAGIC_ROOT/difftastic_for_diffmagic/Files"
   mkdir -p "$files"
 
   local materialization="$work/materialization.json"
@@ -105,6 +106,8 @@ cmd_run() {
   echo "Artifact: $artifact_name"
   echo "Directory: $out/$artifact_name"
   echo "Zip: $out/${artifact_name}.zip"
+  trap - EXIT
+  rm -rf "$work"
 }
 
 cmd_serve() {

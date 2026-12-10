@@ -1,9 +1,14 @@
-Diffmagic Docker — phase 1 verification
+Diffmagic Docker — phase 1 follow-ups
 
-Branch: `cursor/docker-phase1-7781` (draft PR). Read README.md, PROGRESS.md, EVIDENCE.md.
+Branch: `cursor/docker-phase1-7781` (draft PR #24). Read README.md, PROGRESS.md, EVIDENCE.md.
 
-1. On a machine with Docker: `docker build -f docker/Dockerfile -t diffmagic:local .` then run `diffmagic run` on two adjacent commits of a small public Java repository; confirm manifest schema 2 and file layout match DESIGN.md / a reference Actions artifact.
-2. Smoke `diffmagic serve --data /data` and wire viewer local mode (P-003) if not already sufficient for offline ZIP load.
-3. After I B approves: dispatch `install-diffmagic.yml` once so caches include `.diffmagic-central/scripts/` at the merged SHA.
+Done on VM: image builds with `sudo docker build --network=host`; `run`/`serve`/`version` verified; Kafka + diffmagic commit pairs; offline tests green with Docker artifact ZIP.
+
+Next:
+
+1. P-003 viewer local mode: when loaded from `serve`, use `/api/runs` and artifact ZIP instead of GitHub API; hide sign-in for local-only.
+2. Operator doc snippet: Podman (`sudo`, `--network=host`, mount UID 10001, serve data layout `/data/<run-id>/<artifact>/`).
+3. Q-003: optional `run-diffmagic.yml` → `scripts/diffmagic-pipeline.sh`.
+4. After I B approves: dispatch `install-diffmagic.yml` once for `.diffmagic-central/scripts/`.
 
 Rules unchanged: no merges, no gh-pages/App/PR changes, no registry publish, no secrets.

@@ -1,26 +1,32 @@
 # Progress
 
-**Snapshot (2026-12-10):** Phase 1 implementation on branch `cursor/docker-phase1-7781` off `ac9fd2e`. Repository layout reorganization (D-005) is done. Shared `scripts/diffmagic-pipeline.sh`, `scripts/materialize-public-git.py`, and `docker/` (Dockerfile, entrypoint, serve) are in place. GitHub App / gitflow POC code remains under `app/` and workflows are path-updated only.
+**Snapshot (2026-12-10):** Phase 1 image builds and runs on Podman (Docker CLI emulation) with `sudo docker build --network=host`. `diffmagic run` and `diffmagic serve` are **VERIFIED** on this VM for public repos. Draft PR #24 on `cursor/docker-phase1-7781`.
 
-`main` at start: `ac9fd2e`.
+`main` at start: `ac9fd2e`. Branch HEAD: `035ab884` (pre-push).
 
 ## Completed this round
 
-- [x] D-005 layout: `app/`, `scripts/`, `docker/`; workflows and tests updated (`VERIFIED` offline).
-- [x] P-001 shared pipeline script used by Docker entrypoint (`REPORTED` in repo; Actions still inline per Q-003).
-- [x] P-002 git-clone materializer for public repos (`REPORTED` empty-diff smoke).
-- [x] Multi-stage `docker/Dockerfile` with pins from DESIGN.md (`OPEN` — not built on this VM).
+- [x] D-005 layout (`VERIFIED` offline tests).
+- [x] Docker image build with pinned toolchain (`VERIFIED` — ~151s build, image ~3.3 GB reported by `docker images`).
+- [x] `diffmagic version` prints pinned SHAs and runtime versions (`VERIFIED`).
+- [x] `diffmagic run` end-to-end on `apache/kafka` (2 Java files, adjacent commits) and `Bitroix1/diffmagic` (`VERIFIED` artifact layout schema 2).
+- [x] `diffmagic serve` + `curl` `/`, `/api/runs`, artifact ZIP (`VERIFIED`).
+- [x] `test-viewer-core.mjs` offline path via `DIFFMAGIC_ARTIFACT_ZIP` (`VERIFIED` on Kafka Docker artifact).
 
 ## Next actions
 
-1. Build the image on a Docker host; run `diffmagic run` on two adjacent commits of a small public Java repo; compare artifact layout and manifest schema 2 to an Actions run (`OPEN`).
-2. Exercise `serve` + viewer local-mode adapter (P-003) against `/data` (`OPEN`).
-3. Optionally switch `run-diffmagic.yml` to call `scripts/diffmagic-pipeline.sh` after cache restore (Q-003).
-4. Re-run `install-diffmagic.yml` after merge so consumer central-support caches repopulate at `.diffmagic-central/scripts/` (`OPEN` — needs workflow dispatch approval).
+1. Optional: document Podman rootless (`uidmap`) vs `sudo podman` and `--network=host` in operator docs (Q-005).
+2. P-003: viewer `serve` local adapter in the browser (hide GitHub sign-in when using `/api/runs`).
+3. Q-003: optionally wire `run-diffmagic.yml` to `scripts/diffmagic-pipeline.sh`.
+4. After I B approves: dispatch `install-diffmagic.yml` for `.diffmagic-central/scripts/` cache refresh.
 
 ## Gates
 
-- No merges, force-pushes or history rewrites without I B's okay.
-- Do not remove the App/gitflow POC; do not touch gh-pages or the GitHub App.
-- Do not publish an image to any registry.
-- No credentials in the image, docs or logs.
+Unchanged: no merges, force-pushes, gh-pages/App changes, or registry publish; no secrets in repo.
+
+## Blockers / caveats
+
+- **Mount permissions:** bind-mount `/out` and `/cache/repos` writable by UID `10001` (`diffmagic` user).
+- **change_viewer@e726e9a same-SHA smoke:** empty diff is expected (`before` = `after`); not a materializer bug.
+- **Some commit pairs fail pipeline semantics** (e.g. `Bitroix1/diffmagic` `bbb72dd`..`f3a7d44` — `novel_components.py` `QualifiedName` assertion); use known-good pairs or curated fixtures.
+- **Curated Kafka fixture** (`change_viewer` `diff-files/0-kafka`) is not the same as arbitrary `apache/kafka` SHAs; Docker run used live `apache/kafka` commits `911dc8d2`..`7ac0725f` (2 `.java` files).

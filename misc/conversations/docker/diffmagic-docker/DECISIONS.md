@@ -56,3 +56,9 @@ Do the reorganization on its own branch. Move rather than delete, and keep the e
 ## P-004 — Browser-started runs with a single-job queue
 
 **Status:** Proposed, later phase. See [DESIGN.md](DESIGN.md#phased-plan).
+
+## D-006 — Podman host networking for image build and `run`
+
+**Status:** Accepted (agent, 2026-12-10).
+
+On the cloud VM, Podman’s default container network could not resolve DNS for `apt`/`git` during `docker build` and `diffmagic run`. Document and use `--network=host` for build and for `run` when cloning public repos. Fully qualify base image references (`docker.io/library/eclipse-temurin:…`) because unqualified registries are not configured in `/etc/containers/registries.conf`.
