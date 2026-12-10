@@ -1,107 +1,72 @@
 # Evidence — Docker phase 1 (`cursor/docker-phase1-7781`)
 
-## 2026-12-10 — Podman / Docker CLI on cloud VM
+## 2026-12-10 — Image size (slim runtime)
+
+**VERIFIED**
+
+| Build | `docker images diffmagic:local` | Notes |
+|---|---|---|
+| Before slim (prior commit) | **3.29 GB** | Full `Diffmagic` tree + dev artifacts in runtime |
+| After `/build/install` copy | **631 MB** | JRE + Maven + Python site + compiled binaries only |
+| Rebuild time | **~139–151 s** | `sudo docker build --network=host` on cloud VM |
+
+## 2026-12-10 — PUID/PGID mounts (no manual chown)
 
 **VERIFIED**
 
 ```bash
-docker --version          # podman 4.9.3 (docker CLI emulation)
-sudo podman run --rm alpine:3.20 echo ok   # ok
-```
-
-Rootless `podman run` fails without `newuidmap` (`uidmap` package). Builds and runs use `sudo docker` (Podman). Container default bridge DNS failed (`bad address` for apt); **`sudo docker build --network=host`** and **`docker run --network=host`** required for image build and `git clone` inside `run`.
-
-## 2026-12-10 — Image build
-
-**VERIFIED** — commit on branch after fixes (`docker/Dockerfile`, `docker/entrypoint.sh`).
-
-```bash
-cd /agent/repos/diffmagic-gitflow
-START=$(date +%s)
-sudo docker build --network=host -f docker/Dockerfile -t diffmagic:local .
-END=$(date +%s); echo $((END-START))   # 151 seconds (first full build)
-sudo docker images diffmagic:local --format 'SIZE={{.Size}}'   # 3.29 GB (final tag)
-```
-
-Fixes applied:
-
-- Fully qualified base images: `docker.io/library/eclipse-temurin:…`
-- `JAVA_HOME` / `/opt/java/openjdk/bin` on `PATH` for `version` and `mvn exec:java`
-- `chown -R diffmagic:diffmagic` for `/opt/diffmagic` and Technion compatibility symlink dir
-- `FILES_DIR` → `$DIFFMAGIC_ROOT/difftastic_for_diffmagic/Files` (Java output path)
-- EXIT trap cleanup: explicit `trap - EXIT` before `rm -rf "$work"`
-
-## 2026-12-10 — `diffmagic version`
-
-**VERIFIED**
-
-```bash
-sudo docker run --rm diffmagic:local version
-```
-
-Output includes `difftastic_source_sha=c83b1885…`, `java_source_sha=aa35f254…`, `openjdk version "21.0.13.1"`, `Difftastic 0.64.0`.
-
-## 2026-12-10 — change_viewer `e726e9a` empty diff
-
-**VERIFIED (not a bug):** `install-diffmagic.yml` smoke uses `--before` and `--after` both `e726e9a64ebe5a889d9015d28ce3e6665394c279`. `materialize-public-git.py` reports `changed_paths: 0`. Same-SHA materialization is intentionally empty.
-
-```bash
-python3 scripts/materialize-public-git.py \
-  --source-repository Bitroix1/change_viewer \
-  --before e726e9a64ebe5a889d9015d28ce3e6665394c279 \
-  --after e726e9a64ebe5a889d9015d28ce3e6665394c279 \
-  --output-root /tmp/cv-mat --cache-root /tmp/repo-cache
-```
-
-## 2026-12-10 — `diffmagic run` (public repos)
-
-**VERIFIED** — `apache/kafka` (2 modified `.java` files):
-
-```bash
-sudo chown 10001:10001 /tmp/kafka-out /tmp/repo-cache
-sudo docker run --rm --network=host \
-  -v /tmp/kafka-out:/out -v /tmp/repo-cache:/cache/repos \
+rm -rf /tmp/e2e-out /tmp/e2e-cache && mkdir -p /tmp/e2e-out /tmp/e2e-cache
+sudo podman run --rm --network=host -e PUID=1000 -e PGID=1000 \
+  -v /tmp/e2e-out:/out -v /tmp/e2e-cache:/cache/repos \
   diffmagic:local run apache/kafka \
   911dc8d2663813a59d2b47364d1807c709bedf4b \
-  7ac0725f2d8bda9bba7a6f2656c902860f568bf5 \
-  --out /out
+  7ac0725f2d8bda9bba7a6f2656c902860f568bf5 --out /out
+# RUN ~16 s; /tmp/e2e-out owned by uid 1000
 ```
 
-Artifact: `diffmagic-1fc90a7e4604e1e2/` + `.zip` (~2.8 MB). Layout: `manifest.json` schema 2, `provenance.txt`, `input-diff.patch`, `outputs/{7 files}`; checksum map lists 9 payload paths (manifest self excluded).
+Requires `HOME=/opt/diffmagic/var/home` (writable `.m2` for Maven) and `chmod 0777` on `Diffmagic/` for pipeline symlinks.
 
-**VERIFIED** — `Bitroix1/diffmagic` (`d8b79e5` → `a5917ff`, EdgeAdder + novel_components): `diffmagic-70547b58c72a40c7`.
+## 2026-12-10 — P-003 local viewer
 
-**REPORTED failure** — `Bitroix1/diffmagic` `bbb72dd` → `f3a7d44`: `novel_components.py` `AssertionError: QualifiedName` during pipeline (before staging).
+**VERIFIED**
 
-## 2026-12-10 — `diffmagic serve`
+- `GET /api/config` → `{"mode":"local","schema_version":1}`
+- `index.html` redirects to `/viewer.html` when local config is present (gh-pages unchanged if `/api/config` missing)
+- Headless Chrome: `kafka` run loads report after flat ZIP fix (screenshot `/opt/cursor/artifacts/diffmagic-local-viewer-kafka-success.png`)
 
-**VERIFIED** — data layout `/data/<run-id>/<artifact-name>/manifest.json`:
+**VERIFIED** curl:
 
 ```bash
-sudo rm -rf /tmp/diffmagic-data && sudo mkdir -p /tmp/diffmagic-data/e2e-kafka
-sudo cp -a /tmp/kafka-out/* /tmp/diffmagic-data/e2e-kafka/
-sudo chown -R 10001:10001 /tmp/diffmagic-data
-sudo docker run -d --name diffmagic-serve --network=host \
-  -v /tmp/diffmagic-data:/data:Z \
-  diffmagic:local serve --host 0.0.0.0 --port 18080 --data /data
-curl -sS -o /dev/null -w '%{http_code}\n' http://127.0.0.1:18080/                    # 200
-curl -sS http://127.0.0.1:18080/api/runs                                              # lists e2e-kafka
-curl -sS -o /dev/null -w '%{http_code} %{size_download}\n' \
-  http://127.0.0.1:18080/api/runs/e2e-kafka/artifact.zip                              # 200 2829622
+curl -sS http://127.0.0.1:18080/api/runs
+curl -sS -o /dev/null -w '%{http_code}\n' http://127.0.0.1:18080/viewer.html
 ```
+
+**VERIFIED** serve rescans without restart: adding `/data/second/` increased `GET /api/runs` count from 1 → 2 without container restart.
+
+## 2026-12-10 — ZIP layout
+
+**VERIFIED** — artifact ZIP entries at archive root (`manifest.json`, `outputs/...`):
+
+```bash
+unzip -l /tmp/e2e-out/diffmagic-1fc90a7e4604e1e2.zip | grep manifest.json
+```
+
+`serve` rebuilds ZIP from extracted directory on each download so nested host zips are normalized.
+
+## 2026-12-10 — Networking (VM-specific)
+
+**VERIFIED**
+
+- `sudo podman run --rm alpine:3.20 wget …` on default bridge: **DNS failure** (`bad address`)
+- `sudo docker build --network=host` / `run --network=host`: **works**
+- `sudo podman run --rm --dns=8.8.8.8 alpine:3.20 wget …`: still failed on this VM (**OPEN** environment)
+
+Rootless Podman still needs `uidmap` / `sudo` on this VM.
+
+## 2026-12-10 — `novel_components` QualifiedName (`bbb72dd`→`f3a7d44`)
+
+**OPEN (documented, no code change)** — `generate_rename_name` in pinned `novel_components.py` handles parent classes `TypeDeclaration`, `VariableDeclarationFragment`, `SingleVariableDeclaration`, `MethodDeclaration` only; rename under `QualifiedName` hits `assert False, parent_class`. Not Docker-specific; fixing would change semantic reporting (out of phase 1 scope).
 
 ## 2026-12-10 — Offline tests
 
-**VERIFIED**
-
-| Suite | Result |
-|---|---|
-| `python3 scripts/test-materialize.py` | PASS (14) |
-| `python3 scripts/test-run-workflow-cache.py` | PASS |
-| `python3 scripts/test-stage-diffmagic-artifact.py` | PASS |
-| `app/test-*.mjs` | PASS |
-| `app/test-viewer-core.mjs` with `DIFFMAGIC_ARTIFACT_DIR`, `DIFFMAGIC_ARTIFACT_ZIP`, `DIFFMAGIC_SOURCE_REPOSITORY=apache/kafka` | PASS (offline verify) |
-
-## Layout reorganization (D-005)
-
-**VERIFIED (local):** prior round — `app/`, `scripts/`, `docker/`; workflow path updates.
+**VERIFIED** — `scripts/test-serve-discovery.py`, `app/test-viewer-local-static.mjs`, full prior Python + `app/test-*.mjs` suite PASS.

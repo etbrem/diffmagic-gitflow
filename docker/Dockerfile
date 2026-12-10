@@ -14,7 +14,7 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     && rm -rf /var/lib/apt/lists/*
 RUN curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- -y --default-toolchain "${RUST_VERSION}"
 ENV PATH="/root/.cargo/bin:${PATH}"
-RUN mkdir -p /build/maven /build/python-site /build/diffmagic
+RUN mkdir -p /build/maven /build/python-site /build/Diffmagic /build/install/Diffmagic
 RUN set -eux; \
     base="https://archive.apache.org/dist/maven/maven-3/${MAVEN_VERSION}/binaries"; \
     curl -fsSL "$base/apache-maven-${MAVEN_VERSION}-bin.tar.gz" -o /tmp/maven.tgz; \
@@ -32,7 +32,8 @@ RUN set -eux; \
     git -C "$repo" fetch --depth=1 origin "${DIFFTASTIC_SHA}"; \
     git -C "$repo" checkout --detach FETCH_HEAD; \
     test "$(git -C "$repo" rev-parse HEAD)" = "${DIFFTASTIC_SHA}"; \
-    cargo build --manifest-path "$repo/Cargo.toml" --release
+    cargo build --manifest-path "$repo/Cargo.toml" --release; \
+    rm -rf "$repo/target/debug" "$repo/.git"
 RUN set -eux; \
     repo=/build/Diffmagic/diffmagic; \
     mkdir -p "$repo"; \
@@ -45,7 +46,9 @@ RUN set -eux; \
     test "$(git -C "$repo" rev-parse HEAD)" = "${JAVA_SHA}"; \
     cp /src/pom.xml "$repo/diffmagicmaven/pom.xml"; \
     cd "$repo/diffmagicmaven"; \
-    /build/maven/bin/mvn -B -q package dependency:build-classpath -Dmdep.outputFile=cp.txt
+    /build/maven/bin/mvn -B -q package dependency:build-classpath -Dmdep.outputFile=cp.txt; \
+    rm -rf /root/.m2/repository; \
+    rm -rf "$repo/.git"
 RUN set -eux; \
     curl -fsSL "https://raw.githubusercontent.com/peleghila/difftastic_for_diffmagic/${DIFFTASTIC_SHA}/diffmagic.sh" \
       -o /build/Diffmagic/difftastic_for_diffmagic/diffmagic.sh; \
@@ -54,6 +57,15 @@ RUN set -eux; \
     curl -fsSL "https://raw.githubusercontent.com/Bitroix1/diffmagic/${JAVA_SHA}/precompute_diffs.py" \
       -o /build/Diffmagic/diffmagic/precompute_diffs.py; \
     chmod +x /build/Diffmagic/difftastic_for_diffmagic/diffmagic.sh
+RUN set -eux; \
+    src=/build/Diffmagic; \
+    out=/build/install/Diffmagic; \
+    mkdir -p "$out/difftastic_for_diffmagic/target/release" "$out/diffmagic/diffmagicmaven"; \
+    install -m 0755 "$src/difftastic_for_diffmagic/target/release/difft" "$out/difftastic_for_diffmagic/target/release/difft"; \
+    install -m 0755 "$src/difftastic_for_diffmagic/diffmagic.sh" "$out/difftastic_for_diffmagic/diffmagic.sh"; \
+    cp -a "$src/diffmagic/diffmagicmaven/target" "$src/diffmagic/diffmagicmaven/pom.xml" "$src/diffmagic/diffmagicmaven/cp.txt" "$out/diffmagic/diffmagicmaven/"; \
+    install -m 0644 "$src/diffmagic/novel_components.py" "$out/diffmagic/novel_components.py"; \
+    install -m 0644 "$src/diffmagic/precompute_diffs.py" "$out/diffmagic/precompute_diffs.py"
 
 FROM docker.io/library/eclipse-temurin:21-jre-jammy AS runtime
 ARG DIFFTASTIC_SHA JAVA_SHA MAVEN_VERSION RUST_VERSION NETWORKX_VERSION
@@ -66,12 +78,12 @@ LABEL org.opencontainers.image.title="diffmagic" \
       diffmagic.networkx.version="${NETWORKX_VERSION}"
 ENV DEBIAN_FRONTEND=noninteractive
 RUN apt-get update && apt-get install -y --no-install-recommends \
-    git python3 python-is-python3 diffutils zip bash ca-certificates sudo \
+    git python3 python-is-python3 diffutils zip bash ca-certificates gosu \
     && rm -rf /var/lib/apt/lists/*
-RUN useradd --create-home --uid 10001 diffmagic
+RUN useradd --create-home --uid 10001 diffmagic || true
 COPY --from=builder /build/maven /opt/diffmagic/Diffmagic/runtime/apache-maven-3.8.7
 COPY --from=builder /build/python-site /opt/diffmagic/Diffmagic/runtime/python-site-packages
-COPY --from=builder /build/Diffmagic /opt/diffmagic/Diffmagic
+COPY --from=builder /build/install/Diffmagic /opt/diffmagic/Diffmagic
 COPY pom.xml /opt/diffmagic/pom.xml
 COPY scripts /opt/diffmagic/scripts
 COPY app /opt/diffmagic/app
@@ -80,12 +92,18 @@ COPY docker/serve.py /opt/diffmagic/docker/serve.py
 RUN chmod +x /usr/local/bin/diffmagic /opt/diffmagic/scripts/*.sh /opt/diffmagic/scripts/materialize-public-git.py \
     && ln -sfn difftastic_for_diffmagic /opt/diffmagic/Diffmagic/difftastic \
     && install -D -m 0644 /opt/diffmagic/pom.xml /opt/diffmagic/Diffmagic/diffmagic/diffmagicmaven/pom.xml \
-    && mkdir -p /data /cache/repos /opt/diffmagic/workspace /mnt/c/Users/Bitroix/Desktop/Technion/Diff \
+    && mkdir -p /data /cache/repos /opt/diffmagic/workspace /opt/diffmagic/var/home \
+    /mnt/c/Users/Bitroix/Desktop/Technion/Diff \
+    /opt/diffmagic/Diffmagic/difftastic_for_diffmagic/Files \
     && ln -sfn /opt/diffmagic/Diffmagic/difftastic /mnt/c/Users/Bitroix/Desktop/Technion/Diff/difftastic \
-    && chown -R diffmagic:diffmagic /data /cache/repos /opt/diffmagic /mnt/c/Users/Bitroix/Desktop/Technion/Diff
+    && chmod -R a+rwX /data /cache/repos /opt/diffmagic/workspace /opt/diffmagic/var \
+      /opt/diffmagic/Diffmagic/difftastic_for_diffmagic/Files \
+    && chmod 0777 /opt/diffmagic/Diffmagic /mnt/c/Users/Bitroix/Desktop/Technion/Diff \
+    && chown -R root:root /opt/diffmagic
 WORKDIR /opt/diffmagic
-USER diffmagic
+USER root
 ENV JAVA_HOME=/opt/java/openjdk \
+    HOME=/opt/diffmagic/var/home \
     DIFFMAGIC_HOME=/opt/diffmagic \
     DIFFMAGIC_ROOT=/opt/diffmagic/Diffmagic \
     MAVEN_HOME=/opt/diffmagic/Diffmagic/runtime/apache-maven-3.8.7 \

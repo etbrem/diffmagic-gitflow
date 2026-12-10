@@ -66,9 +66,12 @@ export function decodeBase64Utf8(value) {
   return new TextDecoder('utf-8', { fatal: true }).decode(bytes);
 }
 
-export async function fetchSourceFile(client, repository, path, sha, sourceCache) {
+export async function fetchSourceFile(client, repository, path, sha, sourceCache, options = {}) {
   const key = `${path}@${sha}`;
   if (sourceCache.has(key)) return sourceCache.get(key);
+  if (typeof client?.fetchLocalSource === 'function' && options.runId) {
+    return client.fetchLocalSource(options.runId, path, sha, sourceCache);
+  }
   const owner = repository.owner.login;
   const repoName = repository.name;
   const response = await client.api(`/repos/${encodeURIComponent(owner)}/${encodeURIComponent(repoName)}/contents/${encodePath(path)}?ref=${encodeURIComponent(sha)}`);

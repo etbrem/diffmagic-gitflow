@@ -1,0 +1,43 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta name="referrer" content="no-referrer">
+  <title>Diffmagic · Local reports</title>
+  <link rel="stylesheet" href="viewer.css">
+</head>
+<body>
+  <main id="app" class="viewer-shell">
+    <p>Loading local reports…</p>
+  </main>
+  <script type="module">
+    import { probeLocalServer } from './viewer-local-client.mjs';
+    import { startLocalViewer } from './viewer-local.mjs';
+
+    const root = document.getElementById('app');
+    const params = new URLSearchParams(location.search);
+    const autoRunId = params.get('run') || '';
+
+    const showError = message => {
+      root.replaceChildren();
+      root.append(
+        Object.assign(document.createElement('h1'), { textContent: 'Diffmagic local viewer' }),
+        Object.assign(document.createElement('p'), { textContent: message }),
+        Object.assign(document.createElement('a'), { href: '/', textContent: 'Back' })
+      );
+    };
+
+    async function main() {
+      const local = await probeLocalServer('');
+      if (!local) {
+        showError('This page requires Diffmagic Docker serve (/api/config).');
+        return;
+      }
+      startLocalViewer({ root, apiBase: local.base, autoRunId });
+    }
+
+    main().catch(error => showError(error?.message || 'Failed to start local viewer.'));
+  </script>
+</body>
+</html>

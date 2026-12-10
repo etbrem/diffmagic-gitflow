@@ -6,6 +6,38 @@ DIFFMAGIC_ROOT="${DIFFMAGIC_ROOT:-$DIFFMAGIC_HOME/Diffmagic}"
 SCRIPTS_DIR="${DIFFMAGIC_SCRIPTS_DIR:-$DIFFMAGIC_HOME/scripts}"
 DIFFTASTIC_SHA="${DIFFTASTIC_SHA:-c83b1885c57b4fa3ff568e78a789f1ec072904dd}"
 JAVA_SHA="${JAVA_SHA:-aa35f2546c879a247102c7b7365a818cab32f572}"
+FILES_RUNTIME="${DIFFMAGIC_ROOT}/difftastic_for_diffmagic/Files"
+WORKSPACE_ROOT="${DIFFMAGIC_HOME}/workspace"
+TECHNION_DIFF="${DIFFMAGIC_TECHNION_SYMLINK:-/mnt/c/Users/Bitroix/Desktop/Technion/Diff}"
+
+drop_privileges_if_root() {
+  if [ "$(id -u)" != 0 ] || [ "${DIFFMAGIC_PRIV_DROP:-}" = "1" ]; then
+    return 0
+  fi
+  local uid gid
+  uid="${PUID:-}"
+  gid="${PGID:-}"
+  if [ -z "$uid" ] && [ -e /data ]; then uid="$(stat -c '%u' /data)"; fi
+  if [ -z "$gid" ] && [ -e /data ]; then gid="$(stat -c '%g' /data)"; fi
+  uid="${uid:-10001}"
+  gid="${gid:-10001}"
+  if [ "$uid" = "0" ] && [ -z "${PUID:-}" ]; then uid="10001"; gid="10001"; fi
+  if [ "$(id -u)" = "$uid" ]; then
+    export DIFFMAGIC_PRIV_DROP=1
+    return
+  fi
+  install -d -m 0775 -o "$uid" -g "$gid" /data /cache/repos "$WORKSPACE_ROOT" "$FILES_RUNTIME" "$TECHNION_DIFF" || true
+  install -d -m 0775 -o "$uid" -g "$gid" "${HOME:-/opt/diffmagic/var/home}/.m2" 2>/dev/null || install -d -m 0777 "${HOME:-/opt/diffmagic/var/home}/.m2"
+  export DIFFMAGIC_PRIV_DROP=1
+  exec gosu "${uid}:${gid}" env HOME="${HOME:-/opt/diffmagic/var/home}" DIFFMAGIC_PRIV_DROP=1 /usr/local/bin/diffmagic "$@"
+}
+
+if [ "$(id -u)" = 0 ]; then
+  ln -sfn difftastic_for_diffmagic "$DIFFMAGIC_ROOT/difftastic" 2>/dev/null || true
+  install -d -m 0777 "$TECHNION_DIFF" 2>/dev/null || true
+  ln -sfn "$DIFFMAGIC_ROOT/difftastic" "$TECHNION_DIFF/difftastic" 2>/dev/null || true
+fi
+drop_privileges_if_root "$@"
 
 usage() {
   cat <<'EOF'
@@ -13,6 +45,10 @@ Usage:
   diffmagic run <repo> <before-sha> <after-sha> --out DIR [--prefix NAME]
   diffmagic serve [--port PORT] [--data DIR] [--host HOST]
   diffmagic version
+
+Environment:
+  PUID/PGID     User for run/serve (default: ownership of /data, else 10001)
+  DIFFMAGIC_REPO_CACHE  Git clone cache (default: /cache/repos)
 EOF
 }
 
@@ -59,11 +95,10 @@ cmd_run() {
   done
   [[ -n "$out" ]] || { echo "--out DIR is required" >&2; exit 1; }
 
-  local work="$DIFFMAGIC_HOME/workspace/run-$$"
+  local work="$WORKSPACE_ROOT/run-$$"
   mkdir -p "$work"
   trap 'rm -rf "$work"' EXIT
-  # Java/Python write under Diffmagic/difftastic/Files (see DESIGN.md layout); keep FILES_DIR there.
-  local files="$DIFFMAGIC_ROOT/difftastic_for_diffmagic/Files"
+  local files="$FILES_RUNTIME"
   mkdir -p "$files"
 
   local materialization="$work/materialization.json"
@@ -102,7 +137,7 @@ cmd_run() {
   source "$work/staging-output.env"
   mkdir -p "$out"
   cp -a "$artifact_path" "$out/"
-  (cd "$out" && zip -rq "${artifact_name}.zip" "$artifact_name")
+  (cd "$artifact_path" && zip -rq "$out/${artifact_name}.zip" .)
   echo "Artifact: $artifact_name"
   echo "Directory: $out/$artifact_name"
   echo "Zip: $out/${artifact_name}.zip"
@@ -120,6 +155,7 @@ cmd_serve() {
       *) echo "Unknown option: $1" >&2; exit 1 ;;
     esac
   done
+  export DIFFMAGIC_REPO_CACHE="${DIFFMAGIC_REPO_CACHE:-/cache/repos}"
   exec python3 "$DIFFMAGIC_HOME/docker/serve.py" --host "$host" --port "$port" --data "$data" --app "$DIFFMAGIC_HOME/app"
 }
 

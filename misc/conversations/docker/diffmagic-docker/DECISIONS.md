@@ -51,7 +51,7 @@ Do the reorganization on its own branch. Move rather than delete, and keep the e
 
 ## P-003 — Viewer local-mode data adapter
 
-**Status:** Proposed. See [DESIGN.md](DESIGN.md#viewer-local-mode).
+**Status:** Implemented for Docker serve (2026-12-10). `app/viewer-local*.mjs`, `app/viewer.html`, `/api/config`, `/api/runs`, local ZIP load via `verifyArtifactOffline`. GitHub sign-in path unchanged for gh-pages/auth.
 
 ## P-004 — Browser-started runs with a single-job queue
 
@@ -61,4 +61,16 @@ Do the reorganization on its own branch. Move rather than delete, and keep the e
 
 **Status:** Accepted (agent, 2026-12-10).
 
-On the cloud VM, Podman’s default container network could not resolve DNS for `apt`/`git` during `docker build` and `diffmagic run`. Document and use `--network=host` for build and for `run` when cloning public repos. Fully qualify base image references (`docker.io/library/eclipse-temurin:…`) because unqualified registries are not configured in `/etc/containers/registries.conf`.
+On the cloud VM, Podman’s default container network could not resolve DNS for `apt`/`git` during `docker build` and `diffmagic run`. Document and use `--network=host` for build and for `run` when cloning public repos. Fully qualify base image references (`docker.io/library/eclipse-temurin:…`) because unqualified registries are not configured in `/etc/containers/registries.conf`. Passing `--dns 8.8.8.8` did not fix DNS on this VM; treat `--network=host` as the portable workaround here, not a universal requirement.
+
+## D-007 — Runtime identity for bind mounts (PUID/PGID + gosu)
+
+**Status:** Accepted (agent, 2026-12-10).
+
+The container entrypoint starts as **root**, aligns writable dirs (`/data`, `/cache/repos`, workspace, Files, `HOME/.m2`), then drops to `PUID`/`PGID` (default: ownership of `/data`, else `10001`) via **gosu**. Avoids host `chown` before `docker run`.
+
+## D-008 — Slim runtime artifact tree
+
+**Status:** Accepted (agent, 2026-12-10).
+
+The builder stage assembles `/build/install/Diffmagic` with only the `difft` binary, Java Maven outputs, and Python scripts. The runtime stage copies that tree instead of full git checkouts/build sources, reducing image size from ~3.3 GB to ~631 MB on the verified VM build.

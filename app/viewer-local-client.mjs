@@ -1,0 +1,51 @@
+/** HTTP client for Diffmagic Docker `serve` (no GitHub token). */
+export async function probeLocalServer(apiBase = '') {
+  const base = apiBase.replace(/\/$/, '');
+  try {
+    const response = await fetch(`${base}/api/config`, { credentials: 'same-origin' });
+    if (!response.ok) return null;
+    const payload = await response.json();
+    return payload?.mode === 'local' ? { base, config: payload } : null;
+  } catch {
+    return null;
+  }
+}
+
+export function createLocalServerClient(apiBase = '') {
+  const base = apiBase.replace(/\/$/, '');
+  return {
+    isLocal: true,
+    apiBase: base,
+    clearToken() {},
+    async localJson(path) {
+      const response = await fetch(`${base}${path}`, { credentials: 'same-origin' });
+      if (!response.ok) {
+        throw new Error(`Local API failed (${response.status}) for ${path}`);
+      }
+      return response.json();
+    },
+    async localBytes(path) {
+      const response = await fetch(`${base}${path}`, { credentials: 'same-origin' });
+      if (!response.ok) {
+        throw new Error(`Local download failed (${response.status}) for ${path}`);
+      }
+      return new Uint8Array(await response.arrayBuffer());
+    },
+    async fetchLocalSource(runId, path, sha, sourceCache) {
+      const key = `${runId}:${path}@${sha}`;
+      if (sourceCache.has(key)) return sourceCache.get(key);
+      const encodedPath = path.split('/').map(encodeURIComponent).join('/');
+      const response = await fetch(
+        `${base}/api/runs/${encodeURIComponent(runId)}/files/${encodedPath}?ref=${encodeURIComponent(sha)}`,
+        { credentials: 'same-origin' }
+      );
+      if (response.status === 404) return null;
+      if (!response.ok) {
+        throw new Error(`Local source fetch failed (${response.status}).`);
+      }
+      const source = await response.text();
+      sourceCache.set(key, source);
+      return source;
+    }
+  };
+}
