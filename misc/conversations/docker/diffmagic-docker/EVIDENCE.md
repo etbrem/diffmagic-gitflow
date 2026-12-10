@@ -93,3 +93,16 @@ Includes: `version`, Python offline tests, `test-run-queue.py`, `test-viewer-loc
 ### Q-003 pipeline wiring
 
 **VERIFIED** — `run-diffmagic.yml` step `Execute shared Diffmagic pipeline and stage artifact` runs `.diffmagic-central/scripts/diffmagic-pipeline.sh` with same env as prior inline steps; central support cache lists `diffmagic-pipeline.sh`.
+
+### MCP layer E2E
+
+**VERIFIED** — `scripts/e2e-mcp-phase3.sh` (`localhost/diffmagic:phase3-mcp`):
+
+| Check | Result |
+|---|---|
+| `POST /mcp` without Bearer | **401** |
+| `POST /mcp` with Bearer (initialize) | **200** |
+| Stdio `start_run` → `wait_for_run` kafka | **~21 s**, artifact `diffmagic-1fc90a7e4604e1e2` |
+| Image size | **656 MB** |
+
+Offline: `test-mcp-api.py`, `test-mcp-integration.py`; smoke includes MCP tests after `pip install mcp==1.30.0` in workflow.

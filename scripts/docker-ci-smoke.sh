@@ -48,6 +48,8 @@ bash scripts/test-diffmagic-pipeline-offline.sh
 python3 scripts/test-serve-discovery.py
 python3 scripts/test-run-queue.py
 python3 scripts/test-api-hardening.py
+python3 scripts/test-mcp-api.py
+python3 scripts/test-mcp-integration.py
 node app/test-viewer-local-static.mjs
 
 FIXTURE_ROOT="$(mktemp -d)"

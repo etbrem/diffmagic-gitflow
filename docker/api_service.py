@@ -1,0 +1,341 @@
+#!/usr/bin/env python3
+"""Shared REST/MCP API over run queue + on-disk artifacts."""
+from __future__ import annotations
+
+import json
+import os
+import re
+import subprocess
+import time
+from pathlib import Path
+
+from rate_limit import TokenBucketLimiter
+from repo_git import safe_repo_relative_path, validate_sha_label
+from run_discovery import (
+    artifact_zip_path,
+    discover_runs,
+    load_manifest,
+    resolve_artifact_dir,
+    resolve_run,
+    validate_run_id,
+)
+from run_queue import RunQueue
+from server_config import ServerConfig
+
+CACHE_ROOT = Path(os.environ.get("DIFFMAGIC_REPO_CACHE", "/cache/repos"))
+OUTPUT_NAMES = (
+    "lhs.json",
+    "rhs.json",
+    "result.txt",
+    "log.txt",
+    "diff_components.json",
+    "diff_nodes.json",
+    "precomputed_diffs.json",
+)
+
+
+class ApiError(Exception):
+    def __init__(self, code: int, message: str) -> None:
+        super().__init__(message)
+        self.code = code
+        self.message = message
+
+
+class ApiService:
+    def __init__(
+        self,
+        data_root: Path,
+        config: ServerConfig | None = None,
+        *,
+        queue: RunQueue | None = None,
+        rate_limiter: TokenBucketLimiter | None = None,
+        public_base_url: str | None = None,
+        max_output_bytes: int | None = None,
+    ) -> None:
+        self.data_root = data_root.resolve()
+        self.config = config or ServerConfig.from_environ()
+        self.queue = queue
+        if self.queue is None and self.config.allow_post_runs:
+            self.queue = RunQueue(self.data_root, config=self.config)
+        if rate_limiter is None and self.config.rate_limit_per_min > 0:
+            rate_limiter = TokenBucketLimiter(
+                rate_per_min=self.config.rate_limit_per_min,
+                burst=self.config.rate_limit_burst,
+            )
+        self.rate_limiter = rate_limiter
+        base = public_base_url or os.environ.get("DIFFMAGIC_PUBLIC_BASE_URL", "")
+        self.public_base_url = base.rstrip("/")
+        self.max_output_bytes = max_output_bytes if max_output_bytes is not None else _env_int(
+            "DIFFMAGIC_MCP_MAX_OUTPUT_BYTES", 1_048_576, minimum=1024
+        )
+
+    def check_auth(self, bearer: str | None, *, for_write: bool) -> None:
+        required = (
+            self.config.auth_required_for_post()
+            if for_write
+            else self.config.auth_required_for_get()
+        )
+        if not required:
+            return
+        key = self.config.api_key
+        if not key or (bearer or "").strip() != key:
+            raise ApiError(401, "Unauthorized")
+
+    def check_rate_limit(self, client_key: str) -> None:
+        if self.rate_limiter is not None and not self.rate_limiter.allow(client_key):
+            raise ApiError(429, "Rate limit exceeded")
+
+    def start_run(self, repo_url: str, before: str, after: str, *, client_key: str = "api") -> dict:
+        self.check_rate_limit(client_key)
+        if self.queue is None or not self.queue.posts_enabled():
+            raise ApiError(403, "POST runs disabled (DIFFMAGIC_ALLOW_POST_RUNS=0)")
+        try:
+            job = self.queue.enqueue(repo_url, before, after)
+        except PermissionError as exc:
+            raise ApiError(403, str(exc)) from exc
+        except OverflowError as exc:
+            raise ApiError(503, str(exc)) from exc
+        except ValueError as exc:
+            raise ApiError(400, str(exc)) from exc
+        public = self.queue.get_public(job.id) or job.to_public()
+        public["_http_status"] = 200 if public.get("cached") else 202
+        return public
+
+    def get_run(self, run_id: str) -> dict:
+        if not validate_run_id(run_id):
+            raise ApiError(400, "Invalid run id")
+        payload = self._run_status_payload(run_id)
+        if payload is None:
+            raise ApiError(404, "Unknown run id")
+        return payload
+
+    def wait_for_run(self, run_id: str, timeout_sec: int = 7200) -> dict:
+        deadline = time.time() + max(1, timeout_sec)
+        while time.time() < deadline:
+            payload = self.get_run(run_id)
+            if payload.get("status") in ("done", "failed"):
+                return payload
+            time.sleep(1.0)
+        raise ApiError(408, f"Timeout waiting for run {run_id}")
+
+    def list_runs(self, limit: int = 50) -> list[dict]:
+        limit = max(1, min(int(limit), 500))
+        runs = self._list_runs()
+        return runs[:limit]
+
+    def get_results(self, run_id: str) -> dict:
+        payload = self.get_run(run_id)
+        if payload.get("status") != "done":
+            raise ApiError(409, f"Run not complete (status={payload.get('status')})")
+        ref = resolve_run(run_id, self.data_root)
+        if ref is None:
+            raise ApiError(404, "Unknown run id")
+        artifact_dir = resolve_artifact_dir(ref)
+        if artifact_dir is None:
+            raise ApiError(404, "Artifact not found")
+        manifest = load_manifest(artifact_dir / "manifest.json")
+        if manifest is None:
+            raise ApiError(404, "Manifest missing")
+        outputs_dir = artifact_dir / "outputs"
+        summaries: dict[str, object] = {}
+        for name in OUTPUT_NAMES:
+            path = outputs_dir / name
+            if not path.is_file():
+                continue
+            size = path.stat().st_size
+            entry: dict[str, object] = {"bytes": size}
+            if name.endswith(".txt") and size <= 8192:
+                entry["preview"] = path.read_text(encoding="utf-8", errors="replace")[:4000]
+            if name.endswith(".json") and size <= 262_144:
+                try:
+                    parsed = json.loads(path.read_text(encoding="utf-8"))
+                    if isinstance(parsed, list):
+                        entry["item_count"] = len(parsed)
+                    elif isinstance(parsed, dict):
+                        entry["key_count"] = len(parsed)
+                except json.JSONDecodeError:
+                    pass
+            summaries[name] = entry
+        links = self._run_links(run_id)
+        return {
+            "run": payload,
+            "manifest": manifest,
+            "output_summaries": summaries,
+            "links": links,
+        }
+
+    def get_output_file(self, run_id: str, relative_path: str) -> dict:
+        if not validate_run_id(run_id):
+            raise ApiError(400, "Invalid run id")
+        try:
+            rel = safe_repo_relative_path(relative_path)
+        except ValueError as exc:
+            raise ApiError(400, str(exc)) from exc
+        if not rel.startswith("outputs/"):
+            raise ApiError(400, "Only outputs/ paths are allowed")
+        basename = Path(rel).name
+        if basename not in OUTPUT_NAMES and rel != "manifest.json" and rel != "input-diff.patch":
+            raise ApiError(400, "Output not in allowed set")
+        ref = resolve_run(run_id, self.data_root)
+        if ref is None:
+            raise ApiError(404, "Unknown run id")
+        artifact_dir = resolve_artifact_dir(ref)
+        if artifact_dir is None:
+            raise ApiError(404, "Artifact not found")
+        file_path = (artifact_dir / rel).resolve()
+        if not str(file_path).startswith(str(artifact_dir.resolve())):
+            raise ApiError(400, "Invalid path")
+        if not file_path.is_file():
+            raise ApiError(404, "File not found")
+        size = file_path.stat().st_size
+        if size > self.max_output_bytes:
+            raise ApiError(413, f"File exceeds cap ({size} > {self.max_output_bytes})")
+        data = file_path.read_bytes()
+        try:
+            text = data.decode("utf-8")
+            return {"path": rel, "bytes": size, "encoding": "utf-8", "content": text}
+        except UnicodeDecodeError:
+            return {
+                "path": rel,
+                "bytes": size,
+                "encoding": "base64",
+                "content": __import__("base64").b64encode(data).decode("ascii"),
+            }
+
+    def config_payload(self) -> dict:
+        return {
+            "mode": "local",
+            "schema_version": 2,
+            "allow_post_runs": bool(self.queue and self.queue.posts_enabled()),
+            "auth_required_post": self.config.auth_required_for_post(),
+            "auth_required_get": self.config.auth_required_for_get(),
+            "api_key_configured": bool(self.config.api_key),
+            "mcp_enabled": True,
+        }
+
+    def health_payload(self) -> dict:
+        return {
+            "status": "ok",
+            "queue_active": self.queue.active_count() if self.queue else 0,
+            "post_enabled": bool(self.queue and self.queue.posts_enabled()),
+            "mcp_enabled": _env_bool("DIFFMAGIC_MCP_HTTP", True),
+        }
+
+    def _run_links(self, run_id: str) -> dict[str, str]:
+        links = {
+            "resource_manifest": f"diffmagic://runs/{run_id}/manifest",
+            "resource_artifact_zip": f"diffmagic://runs/{run_id}/artifact.zip",
+        }
+        if self.public_base_url:
+            base = self.public_base_url
+            links["http_artifact_zip"] = f"{base}/api/runs/{run_id}/artifact.zip"
+            links["http_run"] = f"{base}/api/runs/{run_id}"
+        return links
+
+    def read_resource(self, uri: str) -> tuple[str, str]:
+        match = re.fullmatch(r"diffmagic://runs/([^/]+)/(manifest|artifact\.zip)", uri)
+        if not match:
+            raise ApiError(404, "Unknown resource URI")
+        run_id, kind = match.group(1), match.group(2)
+        ref = resolve_run(run_id, self.data_root)
+        if ref is None:
+            raise ApiError(404, "Unknown run")
+        if kind == "manifest":
+            artifact_dir = resolve_artifact_dir(ref)
+            if artifact_dir is None:
+                raise ApiError(404, "Manifest missing")
+            text = (artifact_dir / "manifest.json").read_text(encoding="utf-8")
+            return text, "application/json"
+        zip_path = artifact_zip_path(self.data_root, ref)
+        if zip_path is None or not zip_path.is_file():
+            raise ApiError(404, "Artifact zip missing")
+        data = zip_path.read_bytes()
+        return __import__("base64").b64encode(data).decode("ascii"), "application/zip+base64"
+
+    def _list_runs(self) -> list[dict]:
+        runs: list[dict] = []
+        if self.queue is not None:
+            for active in self.queue.list_active():
+                active.setdefault("artifact_name", active.get("id"))
+                runs.append(active)
+
+        for ref in discover_runs(self.data_root):
+            payload = load_manifest(ref.manifest_path) if ref.manifest_path else None
+            if payload is None and ref.zip_path and ref.zip_path.is_file():
+                with __import__("zipfile").ZipFile(ref.zip_path) as zf:
+                    if "manifest.json" in zf.namelist():
+                        payload = json.loads(zf.read("manifest.json"))
+            if payload is None:
+                if self.queue and self.queue.get(ref.run_id):
+                    job = self.queue.get(ref.run_id)
+                    if job and job.status != "done":
+                        continue
+                continue
+            source = payload.get("input_references", {}).get("source_repository")
+            runs.append(
+                {
+                    "id": ref.run_id,
+                    "status": "done",
+                    "artifact_name": payload.get("artifact_name", ref.run_id),
+                    "identity": payload.get("identity", {}),
+                    "source_repository": source,
+                }
+            )
+        return runs
+
+    def _run_status_payload(self, run_id: str) -> dict | None:
+        if self.queue is not None:
+            job_public = self.queue.get_public(run_id)
+            if job_public is not None:
+                return job_public
+        ref = resolve_run(run_id, self.data_root)
+        if ref is None:
+            return None
+        payload = load_manifest(ref.manifest_path) if ref.manifest_path else None
+        if payload is None:
+            return None
+        source = payload.get("input_references", {}).get("source_repository")
+        return {
+            "id": ref.run_id,
+            "status": "done",
+            "artifact_name": payload.get("artifact_name", ref.run_id),
+            "identity": payload.get("identity", {}),
+            "source_repository": source,
+        }
+
+    def git_show_file(self, repository: str, rev: str, rel_path: str) -> bytes | None:
+        if not re.fullmatch(r"[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+", repository or ""):
+            return None
+        rev = validate_sha_label("ref", rev)
+        safe_repo_relative_path(rel_path)
+        owner, repo = repository.split("/", 1)
+        repo_dir = CACHE_ROOT / owner / repo
+        if not (repo_dir / ".git").is_dir():
+            return None
+        result = subprocess.run(
+            ["git", "-C", str(repo_dir), "show", f"{rev}:{rel_path}"],
+            check=False,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+        )
+        if result.returncode != 0:
+            return None
+        return result.stdout
+
+
+def _env_int(name: str, default: int, *, minimum: int = 0) -> int:
+    raw = os.environ.get(name)
+    if raw is None or not str(raw).strip():
+        return default
+    try:
+        value = int(str(raw).strip(), 10)
+    except ValueError:
+        return default
+    return max(minimum, value)
+
+
+def _env_bool(name: str, default: bool) -> bool:
+    raw = os.environ.get(name)
+    if raw is None:
+        return default
+    return raw.strip().lower() not in ("0", "false", "no", "off")

@@ -24,7 +24,8 @@ Fully qualify base images if your registry config requires it (`docker.io/librar
 |---|---|
 | `diffmagic version` | Pinned tool SHAs and runtime versions |
 | `diffmagic run …` | Clone a public repo, diff two commits, write artifact dir + ZIP |
-| `diffmagic serve` | HTTP server for `app/` and `/api/*` over a `/data` volume |
+| `diffmagic serve` | HTTP server for `app/`, `/api/*`, and `/mcp` (streamable HTTP) |
+| `diffmagic mcp` | MCP server over stdio (tools + resources) |
 
 Entrypoint: `/usr/local/bin/diffmagic` (see `docker/entrypoint.sh`).
 
@@ -127,6 +128,8 @@ python3 scripts/test-materialize.py
 python3 scripts/test-serve-discovery.py
 python3 scripts/test-run-queue.py
 python3 scripts/test-api-hardening.py
+python3 scripts/test-mcp-api.py
+python3 scripts/test-mcp-integration.py
 python3 scripts/test-run-workflow-cache.py
 bash scripts/test-diffmagic-pipeline-offline.sh
 node --test app/test-viewer-local-static.mjs

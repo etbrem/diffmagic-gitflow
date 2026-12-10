@@ -1,15 +1,9 @@
-Diffmagic Docker — after phase 3 draft PR
+Diffmagic Docker — MCP shipped on PR #26
 
-Branch: `cursor/docker-phase3-api-hardening-c5ae` (draft). `main` at `82668f9`.
+Branch: `cursor/docker-phase3-api-hardening-c5ae` (draft). Read PROGRESS/EVIDENCE.
 
-Read PROGRESS.md and EVIDENCE.md for verification.
+Done: REST hardening, Q-003, MCP stdio + `/mcp`, docs `docker/MCP.md`.
 
-Done: API hardening (Bearer key, rate limit, dedupe, retention, `/healthz`), Q-003 pipeline in Actions, E2E kafka + cache + 401 + 429 + restart persist.
+Optional: TLS reverse proxy recipe; `install-diffmagic.yml` dispatch with I B.
 
-Optional next:
-
-1. MCP tools wrapping REST API (D-004).
-2. TLS reverse-proxy recipe for public hosting.
-3. `install-diffmagic.yml` dispatch only with I B approval.
-
-Rules unchanged: draft PR, no merge/registry/dispatch, App POC preserved.
+Rules unchanged: draft PR, no merge/registry/dispatch.

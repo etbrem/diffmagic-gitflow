@@ -6,7 +6,7 @@ Static files under `app/` (`/`, `/viewer.html`, modules, CSS) are served as usua
 
 **Security:** defaults are safe for localhost (`127.0.0.1`). For any untrusted network, set `DIFFMAGIC_API_KEY`, tune rate limits, and consider `DIFFMAGIC_GET_REQUIRES_API_KEY=1`. `POST /api/runs` accepts only `https://github.com/OWNER/REPO` (or `OWNER/REPO`); commits are validated and normalized to full SHAs when the repo is in `/cache/repos`. Path parameters are checked for traversal; source-file fetches use git cache only (no arbitrary URLs).
 
-**Future (MCP):** tools should wrap the same JSON resources (`/api/runs`, artifacts, enqueue) — response shapes are stable for that layering.
+**MCP:** implemented — see [MCP.md](MCP.md). Tools share `ApiService` with this REST API.
 
 ## Authentication
 
@@ -113,6 +113,6 @@ Jobs persist under `/data/.jobs/*.json`. **Running** jobs are marked **failed** 
 | `DIFFMAGIC_REPO_CACHE` | `/cache/repos` | Git clone cache |
 | `DIFFMAGIC_STRUCTURED_LOGS` | `1` | JSON lines on stderr for access/events |
 
-## MCP (future)
+## MCP
 
-Planned tools: `diffmagic_list_runs`, `diffmagic_get_artifact`, `diffmagic_enqueue_run` — thin wrappers over this API.
+Streamable HTTP at `/mcp` when `diffmagic serve` runs with `DIFFMAGIC_MCP_HTTP=1` (default). Bearer auth applies when `DIFFMAGIC_API_KEY` is set. Tool list: [MCP.md](MCP.md).
