@@ -28,6 +28,10 @@ check(localViewer.includes('/api/runs'), 'local-runs-list', 'loads runs from loc
 check(viewerHtml.includes('startLocalViewer'), 'viewer-html', 'viewer entry uses local mode');
 check(indexHtml.includes('probeLocalServer'), 'index-redirect', 'index probes and redirects locally');
 check(serve.includes('/api/config'), 'serve-config', 'serve exposes /api/config');
+check(serve.includes('do_POST'), 'serve-post', 'serve accepts POST /api/runs');
+check(serve.includes('RunQueue'), 'serve-queue', 'serve wires run queue');
+check(localClient.includes('postRun'), 'client-post', 'local client can POST runs');
+check(localViewer.includes('submitRun'), 'local-submit', 'local viewer has run form');
 check(serve.includes('discover_runs'), 'serve-rescan', 'serve rescans data each request');
 check(artifact.includes('fetchLocalSource'), 'artifact-local-source', 'artifact fetch supports local server');
 

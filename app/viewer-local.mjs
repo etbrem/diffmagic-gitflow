@@ -30,10 +30,51 @@ export function startLocalViewer(options = {}) {
   message.setAttribute('role', 'status');
   const listPanel = el('section', 'panel');
   const report = el('section', 'report hidden');
-  listPanel.append(el('h1', '', 'Local runs'), el('p', 'muted', 'Results under the container /data volume. Refresh to pick up new runs.'));
+  listPanel.append(
+    el('h1', '', 'Local runs'),
+    el('p', 'muted', 'Results under the container /data volume, or start a new public-repo run below.')
+  );
+  const runForm = el('form', 'panel local-run-form');
+  runForm.addEventListener('submit', event => {
+    event.preventDefault();
+    submitRun().catch(handleError);
+  });
+  const repoInput = el('input', '', '');
+  repoInput.type = 'text';
+  repoInput.required = true;
+  repoInput.placeholder = 'https://github.com/apache/kafka or apache/kafka';
+  repoInput.name = 'repo_url';
+  const beforeInput = el('input', '', '');
+  beforeInput.type = 'text';
+  beforeInput.required = true;
+  beforeInput.placeholder = 'before commit SHA';
+  beforeInput.name = 'before';
+  const afterInput = el('input', '', '');
+  afterInput.type = 'text';
+  afterInput.required = true;
+  afterInput.placeholder = 'after commit SHA';
+  afterInput.name = 'after';
+  const submitButton = button('Start run', 'button primary', () => {});
+  submitButton.type = 'submit';
+  const formDisabled = el('p', 'muted hidden', 'Remote runs are disabled on this server (read-only serve).');
+  const field = (labelText, input) => {
+    const wrap = el('div', 'field');
+    wrap.append(el('label', '', labelText), input);
+    return wrap;
+  };
+  runForm.append(
+    el('h2', '', 'New run'),
+    field('Repository', repoInput),
+    field('Before SHA', beforeInput),
+    field('After SHA', afterInput),
+    submitButton,
+    formDisabled
+  );
+  const runProgress = el('pre', 'local-run-log hidden');
+  runProgress.setAttribute('aria-live', 'polite');
   const runsList = el('div', 'local-runs-list');
   const refreshButton = button('Refresh runs', 'button secondary', () => refreshRuns().catch(handleError));
-  listPanel.append(refreshButton, runsList);
+  listPanel.append(runForm, runProgress, refreshButton, runsList);
   shell.append(top, listPanel, message, report);
   root.append(shell);
 
@@ -79,6 +120,81 @@ export function startLocalViewer(options = {}) {
     setMessage(`Loaded ${reportData.manifest.artifact_name}.`, 'success');
   }
 
+  let pollTimer = null;
+
+  function setRunFormEnabled(enabled, reason) {
+    repoInput.disabled = !enabled;
+    beforeInput.disabled = !enabled;
+    afterInput.disabled = !enabled;
+    submitButton.disabled = !enabled;
+    if (!enabled && reason) {
+      formDisabled.textContent = reason;
+      formDisabled.classList.remove('hidden');
+    } else {
+      formDisabled.classList.add('hidden');
+    }
+  }
+
+  async function submitRun() {
+    if (pollTimer) {
+      clearInterval(pollTimer);
+      pollTimer = null;
+    }
+    submitButton.disabled = true;
+    runProgress.classList.remove('hidden');
+    runProgress.textContent = 'Queueing run…';
+    try {
+      const payload = await client.postRun({
+        repo_url: repoInput.value.trim(),
+        before: beforeInput.value.trim(),
+        after: afterInput.value.trim()
+      });
+      const runId = payload.id;
+      setMessage(`Run ${runId} ${payload.status}.`, 'info');
+      await pollUntilDone(runId);
+    } finally {
+      submitButton.disabled = false;
+    }
+  }
+
+  async function pollUntilDone(runId) {
+    return new Promise((resolve, reject) => {
+      const tick = async () => {
+        try {
+          const status = await client.fetchRunStatus(runId);
+          const tail = status.log_tail ? `\n${status.log_tail}` : '';
+          runProgress.textContent = `Status: ${status.status}${tail}`;
+          if (status.status === 'done') {
+            clearInterval(pollTimer);
+            pollTimer = null;
+            setMessage(`Run ${runId} finished.`, 'success');
+            await refreshRuns();
+            await loadRun({
+              id: runId,
+              artifact_name: status.artifact_name || runId,
+              source_repository: status.source_repository
+            });
+            resolve();
+            return;
+          }
+          if (status.status === 'failed') {
+            clearInterval(pollTimer);
+            pollTimer = null;
+            throw new Error(status.error || `Run ${runId} failed`);
+          }
+        } catch (error) {
+          clearInterval(pollTimer);
+          pollTimer = null;
+          reject(error);
+        }
+      };
+      pollTimer = setInterval(() => {
+        tick().catch(reject);
+      }, 2000);
+      tick().catch(reject);
+    });
+  }
+
   async function refreshRuns() {
     refreshButton.disabled = true;
     runsList.replaceChildren(el('p', 'muted', 'Loading…'));
@@ -94,7 +210,8 @@ export function startLocalViewer(options = {}) {
         const card = el('div', 'panel local-run-card');
         const title = run.artifact_name || run.id;
         const hash = run.identity?.short_hash ? ` · ${run.identity.short_hash}` : '';
-        card.append(el('h2', '', title), el('p', 'muted', `Run id: ${run.id}${hash}`));
+        const statusText = run.status && run.status !== 'done' ? ` · ${run.status}` : '';
+        card.append(el('h2', '', title), el('p', 'muted', `Run id: ${run.id}${hash}${statusText}`));
         const loadButton = button('Open report', 'button primary', () => loadRun(run).catch(handleError));
         card.append(loadButton);
         runsList.append(card);
@@ -109,6 +226,15 @@ export function startLocalViewer(options = {}) {
     }
   }
 
+  client
+    .localJson('/api/config')
+    .then(config => {
+      if (config.allow_post_runs === false) {
+        setRunFormEnabled(false, 'Remote runs are disabled on this server (read-only serve).');
+      }
+    })
+    .catch(() => {});
+
   refreshRuns().catch(handleError);
-  return { refreshRuns, loadRun, client };
+  return { refreshRuns, loadRun, client, submitRun };
 }

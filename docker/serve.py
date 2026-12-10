@@ -10,8 +10,14 @@ import subprocess
 from dataclasses import dataclass
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
+import sys
 from urllib.parse import parse_qs, unquote, urlparse
 import zipfile
+
+DOCKER_DIR = Path(__file__).resolve().parent
+if str(DOCKER_DIR) not in sys.path:
+    sys.path.insert(0, str(DOCKER_DIR))
+from run_queue import RunQueue  # noqa: E402
 
 CACHE_ROOT = Path(os.environ.get("DIFFMAGIC_REPO_CACHE", "/cache/repos"))
 
@@ -53,7 +59,7 @@ def discover_runs(data_root: Path) -> list[RunRef]:
         put(RunRef(zip_path.stem, zip_path=zip_path))
 
     for entry in sorted(data_root.iterdir()):
-        if not entry.is_dir():
+        if not entry.is_dir() or entry.name == ".jobs":
             continue
         if (entry / "manifest.json").is_file():
             put(RunRef(entry.name, manifest_path=entry / "manifest.json", artifact_dir=entry))
@@ -79,8 +85,13 @@ def discover_runs(data_root: Path) -> list[RunRef]:
     return sorted(by_id.values(), key=lambda item: item.run_id)
 
 
-def list_runs(data_root: Path) -> list[dict]:
+def list_runs(data_root: Path, queue: RunQueue | None = None) -> list[dict]:
     runs: list[dict] = []
+    if queue is not None:
+        for active in queue.list_active():
+            active.setdefault("artifact_name", active.get("id"))
+            runs.append(active)
+
     for ref in discover_runs(data_root):
         payload = _load_manifest(ref.manifest_path) if ref.manifest_path else None
         if payload is None and ref.zip_path and ref.zip_path.is_file():
@@ -88,11 +99,14 @@ def list_runs(data_root: Path) -> list[dict]:
                 if "manifest.json" in zf.namelist():
                     payload = json.loads(zf.read("manifest.json"))
         if payload is None:
+            if queue and queue.get(ref.run_id) and queue.get(ref.run_id).status != "done":
+                continue
             continue
         source = payload.get("input_references", {}).get("source_repository")
         runs.append(
             {
                 "id": ref.run_id,
+                "status": "done",
                 "artifact_name": payload.get("artifact_name", ref.run_id),
                 "identity": payload.get("identity", {}),
                 "source_repository": source,
@@ -106,6 +120,27 @@ def resolve_run(ref_id: str, data_root: Path) -> RunRef | None:
         if ref.run_id == ref_id:
             return ref
     return None
+
+
+def run_status_payload(ref_id: str, data_root: Path, queue: RunQueue | None) -> dict | None:
+    if queue is not None:
+        job_public = queue.get_public(ref_id)
+        if job_public is not None:
+            return job_public
+    ref = resolve_run(ref_id, data_root)
+    if ref is None:
+        return None
+    payload = _load_manifest(ref.manifest_path) if ref.manifest_path else None
+    if payload is None:
+        return None
+    source = payload.get("input_references", {}).get("source_repository")
+    return {
+        "id": ref.run_id,
+        "status": "done",
+        "artifact_name": payload.get("artifact_name", ref.run_id),
+        "identity": payload.get("identity", {}),
+        "source_repository": source,
+    }
 
 
 def artifact_zip_path(data_root: Path, ref: RunRef) -> Path | None:
@@ -143,15 +178,62 @@ def git_show_file(repository: str, rev: str, rel_path: str) -> bytes | None:
 class Handler(BaseHTTPRequestHandler):
     data_root: Path
     app_root: Path
+    run_queue: RunQueue | None = None
 
     def log_message(self, fmt: str, *args) -> None:  # noqa: A003
         return
+
+    def _read_json_body(self) -> dict:
+        length = int(self.headers.get("Content-Length", "0"))
+        if length <= 0 or length > 65_536:
+            raise ValueError("Request body must be 1–65536 bytes of JSON")
+        raw = self.rfile.read(length)
+        payload = json.loads(raw.decode("utf-8"))
+        if not isinstance(payload, dict):
+            raise ValueError("JSON body must be an object")
+        return payload
+
+    def _json_response(self, status: int, payload: object) -> None:
+        body = json.dumps(payload, indent=2).encode("utf-8")
+        self.send_response(status)
+        self.send_header("Content-Type", "application/json; charset=utf-8")
+        self.send_header("Content-Length", str(len(body)))
+        self.end_headers()
+        self.wfile.write(body)
+
+    def do_POST(self) -> None:  # noqa: N802
+        parsed = urlparse(self.path)
+        if parsed.path != "/api/runs":
+            self.send_error(404)
+            return
+        queue = self.run_queue
+        if queue is None or not queue.posts_enabled():
+            self.send_error(405)
+            return
+        try:
+            body = self._read_json_body()
+            job = queue.enqueue(
+                body.get("repo_url") or body.get("repository") or "",
+                body.get("before") or "",
+                body.get("after") or "",
+            )
+            self._json_response(202, queue.get_public(job.id) or job.to_public())
+        except PermissionError as exc:
+            self._json_response(403, {"error": str(exc)})
+        except (ValueError, json.JSONDecodeError) as exc:
+            self._json_response(400, {"error": str(exc)})
+        except RuntimeError as exc:
+            self._json_response(409, {"error": str(exc)})
 
     def do_GET(self) -> None:  # noqa: N802
         parsed = urlparse(self.path)
         path = parsed.path
         if path == "/api/config":
-            body = json.dumps({"mode": "local", "schema_version": 1}, indent=2).encode("utf-8")
+            allow_post = self.run_queue is not None and self.run_queue.posts_enabled()
+            body = json.dumps(
+                {"mode": "local", "schema_version": 2, "allow_post_runs": allow_post},
+                indent=2,
+            ).encode("utf-8")
             self.send_response(200)
             self.send_header("Content-Type", "application/json; charset=utf-8")
             self.send_header("Content-Length", str(len(body)))
@@ -159,7 +241,7 @@ class Handler(BaseHTTPRequestHandler):
             self.wfile.write(body)
             return
         if path == "/api/runs":
-            body = json.dumps(list_runs(self.data_root), indent=2).encode("utf-8")
+            body = json.dumps(list_runs(self.data_root, self.run_queue), indent=2).encode("utf-8")
             self.send_response(200)
             self.send_header("Content-Type", "application/json; charset=utf-8")
             self.send_header("Content-Length", str(len(body)))
@@ -185,6 +267,17 @@ class Handler(BaseHTTPRequestHandler):
             self.send_header("Content-Length", str(len(data)))
             self.end_headers()
             self.wfile.write(data)
+            return
+        if path.startswith("/api/runs/") and "/files/" not in path and not path.endswith(".zip"):
+            run_id = unquote(path[len("/api/runs/") :].rstrip("/"))
+            if ".." in run_id or run_id.startswith("/") or not run_id:
+                self.send_error(400)
+                return
+            payload = run_status_payload(run_id, self.data_root, self.run_queue)
+            if payload is None:
+                self.send_error(404)
+                return
+            self._json_response(200, payload)
             return
         if path.startswith("/api/runs/") and "/files/" in path:
             suffix = path[len("/api/runs/") :]
@@ -249,6 +342,8 @@ def main() -> None:
     args = parser.parse_args()
     Handler.data_root = args.data.resolve()
     Handler.app_root = args.app.resolve()
+    allow_post = os.environ.get("DIFFMAGIC_ALLOW_POST_RUNS", "1") != "0"
+    Handler.run_queue = RunQueue(Handler.data_root, allow_post=allow_post) if allow_post else None
     server = ThreadingHTTPServer((args.host, args.port), Handler)
     print(f"Serving Diffmagic viewer on http://{args.host}:{args.port} (data={Handler.data_root})")
     server.serve_forever()
