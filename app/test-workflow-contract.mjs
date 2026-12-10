@@ -3,11 +3,11 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { consumerWorkflowTemplate } from './viewer-install.mjs';
 
-const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../../../..');
+const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const reusable = fs.readFileSync(path.join(root, '.github/workflows/run-diffmagic.yml'), 'utf8');
 const installerWorkflow = fs.readFileSync(path.join(root, '.github/workflows/install-diffmagic.yml'), 'utf8');
 const template = fs.readFileSync(path.join(root, 'templates/consumer-diffmagic.yml'), 'utf8');
-const installer = fs.readFileSync(path.join(root, 'misc/conversations/engineering/diffmagic-gitflow/proof/viewer-install.mjs'), 'utf8');
+const installer = fs.readFileSync(path.join(root, 'app/viewer-install.mjs'), 'utf8');
 
 const failures = [];
 const check = (ok, name, detail) => {
@@ -42,7 +42,7 @@ check(installerWorkflow.includes('cache-dependency-path: .diffmagic-central/pom.
 const cacheJob = installerWorkflow.split('  build-consumer-cache:')[1]?.split('  build-and-smoke-test:')[0] || '';
 const cacheKeys = [...cacheJob.matchAll(/^\s+key: (.+)$/gm)].map(match => match[1].trim());
 const runKeys = [...reusable.matchAll(/^\s+key: (.+)$/gm)].map(match => match[1].trim());
-check(cacheKeys.length === 2 && runKeys.length === 2, 'cache-key-count', 'both workflows define the two compiled-product caches');
+check(cacheKeys.length === 5 && runKeys.length === 5, 'cache-key-count', 'both workflows define the same five runtime/compiled/cache entries');
 check(JSON.stringify(cacheKeys) === JSON.stringify(runKeys), 'cache-key-parity', 'cache builder and comparison use exactly the same cache keys');
 
 console.log(`RESULT: ${failures.length ? 'FAIL' : 'PASS'} (${failures.length} failing checks)`);

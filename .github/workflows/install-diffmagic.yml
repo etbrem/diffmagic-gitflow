@@ -24,15 +24,15 @@ on:
     paths:
       - "pom.xml"
       - ".github/workflows/install-diffmagic.yml"
-      - ".github/scripts/stage-diffmagic-artifact.sh"
-      - ".github/scripts/test-stage-diffmagic-artifact.py"
-      - ".github/scripts/materialize.py"
-      - ".github/scripts/test-materialize.py"
-      - ".github/scripts/test-run-workflow-cache.py"
+      - "scripts/stage-diffmagic-artifact.sh"
+      - "scripts/test-stage-diffmagic-artifact.py"
+      - "scripts/materialize.py"
+      - "scripts/test-materialize.py"
+      - "scripts/test-run-workflow-cache.py"
       - ".github/workflows/run-diffmagic.yml"
       - ".github/workflows/diffmagic-issue-comment.yml"
       - "templates/consumer-diffmagic.yml"
-      - "misc/conversations/engineering/diffmagic-gitflow/proof/**"
+      - "app/**"
 
 permissions:
   contents: read
@@ -66,7 +66,7 @@ jobs:
           path: .diffmagic-central
           persist-credentials: false
           sparse-checkout: |
-            .github/scripts
+            scripts
             pom.xml
 
       - name: Verify central Maven build input
@@ -75,8 +75,8 @@ jobs:
         run: |
           set -euo pipefail
           test -s .diffmagic-central/pom.xml
-          test -s .diffmagic-central/.github/scripts/materialize.py
-          test -s .diffmagic-central/.github/scripts/stage-diffmagic-artifact.sh
+          test -s .diffmagic-central/scripts/materialize.py
+          test -s .diffmagic-central/scripts/stage-diffmagic-artifact.sh
           test "$(git -C .diffmagic-central rev-parse HEAD)" = "$CENTRAL_SHA"
           printf '%s\n' "$CENTRAL_SHA" > .diffmagic-central/.central-support-sha
 
@@ -86,8 +86,8 @@ jobs:
         with:
           path: |
             .diffmagic-central/pom.xml
-            .diffmagic-central/.github/scripts/materialize.py
-            .diffmagic-central/.github/scripts/stage-diffmagic-artifact.sh
+            .diffmagic-central/scripts/materialize.py
+            .diffmagic-central/scripts/stage-diffmagic-artifact.sh
             .diffmagic-central/.central-support-sha
           key: ${{ runner.os }}-${{ runner.arch }}-diffmagic-central-support-v1-${{ job.workflow_repository }}-${{ job.workflow_sha }}
 
@@ -342,10 +342,10 @@ jobs:
         uses: actions/checkout@v4
 
       - name: Test GitHub input materialization
-        run: python3 .github/scripts/test-materialize.py
+        run: python3 scripts/test-materialize.py
 
       - name: Test reusable workflow cache-hit and cache-miss contract
-        run: python3 .github/scripts/test-run-workflow-cache.py
+        run: python3 scripts/test-run-workflow-cache.py
  
       - name: Smoke-test live before/after commit comparison (empty diff)
         env:
@@ -355,7 +355,7 @@ jobs:
           temp="$(mktemp -d)"
           trap 'rm -rf "$temp"' EXIT
           sha=e726e9a64ebe5a889d9015d28ce3e6665394c279
-          python3 .github/scripts/materialize.py --before "$sha" --after "$sha" --source-repository Bitroix1/change_viewer --output-root "$temp/Files" > "$temp/materialization.json"
+          python3 scripts/materialize.py --before "$sha" --after "$sha" --source-repository Bitroix1/change_viewer --output-root "$temp/Files" > "$temp/materialization.json"
           python3 - "$temp" <<'PY'
           import json, pathlib, sys
           root = pathlib.Path(sys.argv[1])
@@ -378,7 +378,7 @@ jobs:
           trap 'rm -rf "$temp"' EXIT
           before=5ab9e75d20fa1fe26bf6e1245e67b093408482fc
           after=04a7dc85b080938edd577fe30be27f1ecc0a1858
-          python3 .github/scripts/materialize.py --before "$before" --after "$after" --source-repository etbrem/diffmagic-gitflow --output-root "$temp/Files" > "$temp/materialization.json"
+          python3 scripts/materialize.py --before "$before" --after "$after" --source-repository etbrem/diffmagic-gitflow --output-root "$temp/Files" > "$temp/materialization.json"
           python3 - "$temp" <<'PY'
           import json, pathlib, sys
           root = pathlib.Path(sys.argv[1])
@@ -402,7 +402,7 @@ jobs:
           temp="$(mktemp -d)"
           trap 'rm -rf "$temp"' EXIT
           url="https://github.com/etbrem/diffmagic-gitflow/tree/gitflow/issue-comment-bootstrap/.github/scripts"
-          python3 .github/scripts/materialize.py --lhs "$url" --rhs "$url" --source-repository etbrem/diffmagic-gitflow --output-root "$temp/Files" > "$temp/materialization.json"
+          python3 scripts/materialize.py --lhs "$url" --rhs "$url" --source-repository etbrem/diffmagic-gitflow --output-root "$temp/Files" > "$temp/materialization.json"
           # The URL names a fixed branch, so the expected revision is that branch's
           # current head, not GITHUB_SHA (which differs on main and merge commits).
           expected_sha="$(gh api repos/etbrem/diffmagic-gitflow/git/ref/heads/gitflow/issue-comment-bootstrap --jq .object.sha)"
@@ -422,7 +422,7 @@ jobs:
           PY
 
       - name: Test deterministic artifact staging helper
-        run: python3 .github/scripts/test-stage-diffmagic-artifact.py
+        run: python3 scripts/test-stage-diffmagic-artifact.py
 
       - name: Install system prerequisites
         run: |
@@ -673,7 +673,7 @@ jobs:
           PROVENANCE_FILE: ${{ github.workspace }}/installation-provenance.txt
           ARTIFACT_PREFIX: ${{ inputs.artifact_prefix }}
           STAGING_PARENT: ${{ github.workspace }}/artifact-staging
-        run: bash .github/scripts/stage-diffmagic-artifact.sh
+        run: bash scripts/stage-diffmagic-artifact.sh
 
       - name: Upload verified Diffmagic artifact
         if: steps.stage-artifact.outcome == 'success'

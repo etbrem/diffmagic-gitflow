@@ -41,13 +41,13 @@ Do the reorganization on its own branch. Move rather than delete, and keep the e
 
 ## P-001 — Shared pipeline script
 
-**Status:** Proposed.
+**Status:** Accepted for Docker; reusable workflow still inline (2026-12-10, agent).
 
-Extract the analysis steps from `run-diffmagic.yml` into `scripts/diffmagic-pipeline.sh` so the Action and the container run the same steps. Whether the existing reusable workflow is switched to call it is OPEN ([Q-003](DESIGN.md#open-questions)).
+`scripts/diffmagic-pipeline.sh` implements layout setup, `mvn exec:java`, and `stage-diffmagic-artifact.sh`. The Docker entrypoint calls it. `run-diffmagic.yml` is unchanged aside from D-005 script paths until Q-003 is resolved.
 
 ## P-002 — git clone + git diff input picker for public repos
 
-**Status:** Proposed. See [DESIGN.md](DESIGN.md#input-preparation).
+**Status:** Implemented for Docker (`scripts/materialize-public-git.py`); Actions still use `materialize.py`. See [DESIGN.md](DESIGN.md#input-preparation).
 
 ## P-003 — Viewer local-mode data adapter
 

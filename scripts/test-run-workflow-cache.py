@@ -5,7 +5,7 @@ import os
 import subprocess
 import tempfile
 
-ROOT = Path(__file__).resolve().parents[2]
+ROOT = Path(__file__).resolve().parents[1]
 RUN = ROOT / ".github" / "workflows" / "run-diffmagic.yml"
 INSTALL = ROOT / ".github" / "workflows" / "install-diffmagic.yml"
 
@@ -142,8 +142,8 @@ def main() -> None:
         "Diffmagic/diffmagic/novel_components.py",
         "Diffmagic/diffmagic/precompute_diffs.py",
         ".diffmagic-central/pom.xml",
-        ".diffmagic-central/.github/scripts/materialize.py",
-        ".diffmagic-central/.github/scripts/stage-diffmagic-artifact.sh",
+        ".diffmagic-central/scripts/materialize.py",
+        ".diffmagic-central/scripts/stage-diffmagic-artifact.sh",
         ".diffmagic-central/.central-support-sha",
     ):
         assert path in run_workflow and path in install_workflow, f"cache path mismatch: {path}"
@@ -184,8 +184,8 @@ def main() -> None:
         assert miss.returncode != 0 and "central support cache miss" in miss.stdout
         for relative in (
             ".diffmagic-central/pom.xml",
-            ".diffmagic-central/.github/scripts/materialize.py",
-            ".diffmagic-central/.github/scripts/stage-diffmagic-artifact.sh",
+            ".diffmagic-central/scripts/materialize.py",
+            ".diffmagic-central/scripts/stage-diffmagic-artifact.sh",
         ):
             target = root / relative
             target.parent.mkdir(parents=True, exist_ok=True)
@@ -265,7 +265,7 @@ def main() -> None:
         assert needle in run_workflow, needle
     assert "persist-credentials: false" in install_workflow
     assert "actions/checkout@v4" not in run_workflow, "comparison should restore central support from cache, not check it out"
-    for forbidden in ("github.workflow_sha", "python3 .github/scripts/", "bash .github/scripts/"):
+    for forbidden in ("github.workflow_sha", "python3 scripts/", "bash scripts/"):
         assert forbidden not in run_workflow, forbidden
     print("Cache contract passed: runtime/script/compiled cache keys match, comparison has no package installation or build fallback, runtime and compiled cache misses fail clearly, cache-hit validation succeeds, workflow identity gate fails closed on empty/invalid identity.")
 
