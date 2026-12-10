@@ -53,6 +53,8 @@ artifact_name: diffmagic-1fc90a7e4604e1e2
 
 **VERIFIED (bridge / port-publish, GHA-like)** — `DIFFMAGIC_IMAGE=diffmagic:local bash scripts/docker-ci-smoke.sh` without host network: serve must bind `0.0.0.0:8080` inside the container (not `127.0.0.1`, which breaks `-p host:8080`). Readiness waits for non-empty JSON via `curl -fsS` with container-running guard and logs on failure.
 
+**VERIFIED (GitHub Actions)** — PR #25 workflow run [48664083602](https://github.com/etbrem/diffmagic-gitflow/actions/runs/48664083602) **success** after commit `51d418d` (prior run 48662885317 failed on empty `/api/config`).
+
 Includes: `version`, Python offline tests, `test-run-queue.py`, `test-viewer-local-static.mjs`, fixture `GET /api/config` + `/api/runs` + `viewer.html`.
 
 ### Read-only `/data` serve
