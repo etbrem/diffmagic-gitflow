@@ -13,7 +13,13 @@ from dataclasses import asdict, dataclass
 from pathlib import Path
 from typing import Callable
 
-from repo_git import coalesce_run_shas, dedupe_key, parse_github_refs, validate_sha_label
+from repo_git import (
+    coalesce_run_shas,
+    dedupe_key,
+    needs_async_resolution,
+    parse_github_refs,
+    validate_sha_label,
+)
 from retention import apply_retention
 from server_config import ServerConfig
 
@@ -31,7 +37,7 @@ class RunJob:
     repo: str
     before: str
     after: str
-    status: str  # queued | running | done | failed
+    status: str  # queued | resolving | running | done | failed
     created_at: float
     started_at: float | None = None
     finished_at: float | None = None
@@ -41,6 +47,9 @@ class RunJob:
     dedupe_key: str | None = None
     cached_hit: bool = False
     sha_resolution: dict | None = None
+    request_before: str = ""
+    request_after: str = ""
+    request_commit: str = ""
 
     def to_public(self, log_tail: str | None = None) -> dict:
         payload = {
@@ -129,6 +138,11 @@ def read_log_tail(path: Path | None) -> str:
         return ""
 
 
+class _CachedRedirect(Exception):
+    def __init__(self, job: RunJob) -> None:
+        self.job = job
+
+
 class RunQueue:
     def __init__(
         self,
@@ -192,7 +206,7 @@ class RunQueue:
         changed = False
         with self._lock:
             for job in self._jobs.values():
-                if job.status == "running":
+                if job.status in ("running", "resolving"):
                     job.status = "failed"
                     job.finished_at = time.time()
                     job.error = "Interrupted by server restart"
@@ -216,16 +230,44 @@ class RunQueue:
 
     def active_count(self) -> int:
         with self._lock:
-            return sum(1 for j in self._jobs.values() if j.status in ("queued", "running"))
+            return sum(
+                1
+                for j in self._jobs.values()
+                if j.status in ("queued", "resolving", "running")
+            )
 
-    def _resolve_shas(
-        self, repo: str, before: str, after: str, commit: str = ""
-    ) -> tuple[str, str, dict | None]:
+    def _resolve_job_shas(self, job: RunJob) -> None:
         cache_root = Path(self.config.repo_cache)
+        log_path = Path(job.log_path) if job.log_path else self.jobs_dir / f"{job.id}.log"
+        with log_path.open("ab") as log_fp:
+            log_fp.write(b"\n--- resolving commit range (git) ---\n")
         before_sha, after_sha, meta = coalesce_run_shas(
-            cache_root, repo, before=before, after=after, commit=commit
+            cache_root,
+            job.repo,
+            before=job.request_before or job.before,
+            after=job.request_after or job.after,
+            commit=job.request_commit,
         )
-        return before_sha, after_sha, meta or None
+        key = dedupe_key(job.repo, before_sha, after_sha)
+        existing = self._find_dedupe_job(key)
+        with self._lock:
+            if existing is not None and existing.id != job.id:
+                job.status = "done"
+                job.finished_at = time.time()
+                job.before = before_sha
+                job.after = after_sha
+                job.sha_resolution = meta or None
+                job.dedupe_key = key
+                job.cached_hit = True
+                job.artifact_name = existing.artifact_name
+                self._persist(job)
+                raise _CachedRedirect(existing)
+
+            job.before = before_sha
+            job.after = after_sha
+            job.sha_resolution = meta or None
+            job.dedupe_key = key
+            self._persist(job)
 
     def _find_dedupe_job(self, key: str) -> RunJob | None:
         job_id = self._dedupe_index.get(key)
@@ -265,14 +307,30 @@ class RunQueue:
         repo, before_v, after_v, commit_v, _url_meta = normalize_run_request(
             repo_url, before, after, commit=commit
         )
-        before_sha, after_sha, sha_resolution = self._resolve_shas(repo, before_v, after_v, commit_v)
-        key = dedupe_key(repo, before_sha, after_sha)
-        existing = self._find_dedupe_job(key)
-        if existing is not None:
-            return existing
+        if not before_v and not after_v and not commit_v:
+            raise ValueError(
+                "Provide before and after SHAs, a single commit/after SHA, or a GitHub compare URL"
+            )
+
+        defer_resolution = needs_async_resolution(before_v, after_v, commit_v)
+        before_sha = ""
+        after_sha = ""
+        key = None
+        sha_resolution = None
+        if not defer_resolution:
+            before_sha = validate_sha("before", before_v)
+            after_sha = validate_sha("after", after_v)
+            key = dedupe_key(repo, before_sha, after_sha)
+            existing = self._find_dedupe_job(key)
+            if existing is not None:
+                return existing
 
         with self._lock:
-            active = sum(1 for j in self._jobs.values() if j.status in ("queued", "running"))
+            active = sum(
+                1
+                for j in self._jobs.values()
+                if j.status in ("queued", "resolving", "running")
+            )
             if active >= self.max_queue_length:
                 raise OverflowError(
                     f"Queue is full ({active} jobs, limit {self.max_queue_length}); try again later"
@@ -283,13 +341,16 @@ class RunQueue:
         job = RunJob(
             id=job_id,
             repo=repo,
-            before=before_sha,
-            after=after_sha,
+            before=before_sha or before_v,
+            after=after_sha or after_v,
             status="queued",
             created_at=time.time(),
             log_path=str(log_path),
             dedupe_key=key,
             sha_resolution=sha_resolution,
+            request_before=before_v,
+            request_after=after_v,
+            request_commit=commit_v,
         )
         with self._lock:
             self._jobs[job_id] = job
@@ -314,7 +375,7 @@ class RunQueue:
         with self._lock:
             out = []
             for job in self._jobs.values():
-                if job.status in ("queued", "running"):
+                if job.status in ("queued", "resolving", "running"):
                     log_tail = read_log_tail(Path(job.log_path) if job.log_path else None)
                     out.append(job.to_public(log_tail=log_tail))
             return sorted(out, key=lambda item: item["created_at"])
@@ -330,13 +391,17 @@ class RunQueue:
 
     def _pick_next(self) -> RunJob | None:
         with self._lock:
-            running = sum(1 for j in self._jobs.values() if j.status == "running")
-            if running > 0:
+            if any(j.status in ("running", "resolving") for j in self._jobs.values()):
                 return None
             for job in sorted(self._jobs.values(), key=lambda j: j.created_at):
                 if job.status == "queued":
-                    job.status = "running"
                     job.started_at = time.time()
+                    if needs_async_resolution(
+                        job.request_before, job.request_after, job.request_commit
+                    ):
+                        job.status = "resolving"
+                    else:
+                        job.status = "running"
                     self._persist(job)
                     return job
         return None
@@ -344,6 +409,35 @@ class RunQueue:
     def _execute(self, job: RunJob) -> None:
         out_dir = self.data_root / job.id
         log_path = Path(job.log_path) if job.log_path else self.jobs_dir / f"{job.id}.log"
+        try:
+            if job.status == "resolving":
+                try:
+                    self._resolve_job_shas(job)
+                except _CachedRedirect:
+                    if self.on_complete:
+                        try:
+                            self.on_complete()
+                        except Exception:
+                            pass
+                    return
+                except ValueError as exc:
+                    with self._lock:
+                        job.status = "failed"
+                        job.finished_at = time.time()
+                        job.error = str(exc)
+                        self._persist(job)
+                    return
+                with self._lock:
+                    job.status = "running"
+                    self._persist(job)
+        except Exception as exc:
+            with self._lock:
+                job.status = "failed"
+                job.finished_at = time.time()
+                job.error = str(exc)
+                self._persist(job)
+            return
+
         out_dir.mkdir(parents=True, exist_ok=True)
         env = os.environ.copy()
         if self.config.max_repo_bytes > 0:
@@ -380,7 +474,11 @@ class RunQueue:
                     self._dedupe_index[job.dedupe_key] = job.id
                     self._save_dedupe_index()
                 self._persist(job)
-            protect = {j.id for j in self._jobs.values() if j.status in ("queued", "running")}
+            protect = {
+                j.id
+                for j in self._jobs.values()
+                if j.status in ("queued", "resolving", "running")
+            }
             apply_retention(
                 self.data_root,
                 max_runs=self.config.max_runs,

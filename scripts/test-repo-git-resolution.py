@@ -10,7 +10,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "docker"))
 
-from repo_git import coalesce_run_shas, parse_github_refs  # noqa: E402
+from repo_git import coalesce_run_shas, needs_async_resolution, parse_github_refs  # noqa: E402
 from run_queue import normalize_run_request  # noqa: E402
 
 
@@ -66,8 +66,14 @@ def test_normalize_run_request_compare_url() -> None:
     assert after.startswith("b")
 
 
+def test_needs_async_resolution() -> None:
+    assert needs_async_resolution("", "a" * 40, "")
+    assert not needs_async_resolution("a" * 40, "b" * 40, "")
+
+
 def main() -> None:
     test_parse_github_urls()
+    test_needs_async_resolution()
     test_coalesce_after_only()
     test_normalize_run_request_compare_url()
     print("repo git resolution tests passed")

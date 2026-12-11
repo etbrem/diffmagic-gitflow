@@ -191,6 +191,9 @@ export function startLocalViewer(options = {}) {
           const status = await client.fetchRunStatus(runId);
           const tail = status.log_tail ? `\n${status.log_tail}` : '';
           runProgress.textContent = `Status: ${status.status}${tail}`;
+          if (status.status === 'resolving') {
+            setMessage(`Run ${runId} is resolving the commit range (git)…`, 'info');
+          }
           if (status.status === 'done') {
             clearInterval(pollTimer);
             pollTimer = null;

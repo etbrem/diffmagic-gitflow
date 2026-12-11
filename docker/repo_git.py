@@ -74,16 +74,36 @@ def _repo_disk_bytes(repo_dir: Path) -> int:
     return total
 
 
+def _git_remote_url(slug: str) -> str:
+    return f"https://github.com/{slug}.git"
+
+
+def is_repo_cache_healthy(repo_dir: Path) -> bool:
+    if not (repo_dir / ".git").is_dir():
+        return False
+    try:
+        _run_git(repo_dir, "rev-parse", "--git-dir")
+        return True
+    except ValueError:
+        return False
+
+
+def remove_corrupt_repo_cache(repo_dir: Path) -> None:
+    """Drop a partial or broken clone so the next fetch can start clean."""
+    if not repo_dir.exists():
+        return
+    if not is_repo_cache_healthy(repo_dir):
+        shutil.rmtree(repo_dir, ignore_errors=True)
+
+
 def ensure_repo_clone(cache_root: Path, slug: str) -> Path:
-    """Shallow-filter clone in cache (public GitHub only). Used before resolving SHAs."""
-    owner, repo = slug.split("/", 1)
-    dest = cache_root / owner / repo
-    url = f"https://github.com/{owner}/{repo}.git"
+    """Blobless clone in cache (public GitHub). Reused by inference and materialization."""
+    dest = repo_dir_for_slug(cache_root, slug)
+    remove_corrupt_repo_cache(dest)
+    url = _git_remote_url(slug)
     dest.parent.mkdir(parents=True, exist_ok=True)
     max_bytes = int(os.environ.get("DIFFMAGIC_MAX_REPO_BYTES", "0") or "0")
     if not (dest / ".git").is_dir():
-        if dest.exists():
-            shutil.rmtree(dest)
         try:
             subprocess.run(
                 ["git", "clone", "--filter=blob:none", url, str(dest)],
@@ -92,22 +112,86 @@ def ensure_repo_clone(cache_root: Path, slug: str) -> Path:
                 text=True,
             )
         except subprocess.CalledProcessError as exc:
+            remove_corrupt_repo_cache(dest)
             detail = (exc.stderr or exc.stdout or str(exc)).strip()
             raise ValueError(f"Failed to clone {slug}: {detail}") from exc
         if max_bytes > 0 and _repo_disk_bytes(dest) > max_bytes:
             raise ValueError(
                 f"Repository cache exceeds DIFFMAGIC_MAX_REPO_BYTES={max_bytes} after clone"
             )
-    _run_git(dest, "fetch", "--tags", "origin")
+    try:
+        _run_git(dest, "fetch", "--tags", "origin")
+    except ValueError as exc:
+        remove_corrupt_repo_cache(dest)
+        raise ValueError(f"Failed to fetch {slug}: {exc}") from exc
     if max_bytes > 0 and _repo_disk_bytes(dest) > max_bytes:
         raise ValueError(f"Repository cache exceeds DIFFMAGIC_MAX_REPO_BYTES={max_bytes} after fetch")
+    return dest
+
+
+def _init_bare_remote_repo(dest: Path, slug: str) -> None:
+    dest.parent.mkdir(parents=True, exist_ok=True)
+    if dest.exists():
+        remove_corrupt_repo_cache(dest)
+    dest.mkdir(parents=True, exist_ok=True)
+    _run_git(dest, "init")
+    try:
+        _run_git(dest, "remote", "add", "origin", _git_remote_url(slug))
+    except ValueError:
+        _run_git(dest, "remote", "set-url", "origin", _git_remote_url(slug))
+
+
+def shallow_fetch_commit(repo_dir: Path, rev: str, *, depth: int = 2) -> str:
+    """Fetch a single commit (and parents when depth>1). Returns full SHA."""
+    rev = validate_sha_label("commit", rev)
+    try:
+        subprocess.run(
+            [
+                "git",
+                "-C",
+                str(repo_dir),
+                "fetch",
+                "--depth",
+                str(depth),
+                "--filter=blob:none",
+                "origin",
+                rev,
+            ],
+            check=True,
+            capture_output=True,
+            text=True,
+        )
+    except subprocess.CalledProcessError as exc:
+        detail = (exc.stderr or exc.stdout or str(exc)).strip()
+        raise ValueError(f"Shallow fetch failed for {rev}: {detail}") from exc
+    full = _run_git(repo_dir, "rev-parse", "--verify", "FETCH_HEAD").strip().lower()
+    if not SHA_RE.fullmatch(full):
+        raise ValueError(f"Could not resolve commit after shallow fetch: {rev}")
+    return full
+
+
+def ensure_shallow_for_after_inference(cache_root: Path, slug: str, after_ref: str) -> Path:
+    """Minimal cache entry: fetch only `after` and its parent (depth 2)."""
+    dest = repo_dir_for_slug(cache_root, slug)
+    if is_repo_cache_healthy(dest):
+        try:
+            shallow_fetch_commit(dest, after_ref, depth=2)
+            return dest
+        except ValueError:
+            remove_corrupt_repo_cache(dest)
+    _init_bare_remote_repo(dest, slug)
+    shallow_fetch_commit(dest, after_ref, depth=2)
     return dest
 
 
 def resolve_full_sha(repo_dir: Path, rev: str) -> str:
     rev = validate_sha_label("commit", rev)
     if SHA_RE.fullmatch(rev):
-        return rev
+        try:
+            _run_git(repo_dir, "cat-file", "-e", f"{rev}^{{commit}}")
+            return rev
+        except ValueError:
+            pass
     if not (repo_dir / ".git").is_dir():
         raise ValueError("Repository not available in cache to resolve short SHA")
     full = _run_git(repo_dir, "rev-parse", "--verify", f"{rev}^{{commit}}").strip().lower()
@@ -154,7 +238,6 @@ def next_child_on_default_branch(repo_dir: Path, commit: str) -> tuple[str, str]
         raise ValueError(
             f"Commit {full[:12]} is already the tip of {branch}; no child commit exists on that branch"
         )
-    # ancestry-path from commit to tip, skip commit itself, take first reachable child
     lines = _run_git(
         repo_dir,
         "rev-list",
@@ -193,6 +276,21 @@ def parse_github_refs(value: str) -> dict[str, str] | None:
     return None
 
 
+def needs_async_resolution(before: str, after: str, commit: str) -> bool:
+    before_raw = (before or "").strip()
+    after_raw = (after or "").strip()
+    commit_raw = (commit or "").strip()
+    if commit_raw and not after_raw:
+        after_raw = commit_raw
+    if not before_raw and not after_raw:
+        return True
+    if not before_raw or not after_raw:
+        return True
+    if len(before_raw) < 40 or len(after_raw) < 40:
+        return True
+    return False
+
+
 def coalesce_run_shas(
     cache_root: Path,
     slug: str,
@@ -215,29 +313,28 @@ def coalesce_run_shas(
 
     meta: dict[str, Any] = {"inferred": [], "notes": []}
     both_given = bool(before_raw and after_raw)
-    need_repo = (not both_given) or (len(before_raw) < 40) or (len(after_raw) < 40)
-    repo_dir = ensure_repo_clone(cache_root, slug) if need_repo else None
 
-    if both_given:
-        if repo_dir is None:
-            b = validate_sha_label("before", before_raw)
-            a = validate_sha_label("after", after_raw)
+    if both_given and len(before_raw) >= 40 and len(after_raw) >= 40:
+        b = validate_sha_label("before", before_raw)
+        a = validate_sha_label("after", after_raw)
+        if SHA_RE.fullmatch(b) and SHA_RE.fullmatch(a):
             return b, a, meta
-        b = resolve_full_sha(repo_dir, before_raw)
-        a = resolve_full_sha(repo_dir, after_raw)
-        return b, a, meta
 
-    assert repo_dir is not None
+    repo_dir: Path | None = None
+
     if after_raw and not before_raw:
+        repo_dir = ensure_shallow_for_after_inference(cache_root, slug, after_raw)
         a = resolve_full_sha(repo_dir, after_raw)
         b = first_parent_sha(repo_dir, a)
         meta["inferred"].append("before")
         meta["notes"].append(
             f"Only after commit provided; using first parent {b[:12]} as before."
         )
+        meta["fetch_strategy"] = "shallow-depth-2"
         return b, a, meta
 
     if before_raw and not after_raw:
+        repo_dir = ensure_repo_clone(cache_root, slug)
         b = resolve_full_sha(repo_dir, before_raw)
         a, branch = next_child_on_default_branch(repo_dir, b)
         meta["inferred"].append("after")
@@ -245,6 +342,13 @@ def coalesce_run_shas(
         meta["notes"].append(
             f"Only before commit provided; using next commit {a[:12]} on origin/{branch} as after."
         )
+        meta["fetch_strategy"] = "blobless-default-branch"
+        return b, a, meta
+
+    if both_given:
+        repo_dir = ensure_repo_clone(cache_root, slug)
+        b = resolve_full_sha(repo_dir, before_raw)
+        a = resolve_full_sha(repo_dir, after_raw)
         return b, a, meta
 
     raise ValueError("Unable to resolve commit range")

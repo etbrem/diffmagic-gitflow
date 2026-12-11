@@ -105,6 +105,7 @@ components:
 | status | Meaning |
 |---|---|
 | `queued` | Accepted; waiting for worker |
+| `resolving` | Worker is fetching git history / inferring missing before or after SHAs |
 | `running` | `diffmagic run` in progress |
 | `done` | Artifact under `/data/{id}/` |
 | `failed` | Non-zero exit, timeout, or interrupted restart |

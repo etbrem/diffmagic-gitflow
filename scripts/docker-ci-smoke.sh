@@ -48,6 +48,7 @@ bash scripts/test-diffmagic-pipeline-offline.sh
 python3 scripts/test-serve-discovery.py
 python3 scripts/test-run-queue.py
 python3 scripts/test-repo-git-resolution.py
+python3 scripts/test-run-queue-defer.py
 python3 scripts/test-api-hardening.py
 python3 scripts/test-mcp-api.py
 python3 scripts/test-mcp-integration.py
