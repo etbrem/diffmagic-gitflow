@@ -1,6 +1,6 @@
 # Implementation evidence and source audit
 
-**Inspection baseline:** repository etbrem/diffmagic-gitflow, branch main at the time of this audit. Re-check all files and tests at current HEAD before implementation. These observations are not a guarantee that later commits have not changed them.
+**Inspection baseline:** repository etbrem/diffmagic-gitflow at `3473853` (gitflow `main`) and docs branch `0bc8d98`; producer repositories `personal34/diffmagic2` at main (Java producer + `novel_components.py`, `precompute_diffs.py`) and `personal34/difftastic_for_diffmagic`. Sections 1–7 were written from design-time inspection; section 8 onward is the producer/schema audit requested by the continuation prompt and was verified on 2026-12-11 against the producer code and 17 real archived runs. Re-check all files and tests at current HEAD before implementation; these observations are not a guarantee that later commits have not changed them.
 
 ## 1. MCP server
 
@@ -89,3 +89,108 @@ Do not infer complete unassigned-line/hunk counts from the component array alone
 - Verify exact source retrieval revision availability and path-safety.
 - Test duplicate basenames, multi-line positions, empty arrays, partial/missing artifacts and output caps.
 - Inspect current viewer, API service and MCP tests before adding parallel coverage.
+
+## 8. Producer chain and artifact provenance (verified)
+
+The semantic artifacts are produced by two repositories, neither of which is this one.
+
+1. **JDT producer** — `diffmagic2/diffmagicmaven/src/main/java/{Main,SyntaxVisitor,EdgeAdder}.java`.
+   - `SyntaxVisitor` builds the per-file syntax tree (`node_kind` `atom`/`list`, `uniqueId` = JDT `hashCode()`, `nodeClass`, `position`/`open_position`/`close_position`).
+   - `EdgeAdder` emits name-resolution and parallel edges as id strings such as `NameRes:SimpleName:foo@1234`, `ImportDeclaration:a.b.C@99`, `ArgToParam:Param:x@42`.
+   - `Main` writes `lhs.json` / `rhs.json` (`assignDFSIds` renumbers ids per side and writes `uniqueId`; a random positive long is only a fallback when `uniqueId` is absent).
+2. **Matcher** — `difftastic` (pinned `c83b1885…`) writes `result.txt` with `-----<file>-----` sections and `<javaId>: Novel` / `<javaId>: Unchanged(ID: <other>)` lines.
+3. **Semantic post-processing** — `diffmagic2/novel_components.py` produces both semantic files:
+   - `create_diff_components(...)` (:831) unions LHS/RHS connected components via `unify_comps` and writes `diff_components.json` (:989).
+   - `create_diff_nodes(...)` (:553) writes `diff_nodes.json` (:644) with `compute_node_reachability(...)` (:467) scores.
+4. **Textual diff** — `diffmagic2/precompute_diffs.py` writes `precomputed_diffs.json` (`compute_diff_for_file` :260). `text` is the **after** file content for New/Modified and **empty** for Deleted (:263–283).
+
+The gitflow repo only consumes these four JSON files plus `manifest.json`; it does not compute semantics.
+
+## 9. Persisted schemas (exact, as observed)
+
+`diff_components.json`:
+
+```json
+{"diff_components": [{
+  "component_id": 1,
+  "component_name": "Variable renamed from isAllSubscriptionsEqual to allSubscriptionsEqual in ... in AbstractStickyAssignor",
+  "component_kind": "rename",            // only add | delete | rename (get_kind, novel_components.py:922)
+  "changes": [{
+    "from": {"java_id": 174144011, "type": "SimpleName (atom)", "content": "isAllSubscriptions", "position": "137:16-39", "file": "AbstractStickyAssignor.java"},
+    "to":   {"java_id": ..., "type": ..., "content": ..., "position": ..., "file": ...},
+    "edge_label": "NameRes:SimpleName:isAllSubscriptionsEqual@5786",
+    "edge_label_full": "NameRes:SimpleName:...@5786 -> NameRes:SimpleName:...@17914",
+    "kind": "Removal"                    // Removal (LHS) | Addition (RHS)
+  }]
+}]}
+```
+
+`diff_nodes.json`:
+
+```json
+{"diff_components": [{"component_id": 1, "nodes": [{
+  "java_id": 174144011, "type": "SimpleName (atom)", "content": "isAllSubscriptions",
+  "position": "137:16-39", "file": "AbstractStickyAssignor.java",
+  "reachable_by": 2,                     // causality score: ancestors in the collapsed per-side graph
+  "kind": "Removal"                      // Removal | Addition
+}]}]}
+```
+
+`precomputed_diffs.json`: object keyed by `<Status>+<repo-relative path>` (`New+`, `Modified+`, `Deleted+`) with `{kind: "Text", text, hunks, maxLineNumber, hasHiddenBidiChars}`; each hunk has `header{oldStartLine,oldLineCount,newStartLine,newLineCount}`, `lines[{text,type,originalLineNumber,oldLineNumber,newLineNumber,noTrailingNewLine}]`, `unifiedDiffStart`, `unifiedDiffEnd`, `expansionType`. `type` is `Hunk|Context|Add|Delete`. `maxLineNumber` is the max line number **seen inside hunks**, not the file length.
+
+`manifest.json` (`schema_version` 2) carries `input_references{source_repository, before_sha, after_sha, mode, statistics{changed_paths, lhs_files, rhs_files}}` and `source_revisions{java_source_sha, difftastic_source_sha, gitflow_commit}`. These are the only trusted revision facts; nothing else in the artifact is revision-pinned.
+
+## 10. Invariants verified over 17 real archived runs
+
+Corpus: every run under `/srv/podman/diffmagic/data/*/diffmagic-*/outputs` (17 runs, 11 repositories, `schema_version` 2). 234 components total (`add` 211, `delete` 20, `rename` 3), 2494 changed textual lines.
+
+- `component_id` sets and ordering are **identical** in `diff_components.json` and `diff_nodes.json` in all 17 runs, so the two files join on `component_id`. Remaining risk: the id is an insertion index (union-find root discovery order), so it is run-local and must not be a public id.
+- `diff_nodes` `kind` values are only `Removal`/`Addition`; `diff_components` change kinds are only `Removal`/`Addition`.
+- Within one component, nodes are sorted by `-reachable_by, java_id` **per side** (all 17 runs, no exceptions). The LHS block is emitted before the RHS block.
+- A component's `nodes` are *not* its change endpoints: endpoints are collapsed to their largest novel ancestor for scoring. Endpoint→node coverage varies per run (e.g. 104 endpoint references → 59 distinct endpoints → 27 nodes for `diffmagic-ae0d7d445a19c464`). Do not treat `nodes` as the member list or `changes` as the scored list.
+- No `java_id` appears in two components in any run (`nodes` partition the scored nodes).
+- Component `file` values are **basenames only** in all 17 runs (`"AbstractStickyAssignor.java"`), while `precomputed_diffs` keys carry full relative paths. The join is a unique-suffix match; no run in the corpus has an ambiguous basename, but the ambiguity is possible and must fail closed.
+- Position strings match `^(\d+):(\d+)-(?:(\d+):)?(\d+)$` for **every** endpoint and node in all runs (0 malformed). Line numbers are 1-based, columns 0-based, end exclusive, verified by slicing the pinned revisions: `137:16-39` → `isAllSubscriptionsEqual`, `141:16-37` → `allSubscriptionsEqual`, `199:4-217:5` → a method declaration across lines 199–217. Producer: `SyntaxVisitor.getPositionString` :182, `getSpanPositionString` :200.
+- 17 distinct edge-relation families appear in real output: `NameRes:*`, `ArgToParam:*`, `TypeToDecl:*`, `FragmentToField:*`, `FragmentToStmt:*`, `Assignment:*`, `MethodInvocInit:*`, `MethodInvocAssign:*`, `OverrideMethod:*`, `FieldAssignment:*`, `CastingTypeToType:*`, `VarInit:*`, `SimpleTypeToName:*`, `ReturnVarType:*`, plus `ImportDeclaration` and `RecoveredNode` targets. This vocabulary is producer string-literal text, not a documented closed enum; expose it verbatim, do not curate it.
+- `component_name` is generated free text and is **not unique**: 0–6 duplicate sentences per run (e.g. two "Method getRetryDecision added in TestSCMHAUtils"). It must not be an identifier.
+- Files in `precomputed_diffs` that carry no semantic component exist in 6 of 17 runs (11 of 62 file entries), including non-Java paths (`.robot`, `.xml`, `.vm`) that JDT never analyzes, and Java test files. "No component" is never "no change".
+- Textual-vs-semantic coverage (line overlap between `Add`/`Delete` hunk lines with a valid line number and the union of AST spans of a component's endpoints and nodes): 1202 / 2494 changed lines ≈ **48 %** corpus-wide, ranging 13 % (`apache/camel`, 32/159) to 77 % (`apache/kafka`, 73/95). The remainder is the Miscellaneous category and is large. No hunk line in the corpus has a missing line number.
+- Deleted files always have `text: ""`; New/Modified carry the after text. There is no before-side file text in the artifact.
+
+## 11. What is genuinely available to an agent today
+
+Available and directly persisted (no reimplementation):
+
+1. **Change batches** — one `diff_components` record is the paper's final merged batch (cross-side union applied). Caveat: an LHS-only or RHS-only component is `delete`/`add`; there is no `modify`/`substitution` category, so "batch" and "component" can be equated only for this producer version, and the kind set is `add|delete|rename`.
+2. **Per-node causality score** — `reachable_by` = number of nodes that can reach the node in that component's collapsed LHS or RHS graph. It is a real persisted number, but it is **per side**: LHS and RHS scores are computed on separate graphs and are not comparable. It is not a probability, not "impact", and not comparable across components.
+3. **Likely source** — *derivable, not emitted*. The maximum `reachable_by` node of a side is the node the producer itself uses for add/delete naming (`get_top_reachability_node_id`, :814) — but that function breaks ties by graph iteration order, while `diff_nodes` breaks ties by `java_id`, and rename naming uses the `unify_comps` sink pair instead of the score. Therefore an API may expose "highest-scoring node(s)" per side and name a single likely source **only when the maximum is unique**; otherwise it must return the tie set. No likely-source field exists in any artifact.
+4. **Relationships** — the `changes[]` records *are* the retained causality-graph edges (novel-to-novel name-resolution edges plus the paper's parallel edges). Each record has direction (`from`→`to`), endpoints with file/position/content/AST type, and the producer's edge label. Relation family is recoverable verbatim from the label prefix. Direction is not uniformly "use→definition": `EdgeAdder` also emits import→usage (:85–106) and usage→import (:143–199) edges, so an "old symbol / new symbol" or "declaration / reference" role must **not** be inferred from direction or node type.
+5. **Precise before/after ranges** — side is the change `kind` (`Removal`→before, `Addition`→after); AST ranges are real and verified. They are AST node spans, not diff hunks.
+6. **Coverage inputs** — `precomputed_diffs` provides the trustworthy textual inventory (per-file status, hunks, per-line old/new numbers) needed to compute assigned vs unassigned lines, and `diff_nodes`/`diff_components` provide the semantic side. Empty analysis is distinguishable: artifact present + empty `diff_components` array vs artifact missing.
+
+## 12. What is NOT available (must not be claimed)
+
+- **No cross-component graph.** Only edges whose both ends are novel are kept, and the graph itself is not persisted; per-component edges are all that remains. "These two batches are related" is not derivable.
+- **No persisted `unify_comps` pairs.** The rename pairing the producer used for naming is lost; old/new symbol pairing can only be taken as *producer-generated label text*, never as typed data.
+- **No relationship/impact/causality between components, no confidence, no behavioral claims.** `reachable_by` is reachability, not causality strength.
+- **No explicit unassigned/miscellaneous records.** Miscellaneous must be computed by reconciling `precomputed_diffs` against semantic spans; it is a derived, approximate set (a semantic AST span may cover lines that were not edited).
+- **No `modify` component kind**, no per-component summary field, no severity.
+- **No analysis-failure channel inside the semantic files.** Failure signals live in `log.txt` and the absence of artifacts; `result.txt` carries the Novel/Unchanged pairs.
+- **No before-side source text** in the artifact for Deleted files or deleted regions.
+
+## 13. Source-context feasibility (verified)
+
+- `ApiService.git_show_file(repository, rev, rel_path)` (`docker/api_service.py:402`) is safe-by-construction: repository slug regex, `validate_sha_label`, `safe_repo_relative_path`, requires `<cache>/<owner>/<repo>/.git`, and returns `None` (never falls back to the working tree) when the revision or path is absent.
+- Both `before_sha` and `after_sha` are present in the local repo cache for **all 17** archived runs, and `git show <sha>:<path>` returned the exact bytes matching verified AST ranges in the Kafka run. Cache absence is still the failure mode to report explicitly, not to work around.
+- Consequently a bounded `get_source_context(run_id, side, path, start_line, end_line)` is implementable on the existing service without new pipeline code; the after side can additionally be served from `precomputed_diffs.text` (and must be, for builds where the cache is unavailable and the file is New/Modified).
+- Alternative (documented, not chosen): reconstructing the before side from `input-diff.patch`.
+
+## 14. Cost
+
+The projection needs only `diff_components.json`, `diff_nodes.json` and `precomputed_diffs.json`; in this corpus they are 8 KB / 3 KB / ≤ 553 KB, while the full `outputs/` bundle is up to 189 MB (dominated by `lhs.json`/`rhs.json`). Loading the three files takes milliseconds, so **on-demand projection is sufficient for the first increment**; caching is a later, separately justified step.
+
+## 15. Open questions
+
+- Does `component_id` ordering stay aligned if a future producer changes union-find traversal? Join on id but detect and report a mismatch instead of joining silently.
+- Delimiter positions from `SyntaxVisitor.findCharacterPosition` (:217) subtract 1 from the JDT line number, i.e. that path is 0-based while `getPositionString` is 1-based. It is only used for `Block` open/close positions and no `Block` node appears in the 17-run corpus; a `Block` becoming an endpoint or a largest novel ancestor would surface a mixed-basis position. Verify before trusting delimiter positions.
+- Rename batches never expose the sink pair; if agents need `old → new` typed pairs, that requires a producer change (out of scope) or a parity-tested reconstruction.

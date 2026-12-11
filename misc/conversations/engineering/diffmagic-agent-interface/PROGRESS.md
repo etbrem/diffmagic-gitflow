@@ -1,29 +1,39 @@
 # Progress
 
-**Status:** DESIGN / SOURCE AUDIT COMPLETE; implementation not started.
+**Status:** DESIGN + PRODUCER/SCHEMA AUDIT COMPLETE; first vertical slice defined, implementation on a separate branch.
 
 ## Verified baseline
 
-- Current MCP implementation is a thin FastMCP layer over the same ApiService used by docker/serve.py.
-- Current MCP tools: start_run, get_run, wait_for_run, list_runs, get_results, get_file.
-- Current MCP resources: run manifest and base64 ZIP.
-- ApiService.get_results() returns the manifest, bounded output summaries, and links. get_output_file() permits individual allowlisted artifact reads with a configured byte cap.
-- Semantic outputs include diff_components.json, diff_nodes.json and precomputed_diffs.json, alongside lhs.json, rhs.json, result.txt and log.txt.
-- app/viewer-core.mjs already parses source positions, maps component records to diff files, projects components/nodes, collects component line ranges and classifies changed diff lines.
-- The viewer projection currently includes raw component_name text and raw node type/file/position strings. It is not a safe or complete MCP API contract.
-- The parent workspace REPORT_SCHEMA.md is a distinct source-free public viewer projection proposal. Do not conflate it with the local MCP response model.
+- Current MCP implementation is a thin FastMCP layer over the same ApiService used by docker/serve.py. Tools: start_run, get_run, wait_for_run, list_runs, get_results, get_file; resources: run manifest and base64 ZIP.
+- ApiService.get_results() returns the manifest, bounded output summaries and links; get_output_file() permits allowlisted artifact reads with a byte cap; git_show_file() can read a pinned revision from the local repo cache and is not yet exposed.
+- Semantic outputs are diff_components.json, diff_nodes.json and precomputed_diffs.json beside lhs.json, rhs.json, result.txt and log.txt.
+- app/viewer-core.mjs parses positions, maps component records to files, projects components/nodes and classifies changed lines. Its projection is a viewer payload, not an MCP contract.
 
-## Key design direction
+## Producer/schema audit (2026-12-11, see EVIDENCE.md §8–15)
 
-Introduce a shared deterministic semantic-report projection over existing outputs. Use it to provide an agent briefing, paginated component inventory, component detail, source context and coverage/miscellaneous-change reporting. Reuse ApiService; do not duplicate semantic algorithms.
+- One `diff_components` record **is** the paper's final merged change batch (`novel_components.py:831`), and `diff_nodes` joins it on `component_id`. Verified identical in all 17 archived runs.
+- `component_kind` is only `add | delete | rename`; there is no `modify`/`substitution`.
+- `diff_nodes[].reachable_by` **is** the paper's causality score (ancestor count in the collapsed per-side graph), sorted `-score, java_id` per side. LHS and RHS scores come from separate graphs and are not comparable.
+- Likely source is **derivable but not emitted**: unique maximum per side only; ties must be reported as a set, and no cross-side pairing may be inferred (the producer's `unify_comps` pairs are not persisted).
+- Relationships exist only as intra-component edges (`changes[]` = retained causality edges with direction, endpoints and producer edge label). There is no persisted cross-component graph, so inter-batch relations and impact must not be claimed.
+- Positions are uniform (`line:col-endcol` / `startLine:startCol-endLine:endCol`, 1-based line, 0-based column, exclusive end), zero malformed values in the corpus, and were verified against pinned source slices.
+- Coverage is computable from `precomputed_diffs`: 1202 / 2494 changed lines (48 %) fall inside semantic spans; the rest is Miscellaneous. 11 files in 6 runs carry no semantic component at all.
+- Projection needs only three small JSONs (≤ 553 KB vs a 189 MB bundle); on-demand is fast enough, so no caching in increment 1.
+
+## First vertical slice (defined, not merged)
+
+Deterministic projection in one shared Python module over the raw artifacts, exposed through ApiService and thin MCP wrappers:
+
+- `get_semantic_briefing(run_id, limit)` — run identity and pinned revisions, counts by real category, bounded highlights, coverage/miscellaneous summary, explicit warnings (missing artifacts, id mismatch, unmapped basenames, malformed positions).
+- `list_semantic_components(run_id, kind?, limit, offset)` — compact paginated inventory with report-local refs.
+- `get_semantic_component(run_id, ref)` — label, category, members with relation family and before/after endpoints, per-side scored nodes, unique-max likely source or tie set, evidence pointers.
+- No source-context tool in increment 1 (it needs its own bounds/authorization review); §13 shows it is feasible on the existing service.
 
 ## Next actions
 
-1. Inspect the complete original Diffmagic paper and exact current pipeline/viewer data contracts. Verify whether current raw output contains batch root, causality score/order, batch members and explicit edge/relationship records; do not infer these from component names.
-2. Trace the Kafka fixture through diff_components.json, diff_nodes.json, precomputed_diffs.json and result.txt; document precise endpoint-side/range semantics.
-3. Inspect actual tests and source retrieval/cache behavior before designing source-context support.
-4. Produce a schema and minimal MCP tool contract grounded in fields that are actually available.
-5. Implement only the smallest vertical slice after confirming data availability: deterministic summary + component list/detail, with tests. Do not change the semantic pipeline.
+1. Implement the slice on `feat/agent-interface-semantic-report` (stacked on this docs branch), with tests: synthetic fixtures for empty/partial/malformed data, and a real-artifact test gated by `DIFFMAGIC_DATA`.
+2. Keep the REST surface and the source-free Pages report untouched; document the MCP surface in docker/MCP.md when the slice lands.
+3. Then evaluate, in order: source context (pinned revision, bounded excerpt), REST routes, viewer-facing parity test against viewer-core.mjs.
 
 ## Acceptance gates
 
@@ -34,12 +44,4 @@ Introduce a shared deterministic semantic-report projection over existing output
 - Output limits and pagination prevent large MCP responses.
 - REST and MCP call the same projection/service implementation.
 - Existing tools, raw artifact access and static viewer behavior remain compatible.
-- Tests cover the Kafka fixture, empty analysis, empty input, malformed positions, duplicate basenames, large components and partial/missing artifacts.
-
-## Not yet verified
-
-- Whether raw outputs expose a stable numeric causality score or likely-source marker.
-- Whether each component record maps directly to a paper-level change batch in every case.
-- Whether node/edge outputs expose enough structure to provide human-readable relationship descriptions.
-- Whether the local Git cache always contains both revisions needed for source excerpts.
-- Whether current tests cover all viewer projection edge cases.
+- Tests cover: empty analysis, empty input, malformed positions, duplicate basenames, large components, partial/missing artifacts, and one real run.
