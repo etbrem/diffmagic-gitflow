@@ -1,6 +1,6 @@
 # Progress
 
-**Snapshot (2026-12-10):** Phase 3 + MCP on `cursor/docker-phase3-api-hardening-c5ae` (draft PR #26). `main` at `82668f9`. REST hardening, Q-003 pipeline, MCP layer (stdio + `/mcp`).
+**Snapshot (2026-12-11):** Rich report + SHA inference on `cursor/diffmagic-rich-report-impl-d343` (draft PR #28). Live Kafka/junit4 E2E on agent VM — [EVIDENCE.md](EVIDENCE.md) (2026-12-11 section).
 
 **Image:** ~656 MB with `mcp==1.30.0` ([EVIDENCE](EVIDENCE.md)).
 

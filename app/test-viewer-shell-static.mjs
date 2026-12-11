@@ -5,6 +5,7 @@ import { fileURLToPath } from 'node:url';
 const here = path.dirname(fileURLToPath(import.meta.url));
 const viewer = fs.readFileSync(path.join(here, 'viewer.js'), 'utf8');
 const report = fs.readFileSync(path.join(here, 'viewer-report.mjs'), 'utf8');
+const viewerCss = fs.readFileSync(path.join(here, 'viewer.css'), 'utf8');
 const failures = [];
 const check = (ok, name, detail) => {
   console.log(`${ok ? 'PASS' : 'FAIL'} ${name}: ${detail}`);
@@ -24,6 +25,11 @@ check(viewer.includes('invalidateArtifactSearch'), 'load-search-invalidate', 'lo
 check(viewer.includes('Repository or run changed. Find artifacts again'), 'load-artifact-stale-guard', 'artifact load rejects stale repo/run context');
 check(report.includes('componentSourceSequence'), 'report-source-sequence', 'component source panel ignores stale async fetches');
 check(report.includes('No AST node metadata was included'), 'report-empty-nodes', 'components without nodes show an explicit empty state');
+check(
+  viewerCss.includes('.diff-side-col .diff-line') && viewerCss.includes('minmax(0, 1fr)'),
+  'split-diff-column-overflow',
+  'side-by-side diff columns constrain line width inside each half'
+);
 check(viewer.includes('mountSetupMode'), 'setup-mode-mounted', 'shell mounts a Setup mode panel');
 check(viewer.includes('checkSetup'), 'setup-check-wired', 'setup mode runs the GitHub App setup check');
 

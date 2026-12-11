@@ -1,3 +1,3 @@
-Bootstrap: README.md, PROGRESS.md, LIBRARIES.md.
+Bootstrap: README.md, PROGRESS.md, docker/EVIDENCE.md (2026-12-11 Kafka E2E section).
 
-Continue from rich report implementation: verify Kafka run screenshots, tune side-by-side pairing for complex hunks, wire GitHub OAuth shell to the same report deep links (`?component=&file=&line=`).
+PR #28 DRAFT: rich report verified on live kafka run; split-view overflow fixed. Next: MCP review tools (UX_MCP.md) or OAuth shell deep links.

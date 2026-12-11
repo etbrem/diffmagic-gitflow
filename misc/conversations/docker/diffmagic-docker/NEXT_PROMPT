@@ -1,9 +1,5 @@
-Diffmagic Docker — MCP shipped on PR #26
+Rich report PR #28 (`cursor/diffmagic-rich-report-impl-d343`): Kafka + junit4 REST/MCP E2E verified on agent VM — see EVIDENCE.md 2026-12-11.
 
-Branch: `cursor/docker-phase3-api-hardening-c5ae` (draft). Read PROGRESS/EVIDENCE.
-
-Done: REST hardening, Q-003, MCP stdio + `/mcp`, docs `docker/MCP.md`.
-
-Optional: TLS reverse proxy recipe; `install-diffmagic.yml` dispatch with I B.
+Optional follow-ups: `install-diffmagic.yml` dispatch with I B; TLS reverse proxy recipe for `/mcp`.
 
 Rules unchanged: draft PR, no merge/registry/dispatch.

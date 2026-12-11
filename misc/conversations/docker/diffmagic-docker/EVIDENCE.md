@@ -106,3 +106,63 @@ Includes: `version`, Python offline tests, `test-run-queue.py`, `test-viewer-loc
 | Image size | **656 MB** |
 
 Offline: `test-mcp-api.py`, `test-mcp-integration.py`; smoke includes MCP tests after `pip install mcp==1.30.0` in workflow.
+
+---
+
+## 2026-12-11 — Rich report E2E (PR #28, `cursor/diffmagic-rich-report-impl-d343`)
+
+Environment: cloud agent VM, **247 GB** free on `/`, Podman `localhost/diffmagic:local` (**688 MB**), `serve` on `127.0.0.1:18080`.
+
+### Kafka full range (REST)
+
+**VERIFIED**
+
+| Field | Value |
+|---|---|
+| Run id | `32fc511656e5` |
+| SHAs | `911dc8d2…` → `7ac0725f…` |
+| Timeline | `queued` → `running` → **done** |
+| Wall clock | **~16 s** (warm blobless cache under `e2e-cache/`) |
+| Artifact | `diffmagic-1fc90a7e4604e1e2` |
+| Changed paths | **2** Java files (StreamsGroup + test) |
+| Semantic components | **4** |
+| Precomputed hunks | **2** files, **4** hunks, **124** diff lines total |
+
+### Kafka single-`after` (REST + MCP)
+
+**VERIFIED**
+
+| Channel | Run id | Timeline | Notes |
+|---|---|---|---|
+| REST `POST` only `after=7ac0725f…` | `10a9d8c30306` | `resolving` → **done** (~2 s, dedupe cache hit) | Inferred `before=911dc8d2…`, `fetch_strategy=shallow-depth-2` |
+| MCP `start_run` + `wait_for_run` | `4006f25e8d61` | **done** (~9 s stdio incl. container start) | Same artifact, `cached: true` |
+
+### Smaller Java repo (junit4)
+
+**VERIFIED**
+
+| Field | Value |
+|---|---|
+| Run id | `dc05f1f685bd` |
+| Request | only `after=890f3c97…` |
+| Inferred `before` | `300468b1efd48…` |
+| Pipeline | **done** in **~3 s** |
+| Artifact | `diffmagic-40640e7a7f7abba1` |
+| Changed paths | **2** (`MaxCore.java`, `MaxHistory.java`) |
+| Semantic components | **0** (upstream `novel_components` produced empty merge; non-empty line diff) |
+
+**REPORTED (prior VM, not reproduced here):** PR #28 draft noted junit4 inference succeeded then pipeline failed alongside `Resource temporarily unavailable` during `apache/kafka` `git pack` writes. On this VM kafka + junit4 clones and pipelines complete; root cause for the prior failure is **environment I/O during git fetch**, not junit4-specific materialization.
+
+### Rich report UI (headless Chrome / Playwright)
+
+**VERIFIED** on run `32fc511656e5`:
+
+- Three-column layout, **4** components + Miscellaneous, **2** file tree entries, **614** novel markers in summary.
+- Unified/side-by-side toggle (`u`), line numbers, Java highlighting.
+- Component jump to lines **1566–1567** (`processIds` component).
+- Deep link reload `?run=&view=split&file=&line=&component=` restores selection.
+- Component filter search (`q=processids`).
+
+Screenshots: `/opt/cursor/artifacts/viewer-report-overview-kafka.png`, `viewer-report-split-highlight-kafka.png`, `viewer-report-component-jump-kafka.png`, `viewer-report-deeplink-kafka.png`. Demo video: `viewer-report-kafka-demo.webm`.
+
+**Bug fixed:** side-by-side columns previously overlapped on long lines; `app/viewer.css` constrains each column (`minmax(0,1fr)`, per-column horizontal scroll). Post-fix check: column boundary gap **0 px** overlap (`viewer-report-split-after-css-fix.png`).
