@@ -13,7 +13,7 @@ from dataclasses import asdict, dataclass
 from pathlib import Path
 from typing import Callable
 
-from repo_git import dedupe_key, repo_dir_for_slug, resolve_full_sha, validate_sha_label
+from repo_git import coalesce_run_shas, dedupe_key, parse_github_refs, validate_sha_label
 from retention import apply_retention
 from server_config import ServerConfig
 
@@ -40,6 +40,7 @@ class RunJob:
     log_path: str | None = None
     dedupe_key: str | None = None
     cached_hit: bool = False
+    sha_resolution: dict | None = None
 
     def to_public(self, log_tail: str | None = None) -> dict:
         payload = {
@@ -62,6 +63,8 @@ class RunJob:
             payload["log_tail"] = log_tail
         if self.cached_hit:
             payload["cached"] = True
+        if self.sha_resolution:
+            payload["sha_resolution"] = self.sha_resolution
         return payload
 
 
@@ -80,6 +83,38 @@ def normalize_public_repo(repo_url: str) -> str:
 
 def validate_sha(label: str, value: str) -> str:
     return validate_sha_label(label, value)
+
+
+def normalize_run_request(
+    repo_url: str,
+    before: str = "",
+    after: str = "",
+    *,
+    commit: str = "",
+) -> tuple[str, str, str, str, dict | None]:
+    """
+    Parse repo URL / GitHub compare links and return (repo_slug, before, after, commit, url_parse).
+    """
+    url_parse: dict | None = None
+    repo_raw = (repo_url or "").strip()
+    parsed = parse_github_refs(repo_raw)
+    if parsed and "repo" in parsed:
+        repo_raw = parsed["repo"]
+        url_parse = {k: v for k, v in parsed.items() if k != "repo"}
+    if not repo_raw:
+        gh = parse_github_refs((before or "").strip()) or parse_github_refs((after or "").strip())
+        if gh and "repo" in gh:
+            repo_raw = gh["repo"]
+            url_parse = {k: v for k, v in gh.items() if k != "repo"}
+    repo = normalize_public_repo(repo_raw)
+    before_v = (before or "").strip()
+    after_v = (after or "").strip()
+    commit_v = (commit or "").strip()
+    if url_parse:
+        before_v = before_v or url_parse.get("before", "")
+        after_v = after_v or url_parse.get("after", "")
+        commit_v = commit_v or url_parse.get("commit", "")
+    return repo, before_v, after_v, commit_v, url_parse
 
 
 def read_log_tail(path: Path | None) -> str:
@@ -183,20 +218,14 @@ class RunQueue:
         with self._lock:
             return sum(1 for j in self._jobs.values() if j.status in ("queued", "running"))
 
-    def _normalize_shas(self, repo: str, before: str, after: str) -> tuple[str, str]:
-        before_v = validate_sha("before", before)
-        after_v = validate_sha("after", after)
+    def _resolve_shas(
+        self, repo: str, before: str, after: str, commit: str = ""
+    ) -> tuple[str, str, dict | None]:
         cache_root = Path(self.config.repo_cache)
-        repo_dir = repo_dir_for_slug(cache_root, repo)
-        try:
-            before_v = resolve_full_sha(repo_dir, before_v)
-        except ValueError:
-            pass
-        try:
-            after_v = resolve_full_sha(repo_dir, after_v)
-        except ValueError:
-            pass
-        return before_v, after_v
+        before_sha, after_sha, meta = coalesce_run_shas(
+            cache_root, repo, before=before, after=after, commit=commit
+        )
+        return before_sha, after_sha, meta or None
 
     def _find_dedupe_job(self, key: str) -> RunJob | None:
         job_id = self._dedupe_index.get(key)
@@ -223,11 +252,20 @@ class RunQueue:
                 return True
         return bool(list(out_dir.glob("*.zip")))
 
-    def enqueue(self, repo_url: str, before: str, after: str) -> RunJob:
+    def enqueue(
+        self,
+        repo_url: str,
+        before: str = "",
+        after: str = "",
+        *,
+        commit: str = "",
+    ) -> RunJob:
         if not self.allow_post:
             raise PermissionError("POST /api/runs is disabled (DIFFMAGIC_ALLOW_POST_RUNS=0)")
-        repo = normalize_public_repo(repo_url)
-        before_sha, after_sha = self._normalize_shas(repo, before, after)
+        repo, before_v, after_v, commit_v, _url_meta = normalize_run_request(
+            repo_url, before, after, commit=commit
+        )
+        before_sha, after_sha, sha_resolution = self._resolve_shas(repo, before_v, after_v, commit_v)
         key = dedupe_key(repo, before_sha, after_sha)
         existing = self._find_dedupe_job(key)
         if existing is not None:
@@ -251,6 +289,7 @@ class RunQueue:
             created_at=time.time(),
             log_path=str(log_path),
             dedupe_key=key,
+            sha_resolution=sha_resolution,
         )
         with self._lock:
             self._jobs[job_id] = job

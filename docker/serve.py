@@ -133,6 +133,7 @@ class Handler(BaseHTTPRequestHandler):
                 payload.get("repo_url") or payload.get("repository") or "",
                 payload.get("before") or "",
                 payload.get("after") or "",
+                commit=payload.get("commit") or "",
                 client_key=self._client_ip(),
             )
             status = int(result.pop("_http_status", 202))

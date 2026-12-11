@@ -44,10 +44,17 @@ def build_mcp(service: ApiService, *, host: str = "127.0.0.1", port: int = 8091)
     )
 
     @mcp.tool()
-    def start_run(repo_url: str, before: str, after: str) -> dict:
-        """Enqueue a public-repo diff run (dedupe honored)."""
+    def start_run(
+        repo_url: str,
+        before: str = "",
+        after: str = "",
+        commit: str = "",
+    ) -> dict:
+        """Enqueue a public-repo diff run (dedupe honored). Optional single commit infers its parent as before."""
         try:
-            return service.start_run(repo_url, before, after, client_key="mcp")
+            return service.start_run(
+                repo_url, before, after, commit=commit, client_key="mcp"
+            )
         except Exception as exc:  # noqa: BLE001
             return _tool_error(exc)
 

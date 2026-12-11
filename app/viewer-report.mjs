@@ -1,6 +1,7 @@
-import { classifyDiffLine } from './viewer-core.mjs';
-import { button, el } from './viewer-dom.mjs';
+import { el, button } from './viewer-dom.mjs';
 import { fetchSourceFile } from './viewer-artifact.mjs';
+import { fileChangeCounts, renderFileDiff } from './viewer-diff-render.mjs';
+import { ensureHighlight, highlightCode, languageForPath } from './viewer-highlight.mjs';
 
 function mergeRanges(locations) {
   const grouped = new Map();
@@ -26,7 +27,7 @@ function mergeRanges(locations) {
   return result;
 }
 
-function makeCodeBlock(title, file, side, source, start, end) {
+function makeCodeBlock(title, file, side, source, start, end, hljs) {
   const section = el('section', 'source-card');
   const header = el('div', 'source-card-header');
   header.append(el('strong', '', title), el('span', 'muted', `${file} · ${side} · ${start}–${end}`));
@@ -35,9 +36,14 @@ function makeCodeBlock(title, file, side, source, start, end) {
   const lines = source.split(/\r?\n/);
   const from = Math.max(1, start - 3);
   const to = Math.min(lines.length, end + 3);
+  const language = languageForPath(file);
   for (let n = from; n <= to; n++) {
     const row = el('div', n >= start && n <= end ? 'source-line selected-source-line' : 'source-line');
-    row.append(el('span', 'source-line-number', n), el('code', '', lines[n - 1] ?? ''));
+    const codeEl = el('code', '');
+    const text = lines[n - 1] ?? '';
+    if (hljs) codeEl.innerHTML = highlightCode(hljs, text, language);
+    else codeEl.textContent = text;
+    row.append(el('span', 'source-line-number', n), codeEl);
     pre.append(row);
   }
   section.append(pre);
@@ -54,9 +60,74 @@ function statCard(value, label) {
   return card;
 }
 
+function parseUrlState() {
+  if (typeof location === 'undefined') {
+    return { component: 'all', file: '', line: null, view: 'unified', q: '' };
+  }
+  const params = new URLSearchParams(location.search);
+  return {
+    component: params.get('component') || 'all',
+    file: params.get('file') || '',
+    line: params.get('line') ? Number(params.get('line')) : null,
+    view: params.get('view') === 'split' ? 'split' : 'unified',
+    q: params.get('q') || ''
+  };
+}
+
+function pushUrlState(state, runId) {
+  if (typeof history === 'undefined' || typeof location === 'undefined') return;
+  const params = new URLSearchParams(location.search);
+  if (runId) params.set('run', runId);
+  if (state.component && state.component !== 'all') params.set('component', state.component);
+  else params.delete('component');
+  if (state.file) params.set('file', state.file);
+  else params.delete('file');
+  if (state.line) params.set('line', String(state.line));
+  else params.delete('line');
+  if (state.view === 'split') params.set('view', 'split');
+  else params.delete('view');
+  if (state.q) params.set('q', state.q);
+  else params.delete('q');
+  const next = `${location.pathname}?${params.toString()}${location.hash}`;
+  history.replaceState(null, '', next);
+}
+
 export function createReportRenderer({ reportEl, getContext, sourceCache, client }) {
   let selected = 'all';
+  let selectedFile = '';
+  let viewMode = 'unified';
+  let filterQuery = '';
+  let jumpLine = null;
+  let collapsedFiles = new Set();
   let componentSourceSequence = 0;
+  let hljs = null;
+  let keyboardAttached = false;
+  let componentRefs = [];
+
+  function syncFromUrl() {
+    const url = parseUrlState();
+    selected = url.component || 'all';
+    selectedFile = url.file || '';
+    viewMode = url.view;
+    filterQuery = url.q;
+    jumpLine = Number.isFinite(url.line) ? url.line : null;
+  }
+
+  function currentState() {
+    const { current } = getContext();
+    return {
+      component: selected,
+      file: selectedFile,
+      view: viewMode,
+      q: filterQuery,
+      line: jumpLine,
+      runId: current?.localRunId || current?.run?.id
+    };
+  }
+
+  function applyUrl() {
+    pushUrlState(currentState(), currentState().runId);
+  }
 
   async function renderComponentSource(component, sourcePanel) {
     const sequence = ++componentSourceSequence;
@@ -69,7 +140,7 @@ export function createReportRenderer({ reportEl, getContext, sourceCache, client
     }
     const beforeSha = current.report.manifest.input_references.before_sha;
     const afterSha = current.report.manifest.input_references.after_sha;
-    for (const range of ranges.slice(0, 20)) {
+  for (const range of ranges.slice(0, 20)) {
       if (sequence !== componentSourceSequence) return;
       const sha = range.side === 'before' ? beforeSha : afterSha;
       try {
@@ -80,7 +151,17 @@ export function createReportRenderer({ reportEl, getContext, sourceCache, client
         if (source === null) {
           sourcePanel.append(el('p', 'muted', `${range.file} is absent at the ${range.side} revision.`));
         } else {
-          sourcePanel.append(makeCodeBlock(range.side === 'before' ? 'Before' : 'After', range.file, range.side, source, range.start, range.end));
+          sourcePanel.append(
+            makeCodeBlock(
+              range.side === 'before' ? 'Before' : 'After',
+              range.file,
+              range.side,
+              source,
+              range.start,
+              range.end,
+              hljs
+            )
+          );
         }
       } catch (error) {
         if (sequence !== componentSourceSequence) return;
@@ -89,34 +170,84 @@ export function createReportRenderer({ reportEl, getContext, sourceCache, client
     }
   }
 
-  function renderDiff(file, mode) {
-    const { current } = getContext();
-    const section = el('section', 'diff-file');
-    section.append(el('h3', '', file.path));
-    const body = el('div', 'diff-body');
-    for (const hunk of file.diff.hunks || []) {
-      for (const line of hunk.lines || []) {
-        const classification = classifyDiffLine(line, mode, current.report.allComponentLines, file.path);
-        const rowClass = ['diff-line', `diff-${String(line.type || 'context').toLowerCase()}`, `diff-${classification}`].join(' ');
-        const row = el('div', rowClass);
-        const oldNo = line.oldLineNumber == null ? '' : line.oldLineNumber;
-        const newNo = line.newLineNumber == null ? '' : line.newLineNumber;
-        row.append(el('span', 'diff-number', oldNo), el('span', 'diff-number', newNo), el('code', 'diff-text', line.text ?? ''));
-        body.append(row);
-      }
+  function analysisHealthBanner(data) {
+    const changedPaths = data.manifest.input_references.statistics?.changed_paths ?? 0;
+    const components = data.components.length;
+    const files = data.files?.length ?? 0;
+    const novel = data.resultSummary?.novelCount ?? 0;
+    if (components === 0 && (files > 0 || changedPaths > 0)) {
+      const banner = el('div', 'message warning');
+      banner.append(
+        el('strong', '', 'Non-empty diff, empty semantic components'),
+        document.createTextNode(
+          ` — ${changedPaths} changed path(s) in manifest, ${files} diff file(s), ${novel} Novel marker(s) in result.txt. Open Miscellaneous or inspect result.txt below.`
+        )
+      );
+      return banner;
     }
-    section.append(body);
-    return section;
+    if (components === 0 && files === 0 && changedPaths === 0) {
+      return el('p', 'muted', 'No changed paths and no semantic components in this artifact.');
+    }
+    return null;
   }
 
-  function renderReport() {
+  function visibleFiles(data, component) {
+    let files = data.files || [];
+    if (selectedFile) files = files.filter(f => f.path === selectedFile);
+    else if (component?.locations?.length) {
+      const paths = new Set(component.locations.map(l => l.file));
+      const subset = files.filter(f => paths.has(f.path));
+      if (subset.length) files = subset;
+    }
+    return files;
+  }
+
+  function attachKeyboard() {
+    if (keyboardAttached || typeof document?.addEventListener !== 'function') return;
+    keyboardAttached = true;
+    document.addEventListener('keydown', event => {
+      if (!reportEl.isConnected || reportEl.classList.contains('hidden')) return;
+      if (event.target.matches('input, textarea')) return;
+      if (event.key === 'j' || event.key === 'ArrowDown') {
+        event.preventDefault();
+        const idx = componentRefs.findIndex(c => c === selected);
+        const next = componentRefs[Math.min(componentRefs.length - 1, idx + 1)];
+        if (next != null) {
+          selected = next;
+          paintReport();
+        }
+      }
+      if (event.key === 'k' || event.key === 'ArrowUp') {
+        event.preventDefault();
+        const idx = componentRefs.findIndex(c => c === selected);
+        const next = componentRefs[Math.max(0, idx - 1)];
+        if (next != null) {
+          selected = next;
+          paintReport();
+        }
+      }
+      if (event.key === 'u') {
+        viewMode = viewMode === 'unified' ? 'split' : 'unified';
+        paintReport();
+      }
+    });
+  }
+
+  function paintReport() {
     const { current } = getContext();
     const data = current.report;
     reportEl.replaceChildren();
     reportEl.classList.remove('hidden');
+    attachKeyboard();
+
     const header = el('section', 'panel report-header');
     const repoRow = el('div', 'report-title-row');
     repoRow.append(el('h1', '', data.manifest.input_references.source_repository));
+    const copyLink = button('Copy report link', 'button secondary', () => {
+      applyUrl();
+      navigator.clipboard?.writeText(location.href);
+    });
+    repoRow.append(copyLink);
     if (current.run?.id) {
       const runLink = el('a', 'button secondary', `Open run ${current.run.id}`);
       runLink.href = `https://github.com/${current.repository.full_name}/actions/runs/${current.run.id}`;
@@ -125,12 +256,21 @@ export function createReportRenderer({ reportEl, getContext, sourceCache, client
       repoRow.append(runLink);
     }
     header.append(repoRow);
-    if (current.run?.id) {
-      header.append(el('p', 'muted', `${current.run.event || 'workflow'} · ${current.run.head_branch || 'branch unavailable'} · run ${current.run.id} · attempt ${current.run.run_attempt || 'unknown'}`));
-    } else {
-      header.append(el('p', 'muted', 'Loaded from a local artifact ZIP (no workflow run metadata).'));
+    header.append(
+      el(
+        'p',
+        'revision-line',
+        `Before: ${data.manifest.input_references.before_sha}  →  After: ${data.manifest.input_references.after_sha}`
+      )
+    );
+    if (current.runMeta?.sha_resolution?.notes?.length) {
+      const box = el('div', 'resolved-box');
+      box.append(el('strong', '', 'Resolved commit range'));
+      for (const note of current.runMeta.sha_resolution.notes) {
+        box.append(el('div', '', note));
+      }
+      header.append(box);
     }
-    header.append(el('p', 'revision-line', `Before: ${data.manifest.input_references.before_sha}  →  After: ${data.manifest.input_references.after_sha}`));
     header.append(el('p', 'muted', `Artifact: ${data.metadata?.name || data.manifest.artifact_name}`));
 
     const summary = el('section', 'panel');
@@ -138,7 +278,7 @@ export function createReportRenderer({ reportEl, getContext, sourceCache, client
     const stats = el('div', 'summary-stats');
     stats.append(statCard(data.manifest.input_references.statistics?.changed_paths ?? '—', 'Changed paths'));
     stats.append(statCard(data.components.length, 'Semantic components'));
-    stats.append(statCard(data.components.reduce((sum, component) => sum + component.changeCount, 0), 'Semantic relationships'));
+    stats.append(statCard(data.resultSummary?.novelCount ?? '—', 'Novel markers'));
     summary.append(stats);
     const kinds = el('div', 'kind-counts');
     for (const kind of ['add', 'delete', 'rename', 'modify', 'other']) {
@@ -146,73 +286,224 @@ export function createReportRenderer({ reportEl, getContext, sourceCache, client
       if (count) kinds.append(el('span', `kind-pill kind-${kind}`, `${CHANGE_LABEL(kind)} · ${count}`));
     }
     summary.append(kinds);
+    const health = analysisHealthBanner(data);
+    if (health) summary.append(health);
 
-    const workspace = el('section', 'report-workspace');
+    const toolbar = el('div', 'report-toolbar');
+    const searchInput = el('input', 'report-search', '');
+    searchInput.type = 'search';
+    searchInput.placeholder = 'Filter components…';
+    searchInput.value = filterQuery;
+    searchInput.addEventListener('input', () => {
+      filterQuery = searchInput.value.trim().toLowerCase();
+      paintReport();
+    });
+    const viewToggle = button(
+      viewMode === 'split' ? 'Unified view (u)' : 'Side-by-side view (u)',
+      'button secondary',
+      () => {
+        viewMode = viewMode === 'unified' ? 'split' : 'unified';
+        paintReport();
+      }
+    );
+    toolbar.append(searchInput, viewToggle);
+
+    const workspace = el('section', 'report-workspace report-workspace-three');
     const sidebar = el('aside', 'panel component-sidebar');
-    sidebar.append(el('h2', '', 'Semantic components'));
-    const allButton = button(`Show all changes (${data.files.length} files)`, `component-choice ${selected === 'all' ? 'active' : ''}`, () => { selected = 'all'; renderReport(); });
+    sidebar.append(el('h2', '', 'Components & files'));
+
+    const counts = fileChangeCounts(data.files);
+    componentRefs = ['all'];
+
+    const allButton = button(
+      `Show all changes (${data.files.length} files)`,
+      `component-choice ${selected === 'all' ? 'active' : ''}`,
+      () => {
+        selected = 'all';
+        selectedFile = '';
+        paintReport();
+      }
+    );
     sidebar.append(allButton);
+
     const groups = new Map();
     for (const component of data.components) {
+      if (filterQuery && !component.name.toLowerCase().includes(filterQuery)) continue;
       const list = groups.get(component.kind) || [];
       list.push(component);
       groups.set(component.kind, list);
     }
-    if (!groups.size) sidebar.append(el('p', 'muted', 'This report contains no semantic components. Use Show all changes to inspect the textual diff.'));
+    if (!groups.size && !filterQuery) {
+      sidebar.append(
+        el('p', 'muted', 'No semantic components — use Show all changes or Miscellaneous.')
+      );
+    }
     for (const [kind, components] of groups) {
       const group = el('div', 'component-group');
       group.append(el('h3', '', `${CHANGE_LABEL(kind)} (${components.length})`));
       for (const component of components) {
-        group.append(button(component.name, `component-choice ${selected === component.ref ? 'active' : ''}`, () => { selected = component.ref; renderReport(); }));
+        componentRefs.push(component.ref);
+        group.append(
+          button(component.name, `component-choice ${selected === component.ref ? 'active' : ''}`, () => {
+            selected = component.ref;
+            selectedFile = component.locations?.[0]?.file || '';
+            jumpLine = component.locations?.[0]?.startLine || null;
+            paintReport();
+          })
+        );
       }
       sidebar.append(group);
     }
-    sidebar.append(button('Miscellaneous / unassigned changes', `component-choice ${selected === 'misc' ? 'active' : ''}`, () => { selected = 'misc'; renderReport(); }));
+    componentRefs.push('misc');
+    sidebar.append(
+      button(
+        'Miscellaneous / unassigned changes',
+        `component-choice ${selected === 'misc' ? 'active' : ''}`,
+        () => {
+          selected = 'misc';
+          paintReport();
+        }
+      )
+    );
 
-    const detail = el('div', 'panel component-detail');
+    const fileTree = el('div', 'file-tree');
+    fileTree.append(el('h3', '', 'Changed files'));
+    const sortedFiles = [...(data.files || [])].sort((a, b) => a.path.localeCompare(b.path));
+    for (const file of sortedFiles) {
+      const count = counts.get(file.path) || 0;
+      fileTree.append(
+        button(
+          `${file.path} (${count})`,
+          `component-choice file-tree-item ${selectedFile === file.path ? 'active' : ''}`,
+          () => {
+            selectedFile = file.path;
+            selected = selected === 'misc' ? 'misc' : selected;
+            paintReport();
+          }
+        )
+      );
+    }
+    sidebar.append(fileTree);
+
+    const center = el('div', 'panel component-detail diff-center');
     const component = data.components.find(item => item.ref === selected);
+    const mode = component || selected;
+
     if (component) {
-      detail.append(el('h2', '', component.name));
-      detail.append(el('p', 'muted', `${component.changeLabel} · ${component.changeCount} semantic relationship(s)`));
+      center.append(el('h2', '', component.name));
+      center.append(
+        el('p', 'muted', `${component.changeLabel} · ${component.changeCount} semantic relationship(s)`)
+      );
+    } else if (selected === 'misc') {
+      center.append(el('h2', '', 'Miscellaneous / unassigned changes'));
+    } else {
+      center.append(el('h2', '', 'All changes'));
+    }
+    center.append(toolbar);
+
+    const diffPanel = el('div', 'diff-panel');
+    const filesToRender = visibleFiles(data, component);
+    if (!filesToRender.length) {
+      diffPanel.append(el('p', 'muted', 'No diff files match the current selection.'));
+    } else {
+      const ctx = { allComponentLines: data.allComponentLines, jumpLine };
+      for (const file of filesToRender) {
+        diffPanel.append(
+          renderFileDiff(file, {
+            mode,
+            ctx,
+            viewMode,
+            hljs,
+            expanded: !collapsedFiles.has(file.path),
+            onToggleFile: path => {
+              if (collapsedFiles.has(path)) collapsedFiles.delete(path);
+              else collapsedFiles.add(path);
+              paintReport();
+            }
+          })
+        );
+      }
+    }
+    center.append(diffPanel);
+
+    const right = el('aside', 'panel component-detail node-detail-panel');
+    if (component) {
+      right.append(el('h2', '', 'Component detail'));
       const nodes = component.nodes || [];
       const nodeList = el('ul', 'node-list');
       for (const node of nodes) {
-        nodeList.append(el('li', '', `${node.kind}: ${node.type}${node.position ? ` · ${node.position}` : ''}${node.file ? ` · ${node.file}` : ''}`));
+        const row = el('li', '');
+        row.append(`${node.kind}: ${node.type}`);
+        if (node.position) row.append(el('span', 'muted', ` · ${node.position}`));
+        if (node.file) {
+          const jump = button(node.file, 'button secondary linkish', () => {
+            selectedFile = node.file;
+            const parsed = node.position?.split(':');
+            jumpLine = parsed ? Number(parsed[0]) : null;
+            paintReport();
+            if (typeof requestAnimationFrame === 'function') {
+              requestAnimationFrame(() => {
+                document.querySelector?.('.diff-jump-target')?.scrollIntoView?.({ block: 'center' });
+              });
+            }
+          });
+          jump.type = 'button';
+          row.append(document.createTextNode(' · '), jump);
+        }
+        nodeList.append(row);
       }
-      if (nodes.length) detail.append(nodeList);
-      else detail.append(el('p', 'muted', 'No AST node metadata was included for this component.'));
+      if (nodes.length) right.append(nodeList);
+      else right.append(el('p', 'muted', 'No AST node metadata was included for this component.'));
       const sourcePanel = el('div', 'source-panel');
-      detail.append(el('h3', '', 'Source context'));
-      detail.append(sourcePanel);
+      right.append(el('h3', '', 'Source context'));
+      right.append(sourcePanel);
       renderComponentSource(component, sourcePanel);
-    } else if (selected === 'misc') {
-      detail.append(el('h2', '', 'Miscellaneous / unassigned changes'));
-      detail.append(el('p', 'muted', 'Textual changes that are not covered by the semantic components.'));
     } else {
-      detail.append(el('h2', '', 'All changes'));
-      detail.append(el('p', 'muted', 'Complete line-level diff from the verified artifact.'));
+      right.append(el('p', 'muted', 'Select a semantic component for node metadata and source excerpts.'));
     }
-    const diffHeading = el('h3', '', selected === 'all' ? 'Complete diff' : selected === 'misc' ? 'Unassigned diff lines' : 'File diff and component highlighting');
-    detail.append(diffHeading);
-    if (!data.files?.length) {
-      detail.append(el('p', 'muted', 'No changed paths or textual diff files were included in this artifact.'));
-    } else {
-      for (const file of data.files) detail.append(renderDiff(file, component || selected));
-    }
-    workspace.append(sidebar, detail);
+
+    workspace.append(sidebar, center, right);
 
     const raw = el('details', 'panel raw-details');
     raw.append(el('summary', '', 'Underlying details'));
+    if (data.resultSummary?.preview) {
+      raw.append(el('h3', '', 'result.txt (preview)'));
+      raw.append(el('pre', 'raw-text', data.resultSummary.preview));
+    }
     raw.append(el('h3', '', 'Toolchain provenance'));
     raw.append(el('pre', 'raw-text', data.provenance || 'No provenance file.'));
     raw.append(el('h3', '', 'Input patch'));
     raw.append(el('pre', 'raw-text', (data.patch || 'No input patch.').slice(0, 100000)));
 
     reportEl.append(header, summary, workspace, raw);
+    applyUrl();
+    const scrollToJump = () => {
+      const target = typeof document?.querySelector === 'function'
+        ? document.querySelector('.diff-jump-target')
+        : null;
+      target?.scrollIntoView?.({ block: 'center' });
+    };
+    if (typeof requestAnimationFrame === 'function') requestAnimationFrame(scrollToJump);
+    else scrollToJump();
   }
 
   return {
-    renderReport,
-    resetSelection: () => { selected = 'all'; }
+    renderReport: () => {
+      syncFromUrl();
+      paintReport();
+      ensureHighlight()
+        .then(lib => {
+          hljs = lib;
+          paintReport();
+        })
+        .catch(() => {});
+    },
+    resetSelection: () => {
+      selected = 'all';
+      selectedFile = '';
+      filterQuery = '';
+      jumpLine = null;
+      collapsedFiles = new Set();
+    }
   };
 }

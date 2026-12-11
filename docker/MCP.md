@@ -6,7 +6,7 @@ Thin [Model Context Protocol](https://modelcontextprotocol.io/) layer over the s
 
 | Tool | Description |
 |---|---|
-| `start_run` | `repo_url`, `before`, `after` → run status (dedupe → `cached`) |
+| `start_run` | `repo_url`, optional `before` / `after` / `commit` → run status (server infers missing SHA; dedupe → `cached`) |
 | `get_run` | Status + `log_tail` |
 | `wait_for_run` | Poll until `done`/`failed` or `timeout_sec` |
 | `list_runs` | Optional `limit` |

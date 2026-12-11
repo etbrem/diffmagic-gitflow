@@ -28,6 +28,14 @@
 **Decision:** Add higher-level tools (`summarize_changes`, `list_components`, `explain_component`, `list_novel_markers`) that return concise, bounded text/JSON first, with `viewer_url` links for humans. Keep low-level `get_file` for debugging.  
 **Alternatives:** Only document prompts on top of `get_file` (rejected — too much token waste).
 
+## D-006 — highlight.js for Java-first diff rendering
+
+**Status:** Accepted (implementation)  
+**Context:** Report view needs offline syntax highlighting without a bundler; Monaco/Shiki/CodeMirror were heavier than necessary.  
+**Decision:** Vendor highlight.js 11.10.0 core + Java grammar + github/github-dark themes under `app/vendor/highlight.js/`. Render unified and side-by-side layouts from existing `precomputed_diffs.json` (no diff2html).  
+**Alternatives:** Monaco (rejected — size), diff2html (rejected — redundant with JSON hunks).  
+**Consequences:** Lazy script load on first report paint; other languages fall back to plaintext until more `languages/*.min.js` files are added.
+
 ## D-005 — Proposed `report.json` remains future; browser keeps verified raw projection
 
 **Status:** Proposed (aligns with engineering REPORT_SCHEMA.md)  

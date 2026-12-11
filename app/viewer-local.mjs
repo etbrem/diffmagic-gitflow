@@ -46,14 +46,21 @@ export function startLocalViewer(options = {}) {
   repoInput.name = 'repo_url';
   const beforeInput = el('input', '', '');
   beforeInput.type = 'text';
-  beforeInput.required = true;
-  beforeInput.placeholder = 'before commit SHA';
+  beforeInput.placeholder = 'before commit SHA (optional if after given)';
   beforeInput.name = 'before';
   const afterInput = el('input', '', '');
   afterInput.type = 'text';
-  afterInput.required = true;
-  afterInput.placeholder = 'after commit SHA';
+  afterInput.placeholder = 'after commit SHA (optional if before given)';
   afterInput.name = 'after';
+  const commitInput = el('input', '', '');
+  commitInput.type = 'text';
+  commitInput.placeholder = 'single commit SHA or github.com/…/commit/…';
+  commitInput.name = 'commit';
+  const resolveHint = el(
+    'p',
+    'muted',
+    'Leave one side empty to compare against parent (after) or next commit on default branch (before). Paste a GitHub compare URL into Repository.'
+  );
   const submitButton = button('Start run', 'button primary', () => {});
   submitButton.type = 'submit';
   const formDisabled = el('p', 'muted hidden', 'Remote runs are disabled on this server (read-only serve).');
@@ -67,6 +74,8 @@ export function startLocalViewer(options = {}) {
     field('Repository', repoInput),
     field('Before SHA', beforeInput),
     field('After SHA', afterInput),
+    field('Single commit (optional)', commitInput),
+    resolveHint,
     submitButton,
     formDisabled
   );
@@ -95,7 +104,13 @@ export function startLocalViewer(options = {}) {
   }
 
   function showReport(reportData, repository, runMeta) {
-    current = { repository, run: runMeta, report: reportData, localRunId: runMeta?.id };
+    current = {
+      repository,
+      run: runMeta,
+      runMeta,
+      report: reportData,
+      localRunId: runMeta?.id
+    };
     reportRenderer.resetSelection?.();
     reportRenderer.renderReport();
     report.classList.remove('hidden');
@@ -116,7 +131,13 @@ export function startLocalViewer(options = {}) {
       repositoryFullName: repositoryFullName || undefined
     });
     const repository = repositoryFromManifest(reportData.manifest);
-    showReport(reportData, repository, { id: run.id, artifact_name: run.artifact_name });
+    showReport(reportData, repository, {
+      id: run.id,
+      artifact_name: run.artifact_name,
+      sha_resolution: run.sha_resolution,
+      before: run.before,
+      after: run.after
+    });
     setMessage(`Loaded ${reportData.manifest.artifact_name}.`, 'success');
   }
 
@@ -126,6 +147,7 @@ export function startLocalViewer(options = {}) {
     repoInput.disabled = !enabled;
     beforeInput.disabled = !enabled;
     afterInput.disabled = !enabled;
+    commitInput.disabled = !enabled;
     submitButton.disabled = !enabled;
     if (!enabled && reason) {
       formDisabled.textContent = reason;
@@ -144,11 +166,16 @@ export function startLocalViewer(options = {}) {
     runProgress.classList.remove('hidden');
     runProgress.textContent = 'Queueing run…';
     try {
-      const payload = await client.postRun({
+      const body = {
         repo_url: repoInput.value.trim(),
         before: beforeInput.value.trim(),
         after: afterInput.value.trim()
-      });
+      };
+      if (commitInput.value.trim()) body.commit = commitInput.value.trim();
+      const payload = await client.postRun(body);
+      if (payload.sha_resolution?.notes?.length) {
+        setMessage(payload.sha_resolution.notes.join(' '), 'warning');
+      }
       const runId = payload.id;
       setMessage(`Run ${runId} ${payload.status}.`, 'info');
       await pollUntilDone(runId);
@@ -172,7 +199,8 @@ export function startLocalViewer(options = {}) {
             await loadRun({
               id: runId,
               artifact_name: status.artifact_name || runId,
-              source_repository: status.source_repository
+              source_repository: status.source_repository,
+              sha_resolution: status.sha_resolution
             });
             resolve();
             return;

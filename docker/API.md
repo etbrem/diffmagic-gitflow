@@ -29,6 +29,22 @@ When `DIFFMAGIC_API_KEY` is set:
 
 Dedupe: identical normalized `(repo, before_sha, after_sha)` returns the existing **done** run with `"cached": true` and HTTP `200` instead of re-running.
 
+### `POST /api/runs` body
+
+| Field | Required | Notes |
+|---|---|---|
+| `repo_url` | yes* | `OWNER/REPO`, `https://github.com/OWNER/REPO`, a `…/commit/SHA` URL, or a `…/compare/before...after` URL |
+| `before` | no | Before commit SHA; omit when `after` or `commit` is set to infer the parent |
+| `after` | no | After commit SHA; omit when only `before` is set to infer the next commit on the default branch |
+| `commit` | no | Alias for a single **after** SHA (`after` wins if both are set) |
+
+Server-side git in `/cache/repos` resolves short SHAs and fills missing ends:
+
+- **After only** (or `commit` only): `before = after^` (first parent). Root commits return `400`.
+- **Before only**: `after` = first commit on `origin/<default>` after `before`. If `before` is branch tip or not on that branch, returns `400` with a clear error.
+
+Responses include full 40-character `before` / `after` and optional `sha_resolution: { inferred: ["before"|"after"], notes: [...] }`.
+
 ## OpenAPI 3.0 (subset)
 
 ```yaml

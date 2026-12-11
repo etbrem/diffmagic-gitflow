@@ -4,6 +4,8 @@ GitHub Actions and tooling around [Diffmagic](https://github.com/peleghila/diffm
 
 ## Docker (local CLI + viewer)
 
+The `app/viewer.html` report view (also used from GitHub OAuth `index.html`) shows semantic components, a per-file diff with Java highlighting, unified/side-by-side toggle, and deep links (`?run=&component=&file=&line=`). `POST /api/runs` accepts optional before/after SHAs and infers the missing end from git (parent or next commit on the default branch); see [docker/API.md](docker/API.md).
+
 **Operator guide:** [docker/README.md](docker/README.md) — build, `run`, `serve`, volumes, PUID/PGID, networking, troubleshooting.
 
 **HTTP API:** [docker/API.md](docker/API.md) — local `/api/*` routes and OpenAPI subset.

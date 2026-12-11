@@ -97,6 +97,27 @@ export async function verifyArtifactOffline({ zipBytes, entries, repositoryFullN
   return parseVerifiedOutputs(entries, manifest);
 }
 
+function readOptionalText(entries, name) {
+  if (!entries.has(name)) return '';
+  return new TextDecoder('utf-8', { fatal: true }).decode(entries.get(name));
+}
+
+export function summarizeResultText(resultText) {
+  const text = typeof resultText === 'string' ? resultText : '';
+  let novelCount = 0;
+  let unchangedCount = 0;
+  for (const line of text.split(/\r?\n/)) {
+    if (/\bNovel\b/.test(line)) novelCount += 1;
+    if (/\bUnchanged\b/.test(line)) unchangedCount += 1;
+  }
+  return {
+    novelCount,
+    unchangedCount,
+    lineCount: text ? text.split(/\r?\n/).length : 0,
+    preview: text.slice(0, 4000)
+  };
+}
+
 function parseVerifiedOutputs(entries, manifest) {
   const components = json(entries, 'outputs/diff_components.json');
   const nodes = json(entries, 'outputs/diff_nodes.json');
@@ -104,8 +125,11 @@ function parseVerifiedOutputs(entries, manifest) {
   assert(Array.isArray(components?.diff_components) && components.diff_components.length <= 20000, 'Invalid semantic component output.');
   assert(Array.isArray(nodes?.diff_components), 'Invalid semantic node output.');
   assert(diffs && typeof diffs === 'object' && !Array.isArray(diffs), 'Invalid precomputed diff output.');
+  const resultText = readOptionalText(entries, 'outputs/result.txt');
   return {
     manifest, components: components.diff_components, nodeGroups: nodes.diff_components, precomputedDiffs: diffs,
+    resultText,
+    resultSummary: summarizeResultText(resultText),
     provenance: entries.has('provenance.txt') ? new TextDecoder().decode(entries.get('provenance.txt')) : '',
     patch: entries.has('input-diff.patch') ? new TextDecoder().decode(entries.get('input-diff.patch')) : ''
   };

@@ -137,7 +137,7 @@ function makeRenderer(reportData) {
   renderer.renderReport();
   const rendered = collectText(reportEl);
   assert.match(rendered, /no semantic components/i, 'zero-component report shows guidance');
-  assert.match(rendered, /No changed paths/i, 'zero-file report shows explicit empty diff state');
+  assert.match(rendered, /No changed paths/i, 'zero-file report shows explicit empty state');
   console.log('PASS empty-report-composition');
 }
 
@@ -150,10 +150,10 @@ function makeRenderer(reportData) {
   const miscButton = findButtons(reportEl).find(btn => collectText(btn).includes('Miscellaneous'));
   assert.ok(miscButton, 'misc filter control exists');
   miscButton.listeners.click();
-  assert.match(collectText(reportEl), /Unassigned diff lines/, 'misc selection updates detail heading');
+  assert.match(collectText(reportEl), /Miscellaneous \/ unassigned/, 'misc selection updates heading');
   const allButton = findButtons(reportEl).find(btn => collectText(btn).startsWith('Show all changes'));
   allButton.listeners.click();
-  assert.match(collectText(reportEl), /Complete diff/, 'all-changes selection updates detail heading');
+  assert.match(collectText(reportEl), /All changes/, 'all-changes selection updates detail heading');
   console.log('PASS populated-report-filters');
 }
 

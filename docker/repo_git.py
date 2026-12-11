@@ -2,17 +2,29 @@
 """Git helpers for API dedupe, SHA normalization, and safe source file paths."""
 from __future__ import annotations
 
+import os
 import re
+import shutil
 import subprocess
 from pathlib import Path, PurePosixPath
+from typing import Any
 
-SHA_RE = re.compile(r"^[0-9a-fA-F]{7,40}$")
-FULL_SHA_RE = re.compile(r"^[0-9a-f]{40}$")
+SHA_RE = re.compile(r"^[0-9a-fA-F]{40}$")
+SHORT_SHA_RE = re.compile(r"^[0-9a-fA-F]{7,40}$")
+
+GITHUB_COMMIT_URL = re.compile(
+    r"^https://github\.com/(?P<owner>[A-Za-z0-9_.-]+)/(?P<repo>[A-Za-z0-9_.-]+)/commit/(?P<sha>[0-9a-fA-F]{7,40})/?$",
+    re.IGNORECASE,
+)
+GITHUB_COMPARE_URL = re.compile(
+    r"^https://github\.com/(?P<owner>[A-Za-z0-9_.-]+)/(?P<repo>[A-Za-z0-9_.-]+)/compare/(?P<before>[0-9a-fA-F]{7,40})\.{2,3}(?P<after>[0-9a-fA-F]{7,40})/?$",
+    re.IGNORECASE,
+)
 
 
 def validate_sha_label(label: str, value: str) -> str:
     sha = (value or "").strip()
-    if not SHA_RE.fullmatch(sha):
+    if not SHORT_SHA_RE.fullmatch(sha):
         raise ValueError(f"{label} must be a git commit SHA (7–40 hex digits)")
     return sha.lower()
 
@@ -35,24 +47,203 @@ def repo_dir_for_slug(cache_root: Path, slug: str) -> Path:
     return cache_root / owner / repo
 
 
-def resolve_full_sha(repo_dir: Path, rev: str) -> str:
-    rev = validate_sha_label("commit", rev)
-    if FULL_SHA_RE.fullmatch(rev):
-        return rev
-    if not (repo_dir / ".git").is_dir():
-        raise ValueError("Repository not available in cache to resolve short SHA")
+def _run_git(repo_dir: Path, *args: str) -> str:
     result = subprocess.run(
-        ["git", "-C", str(repo_dir), "rev-parse", "--verify", f"{rev}^{{commit}}"],
+        ["git", "-C", str(repo_dir), *args],
         check=False,
         text=True,
         capture_output=True,
     )
     if result.returncode != 0:
-        raise ValueError(f"Could not resolve commit: {rev}")
-    full = result.stdout.strip().lower()
-    if not FULL_SHA_RE.fullmatch(full):
+        detail = (result.stderr or result.stdout or "git failed").strip()
+        raise ValueError(detail)
+    return result.stdout
+
+
+def _repo_disk_bytes(repo_dir: Path) -> int:
+    total = 0
+    git_dir = repo_dir / ".git"
+    if not git_dir.is_dir():
+        return 0
+    for path in git_dir.rglob("*"):
+        if path.is_file():
+            try:
+                total += path.stat().st_size
+            except OSError:
+                continue
+    return total
+
+
+def ensure_repo_clone(cache_root: Path, slug: str) -> Path:
+    """Shallow-filter clone in cache (public GitHub only). Used before resolving SHAs."""
+    owner, repo = slug.split("/", 1)
+    dest = cache_root / owner / repo
+    url = f"https://github.com/{owner}/{repo}.git"
+    dest.parent.mkdir(parents=True, exist_ok=True)
+    max_bytes = int(os.environ.get("DIFFMAGIC_MAX_REPO_BYTES", "0") or "0")
+    if not (dest / ".git").is_dir():
+        if dest.exists():
+            shutil.rmtree(dest)
+        subprocess.run(
+            ["git", "clone", "--filter=blob:none", url, str(dest)],
+            check=True,
+            capture_output=True,
+            text=True,
+        )
+        if max_bytes > 0 and _repo_disk_bytes(dest) > max_bytes:
+            raise ValueError(
+                f"Repository cache exceeds DIFFMAGIC_MAX_REPO_BYTES={max_bytes} after clone"
+            )
+    _run_git(dest, "fetch", "--tags", "origin")
+    if max_bytes > 0 and _repo_disk_bytes(dest) > max_bytes:
+        raise ValueError(f"Repository cache exceeds DIFFMAGIC_MAX_REPO_BYTES={max_bytes} after fetch")
+    return dest
+
+
+def resolve_full_sha(repo_dir: Path, rev: str) -> str:
+    rev = validate_sha_label("commit", rev)
+    if SHA_RE.fullmatch(rev):
+        return rev
+    if not (repo_dir / ".git").is_dir():
+        raise ValueError("Repository not available in cache to resolve short SHA")
+    full = _run_git(repo_dir, "rev-parse", "--verify", f"{rev}^{{commit}}").strip().lower()
+    if not SHA_RE.fullmatch(full):
         raise ValueError(f"Could not resolve commit: {rev}")
     return full
+
+
+def resolve_remote_default_branch(repo_dir: Path) -> str:
+    try:
+        ref = _run_git(repo_dir, "symbolic-ref", "refs/remotes/origin/HEAD").strip()
+        if ref.startswith("refs/remotes/origin/"):
+            return ref.removeprefix("refs/remotes/origin/")
+    except ValueError:
+        pass
+    for candidate in ("main", "master"):
+        try:
+            _run_git(repo_dir, "rev-parse", "--verify", f"origin/{candidate}^{{commit}}")
+            return candidate
+        except ValueError:
+            continue
+    raise ValueError("Could not determine default branch for repository")
+
+
+def first_parent_sha(repo_dir: Path, commit: str) -> str:
+    full = resolve_full_sha(repo_dir, commit)
+    try:
+        parent = _run_git(repo_dir, "rev-parse", "--verify", f"{full}^").strip().lower()
+    except ValueError as exc:
+        raise ValueError(
+            f"Commit {full[:12]} has no parent (root commit); provide an explicit before SHA"
+        ) from exc
+    if not SHA_RE.fullmatch(parent):
+        raise ValueError(f"Could not resolve parent of {full[:12]}")
+    return parent
+
+
+def next_child_on_default_branch(repo_dir: Path, commit: str) -> tuple[str, str]:
+    """Return (child_sha, default_branch) for the first commit after `commit` on the default branch."""
+    full = resolve_full_sha(repo_dir, commit)
+    branch = resolve_remote_default_branch(repo_dir)
+    tip = resolve_full_sha(repo_dir, f"origin/{branch}")
+    if full == tip:
+        raise ValueError(
+            f"Commit {full[:12]} is already the tip of {branch}; no child commit exists on that branch"
+        )
+    # ancestry-path from commit to tip, skip commit itself, take first reachable child
+    lines = _run_git(
+        repo_dir,
+        "rev-list",
+        "--reverse",
+        "--ancestry-path",
+        f"{full}..{tip}",
+    ).splitlines()
+    if not lines:
+        raise ValueError(
+            f"Commit {full[:12]} is not an ancestor of origin/{branch}; "
+            "cannot infer a child commit on the default branch"
+        )
+    child = lines[0].strip().lower()
+    if not SHA_RE.fullmatch(child):
+        raise ValueError(f"Could not resolve child commit after {full[:12]}")
+    return child, branch
+
+
+def parse_github_refs(value: str) -> dict[str, str] | None:
+    """Parse GitHub commit or compare URLs into repo slug and SHAs."""
+    raw = (value or "").strip()
+    if not raw:
+        return None
+    match = GITHUB_COMMIT_URL.match(raw)
+    if match:
+        slug = f"{match.group('owner')}/{match.group('repo')}"
+        return {"repo": slug, "commit": match.group("sha").lower()}
+    match = GITHUB_COMPARE_URL.match(raw)
+    if match:
+        slug = f"{match.group('owner')}/{match.group('repo')}"
+        return {
+            "repo": slug,
+            "before": match.group("before").lower(),
+            "after": match.group("after").lower(),
+        }
+    return None
+
+
+def coalesce_run_shas(
+    cache_root: Path,
+    slug: str,
+    *,
+    before: str = "",
+    after: str = "",
+    commit: str = "",
+) -> tuple[str, str, dict[str, Any]]:
+    """
+    Resolve a before/after pair, inferring missing ends from git history when needed.
+    Returns full 40-char SHAs and a public metadata dict for API responses.
+    """
+    before_raw = (before or "").strip()
+    after_raw = (after or "").strip()
+    commit_raw = (commit or "").strip()
+    if commit_raw and not after_raw:
+        after_raw = commit_raw
+    if not before_raw and not after_raw:
+        raise ValueError("Provide before and after SHAs, a single commit/after SHA, or a GitHub compare URL")
+
+    meta: dict[str, Any] = {"inferred": [], "notes": []}
+    both_given = bool(before_raw and after_raw)
+    need_repo = (not both_given) or (len(before_raw) < 40) or (len(after_raw) < 40)
+    repo_dir = ensure_repo_clone(cache_root, slug) if need_repo else None
+
+    if both_given:
+        if repo_dir is None:
+            b = validate_sha_label("before", before_raw)
+            a = validate_sha_label("after", after_raw)
+            return b, a, meta
+        b = resolve_full_sha(repo_dir, before_raw)
+        a = resolve_full_sha(repo_dir, after_raw)
+        return b, a, meta
+
+    assert repo_dir is not None
+    if after_raw and not before_raw:
+        a = resolve_full_sha(repo_dir, after_raw)
+        b = first_parent_sha(repo_dir, a)
+        meta["inferred"].append("before")
+        meta["notes"].append(
+            f"Only after commit provided; using first parent {b[:12]} as before."
+        )
+        return b, a, meta
+
+    if before_raw and not after_raw:
+        b = resolve_full_sha(repo_dir, before_raw)
+        a, branch = next_child_on_default_branch(repo_dir, b)
+        meta["inferred"].append("after")
+        meta["default_branch"] = branch
+        meta["notes"].append(
+            f"Only before commit provided; using next commit {a[:12]} on origin/{branch} as after."
+        )
+        return b, a, meta
+
+    raise ValueError("Unable to resolve commit range")
 
 
 def dedupe_key(slug: str, before: str, after: str) -> str:

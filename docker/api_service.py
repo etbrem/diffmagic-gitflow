@@ -85,12 +85,20 @@ class ApiService:
         if self.rate_limiter is not None and not self.rate_limiter.allow(client_key):
             raise ApiError(429, "Rate limit exceeded")
 
-    def start_run(self, repo_url: str, before: str, after: str, *, client_key: str = "api") -> dict:
+    def start_run(
+        self,
+        repo_url: str,
+        before: str = "",
+        after: str = "",
+        *,
+        commit: str = "",
+        client_key: str = "api",
+    ) -> dict:
         self.check_rate_limit(client_key)
         if self.queue is None or not self.queue.posts_enabled():
             raise ApiError(403, "POST runs disabled (DIFFMAGIC_ALLOW_POST_RUNS=0)")
         try:
-            job = self.queue.enqueue(repo_url, before, after)
+            job = self.queue.enqueue(repo_url, before, after, commit=commit)
         except PermissionError as exc:
             raise ApiError(403, str(exc)) from exc
         except OverflowError as exc:
