@@ -33,7 +33,7 @@ export function icon(name, className = 'dm-icon') {
     svg.setAttribute('width', '16');
     svg.setAttribute('height', '16');
     svg.setAttribute('aria-hidden', 'true');
-    svg.classList.add(className);
+    for (const token of className.split(/\s+/).filter(Boolean)) svg.classList.add(token);
     const path = document.createElementNS('http://www.w3.org/2000/svg', 'path');
     path.setAttribute('d', d);
     path.setAttribute('fill', 'none');
