@@ -2,6 +2,15 @@ import { el, button } from './viewer-dom.mjs';
 import { fetchSourceFile } from './viewer-artifact.mjs';
 import { fileChangeCounts, renderFileDiff } from './viewer-diff-render.mjs';
 import { ensureHighlight, highlightCode, languageForPath } from './viewer-highlight.mjs';
+import { componentKindIcon, icon } from './viewer-icons.mjs';
+import {
+  fileDiffStats,
+  iconButton,
+  segmentedControl,
+  shortSha,
+  splitFilePath,
+  statChip
+} from './viewer-ui.mjs';
 
 function mergeRanges(locations) {
   const grouped = new Map();
@@ -150,6 +159,7 @@ export function createReportRenderer({ reportEl, getContext, sourceCache, client
   /** Snapshot taken when entering focus-on-diff; restored when focus toggles off. */
   let panelSnapshot = null;
   let tipDismissed = false;
+  let resizeAttached = false;
 
   function setShellWide(on) {
     const shell = reportEl.closest?.('.viewer-shell');
@@ -207,26 +217,51 @@ export function createReportRenderer({ reportEl, getContext, sourceCache, client
     paintReport();
   }
 
-  function makePanelRail({ side, expand, collapsed }) {
+  function makeExpandStrip(side) {
     const isLeft = side === 'left';
-    const label = expand
-      ? isLeft
-        ? 'Show components ( [ )'
-        : 'Show details ( ] )'
-      : isLeft
-        ? 'Hide components ( [ )'
-        : 'Hide details ( ] )';
-    const classes = [
-      'panel-edge-rail',
-      expand ? 'panel-expand-strip' : 'panel-collapse-rail',
-      isLeft ? 'panel-edge-rail-left' : 'panel-edge-rail-right'
-    ].join(' ');
-    const glyph = expand ? (isLeft ? '›' : '‹') : isLeft ? '‹' : '›';
-    const node = button(glyph, classes, () => togglePanel(side));
-    node.setAttribute('aria-label', label);
-    node.title = label;
-    node.setAttribute('aria-expanded', collapsed ? 'false' : 'true');
-    return node;
+    return iconButton(isLeft ? 'chevron-right' : 'chevron-left', {
+      label: isLeft ? 'Show components. Shortcut: [' : 'Show details. Shortcut: ]',
+      className: 'panel-expand-strip',
+      onClick: () => togglePanel(side)
+    });
+  }
+
+  function effectiveViewMode(leftCollapsed, rightCollapsed) {
+    if (viewMode !== 'split') return 'unified';
+    if (typeof window !== 'undefined' && window.innerWidth < 1100 && !leftCollapsed && !rightCollapsed) {
+      return 'unified';
+    }
+    return 'split';
+  }
+
+  function attachResizeRepaint() {
+    if (resizeAttached || typeof window === 'undefined' || typeof window.addEventListener !== 'function') return;
+    resizeAttached = true;
+    window.addEventListener('resize', () => {
+      if (!reportEl.isConnected || reportEl.classList.contains('hidden')) return;
+      paintReport();
+    });
+  }
+
+  function componentChoiceRow(component, active) {
+    const primaryFile = component.locations?.[0]?.file || '';
+    const { name: fileName } = primaryFile ? splitFilePath(primaryFile) : { name: '' };
+    const row = button('', `component-choice ${active ? 'active' : ''}`, () => {
+      selected = component.ref;
+      selectedFile = primaryFile;
+      jumpLine = component.locations?.[0]?.startLine || null;
+      paintReport();
+    });
+    row.title = component.name;
+    const top = el('div', 'component-choice-top');
+    top.append(
+      componentKindIcon(component.kind),
+      el('span', `kind-badge kind-${component.kind}`, component.changeLabel?.slice(0, 3) || 'oth'),
+      el('span', 'component-name', component.name)
+    );
+    row.append(top);
+    if (fileName) row.append(el('span', 'component-file', fileName));
+    return row;
   }
 
   function syncFromUrl() {
@@ -379,74 +414,61 @@ export function createReportRenderer({ reportEl, getContext, sourceCache, client
     const rightCollapsed = focusOnDiff || (component ? panels.right : true);
     const showFileFilter =
       Boolean(selectedFile) && (selected === 'all' || selected === 'misc');
+    const renderView = effectiveViewMode(leftCollapsed, rightCollapsed);
     reportEl.replaceChildren();
     reportEl.classList.remove('hidden');
+    reportEl.classList.add('report-app');
     attachKeyboard();
+    attachResizeRepaint();
 
-    const header = el('section', 'panel report-header');
-    const repoRow = el('div', 'report-title-row');
-    repoRow.append(el('h1', '', data.manifest.input_references.source_repository));
+    const repo = data.manifest.input_references.source_repository;
+    const beforeSha = data.manifest.input_references.before_sha;
+    const afterSha = data.manifest.input_references.after_sha;
+    const appBar = el('header', 'report-app-bar');
+    const appBarMain = el('div', 'report-app-bar-main');
+    appBarMain.append(el('h1', 'report-repo', repo));
+    const range = el('div', 'report-range revision-line');
+    const beforeLink = el('a', '', shortSha(beforeSha));
+    beforeLink.href = `https://github.com/${repo}/commit/${beforeSha}`;
+    beforeLink.target = '_blank';
+    beforeLink.rel = 'noopener noreferrer';
+    const afterLink = el('a', '', shortSha(afterSha));
+    afterLink.href = `https://github.com/${repo}/commit/${afterSha}`;
+    afterLink.target = '_blank';
+    afterLink.rel = 'noopener noreferrer';
+    range.append(beforeLink, el('span', '', ' … '), afterLink);
+    appBarMain.append(range);
+    const chips = el('div', 'report-stat-chips');
+    chips.append(
+      statChip(data.manifest.input_references.statistics?.changed_paths ?? '—', 'files'),
+      statChip(data.components.length, 'components'),
+      statChip(data.resultSummary?.novelCount ?? '—', 'markers')
+    );
+    appBarMain.append(chips);
     const headerActions = el('div', 'report-header-actions');
     headerActions.append(
-      button(
-        leftCollapsed ? 'Show components ([)' : 'Hide components ([)',
-        'button secondary button-toggle',
-        () => togglePanel('left'),
-        { toggle: true, pressed: !leftCollapsed }
-      ),
-      button(
-        rightCollapsed ? 'Show details (])' : 'Hide details (])',
-        'button secondary button-toggle',
-        () => togglePanel('right'),
-        { toggle: true, pressed: !rightCollapsed }
-      )
+      iconButton(leftCollapsed ? 'panel-left' : 'panel-left', {
+        label: leftCollapsed ? 'Show components. Shortcut: [' : 'Hide components. Shortcut: [',
+        toggle: true,
+        pressed: !leftCollapsed,
+        onClick: () => togglePanel('left')
+      }),
+      iconButton('panel-right', {
+        label: rightCollapsed ? 'Show details. Shortcut: ]' : 'Hide details. Shortcut: ]',
+        toggle: true,
+        pressed: !rightCollapsed,
+        onClick: () => togglePanel('right')
+      }),
+      iconButton('link', {
+        label: 'Copy report link',
+        onClick: () => {
+          applyUrl();
+          navigator.clipboard?.writeText(location.href);
+        }
+      })
     );
-    const copyLink = button('Copy report link', 'button secondary', () => {
-      applyUrl();
-      navigator.clipboard?.writeText(location.href);
-    });
-    headerActions.append(copyLink);
-    repoRow.append(headerActions);
-    if (current.run?.id) {
-      const runLink = el('a', 'button secondary', `Open run ${current.run.id}`);
-      runLink.href = `https://github.com/${current.repository.full_name}/actions/runs/${current.run.id}`;
-      runLink.target = '_blank';
-      runLink.rel = 'noopener noreferrer';
-      repoRow.append(runLink);
-    }
-    header.append(repoRow);
-    header.append(
-      el(
-        'p',
-        'revision-line',
-        `Before: ${data.manifest.input_references.before_sha}  →  After: ${data.manifest.input_references.after_sha}`
-      )
-    );
-    if (current.runMeta?.sha_resolution?.notes?.length) {
-      const box = el('div', 'resolved-box');
-      box.append(el('strong', '', 'Resolved commit range'));
-      for (const note of current.runMeta.sha_resolution.notes) {
-        box.append(el('div', '', note));
-      }
-      header.append(box);
-    }
-    header.append(el('p', 'muted', `Artifact: ${data.metadata?.name || data.manifest.artifact_name}`));
-
-    const summary = el('section', 'panel');
-    summary.append(el('h2', '', 'Change summary'));
-    const stats = el('div', 'summary-stats');
-    stats.append(statCard(data.manifest.input_references.statistics?.changed_paths ?? '—', 'Changed paths'));
-    stats.append(statCard(data.components.length, 'Semantic components'));
-    stats.append(statCard(data.resultSummary?.novelCount ?? '—', 'Novel markers'));
-    summary.append(stats);
-    const kinds = el('div', 'kind-counts');
-    for (const kind of ['add', 'delete', 'rename', 'modify', 'other']) {
-      const count = data.components.filter(component => component.kind === kind).length;
-      if (count) kinds.append(el('span', `kind-pill kind-${kind}`, `${CHANGE_LABEL(kind)} · ${count}`));
-    }
-    summary.append(kinds);
+    appBar.append(appBarMain, headerActions);
     const health = analysisHealthBanner(data);
-    if (health) summary.append(health);
 
     const sidebarSearch = el('input', 'report-search', '');
     sidebarSearch.type = 'search';
@@ -461,14 +483,21 @@ export function createReportRenderer({ reportEl, getContext, sourceCache, client
     if (leftCollapsed) workspace.classList.add('left-collapsed');
     if (rightCollapsed) workspace.classList.add('right-collapsed');
 
-    const leftExpandStrip = makePanelRail({ side: 'left', expand: true, collapsed: leftCollapsed });
+    const leftExpandStrip = makeExpandStrip('left');
     leftExpandStrip.classList.add('report-panel-left-strip');
-    const rightExpandStrip = makePanelRail({ side: 'right', expand: true, collapsed: rightCollapsed });
+    const rightExpandStrip = makeExpandStrip('right');
     rightExpandStrip.classList.add('report-panel-right-strip');
 
-    const sidebar = el('aside', 'panel component-sidebar report-panel-left');
-    sidebar.append(el('h2', '', 'Components & files'));
-    sidebar.append(sidebarSearch);
+    const sidebar = el('aside', 'component-sidebar report-panel-left');
+    const sidebarHead = el('div', 'panel-column-header');
+    sidebarHead.append(el('h2', '', 'Components'));
+    sidebarHead.append(
+      iconButton('chevron-left', {
+        label: 'Hide components. Shortcut: [',
+        onClick: () => togglePanel('left')
+      })
+    );
+    sidebar.append(sidebarHead, sidebarSearch);
 
     const counts = fileChangeCounts(data.files);
     componentRefs = ['all'];
@@ -499,19 +528,12 @@ export function createReportRenderer({ reportEl, getContext, sourceCache, client
     }
     for (const [kind, components] of groups) {
       const group = el('div', 'component-group');
-      group.append(el('h3', '', `${CHANGE_LABEL(kind)} (${components.length})`));
+      const heading = el('h3', 'component-group-heading', CHANGE_LABEL(kind));
+      heading.append(el('span', 'group-count', String(components.length)));
+      group.append(heading);
       for (const component of components) {
         componentRefs.push(component.ref);
-        group.append(
-          button(component.name, `component-choice ${selected === component.ref ? 'active' : ''}`, () => {
-            selected = component.ref;
-            selectedFile = '';
-            jumpLine = component.locations?.[0]?.startLine || null;
-            const firstFile = component.locations?.[0]?.file;
-            if (firstFile) selectedFile = firstFile;
-            paintReport();
-          })
-        );
+        group.append(componentChoiceRow(component, selected === component.ref));
       }
       sidebar.append(group);
     }
@@ -533,26 +555,32 @@ export function createReportRenderer({ reportEl, getContext, sourceCache, client
     fileTree.append(el('h3', '', 'Changed files'));
     const sortedFiles = [...(data.files || [])].sort((a, b) => a.path.localeCompare(b.path));
     for (const file of sortedFiles) {
-      const count = counts.get(file.path) || 0;
-      fileTree.append(
-        button(
-          `${file.path} (${count})`,
-          `component-choice file-tree-item ${
-            selectedFile === file.path && (selected === 'all' || selected === 'misc') ? 'active' : ''
-          }`,
-          () => {
-            selectedFile = file.path;
-            if (selected !== 'misc') selected = 'all';
-            jumpLine = null;
-            paintReport();
-          }
-        )
-      );
+      const { name, dir } = splitFilePath(file.path);
+      const { add, del } = fileDiffStats(file);
+      const fileBtn = button('', `component-choice file-tree-item ${
+        selectedFile === file.path && (selected === 'all' || selected === 'misc') ? 'active' : ''
+      }`, () => {
+        selectedFile = file.path;
+        if (selected !== 'misc') selected = 'all';
+        jumpLine = null;
+        paintReport();
+      });
+      fileBtn.title = file.path;
+      const fileRow = el('div', 'file-tree-row');
+      fileRow.append(icon('file-code', 'dm-icon'));
+      const names = el('div', 'file-tree-names');
+      names.append(el('span', 'file-tree-base', name), dir ? el('span', 'file-tree-dir', dir) : '');
+      fileRow.append(names);
+      const fb = el('span', 'file-tree-badges');
+      if (add) fb.append(el('span', 'diff-badge diff-badge-add', `+${add}`));
+      if (del) fb.append(el('span', 'diff-badge diff-badge-del', `−${del}`));
+      fileRow.append(fb);
+      fileBtn.append(fileRow);
+      fileTree.append(fileBtn);
     }
     sidebar.append(fileTree);
-    if (!leftCollapsed) sidebar.append(makePanelRail({ side: 'left', expand: false, collapsed: false }));
 
-    const center = el('div', 'panel component-detail diff-center');
+    const center = el('div', 'diff-center');
     const mode = component || selected;
 
     if (component) {
@@ -575,32 +603,35 @@ export function createReportRenderer({ reportEl, getContext, sourceCache, client
       center.append(tip);
     }
 
-    const diffToolbar = el('div', 'report-toolbar diff-toolbar-sticky');
-    const viewToggle = button(
-      viewMode === 'split' ? 'Unified view (u)' : 'Side-by-side (u)',
-      'button secondary',
-      () => {
-        viewMode = viewMode === 'unified' ? 'split' : 'unified';
-        paintReport();
-      },
-      { toggle: true, pressed: viewMode === 'split' }
+    const diffToolbar = el('div', 'diff-toolbar-sticky');
+    diffToolbar.append(
+      segmentedControl(
+        [
+          { id: 'split', label: 'Split', title: 'Side-by-side diff (u)' },
+          { id: 'unified', label: 'Unified', title: 'Unified diff (u)' }
+        ],
+        renderView,
+        id => {
+          viewMode = id;
+          paintReport();
+        }
+      ),
+      iconButton('wrap-text', {
+        label: wrapLines ? 'Disable line wrap' : 'Wrap long lines',
+        toggle: true,
+        pressed: wrapLines,
+        onClick: () => {
+          wrapLines = !wrapLines;
+          paintReport();
+        }
+      }),
+      iconButton('maximize-2', {
+        label: focusOnDiff ? 'Exit focus on diff' : 'Focus on diff — hide side panels',
+        toggle: true,
+        pressed: focusOnDiff,
+        onClick: () => toggleFocusOnDiff()
+      })
     );
-    const wrapToggle = button(
-      wrapLines ? 'Disable line wrap' : 'Wrap long lines',
-      'button secondary',
-      () => {
-        wrapLines = !wrapLines;
-        paintReport();
-      },
-      { toggle: true, pressed: wrapLines }
-    );
-    const focusToggle = button(
-      focusOnDiff ? 'Exit focus on diff' : 'Focus on diff',
-      'button secondary',
-      () => toggleFocusOnDiff(),
-      { toggle: true, pressed: focusOnDiff }
-    );
-    diffToolbar.append(viewToggle, wrapToggle, focusToggle);
     center.append(diffToolbar);
 
     if (showFileFilter) {
@@ -627,7 +658,7 @@ export function createReportRenderer({ reportEl, getContext, sourceCache, client
           renderFileDiff(file, {
             mode,
             ctx,
-            viewMode,
+            viewMode: renderView,
             hljs,
             wrapLines,
             expanded: !collapsedFiles.has(file.path),
@@ -642,10 +673,17 @@ export function createReportRenderer({ reportEl, getContext, sourceCache, client
     }
     center.append(diffPanel);
 
-    const right = el('aside', 'panel component-detail node-detail-panel report-panel-right');
-    if (!rightCollapsed) right.append(makePanelRail({ side: 'right', expand: false, collapsed: false }));
+    const right = el('aside', 'node-detail-panel report-panel-right');
+    const rightHead = el('div', 'panel-column-header');
+    rightHead.append(el('h2', '', 'Details'));
+    rightHead.append(
+      iconButton('chevron-right', {
+        label: 'Hide details. Shortcut: ]',
+        onClick: () => togglePanel('right')
+      })
+    );
+    right.append(rightHead);
     if (component) {
-      right.append(el('h2', '', 'Component detail'));
       const nodes = component.nodes || [];
       const nodeList = el('ul', 'node-list');
       for (const node of nodes) {
@@ -692,7 +730,10 @@ export function createReportRenderer({ reportEl, getContext, sourceCache, client
     raw.append(el('h3', '', 'Input patch'));
     raw.append(el('pre', 'raw-text', (data.patch || 'No input patch.').slice(0, 100000)));
 
-    reportEl.append(header, summary, workspace, raw);
+    const workspaceWrap = el('div', 'report-workspace-wrap');
+    if (health) workspaceWrap.append(health);
+    workspaceWrap.append(workspace);
+    reportEl.append(appBar, workspaceWrap, raw);
     setShellWide(true);
     applyUrl();
     const scrollToJump = () => {

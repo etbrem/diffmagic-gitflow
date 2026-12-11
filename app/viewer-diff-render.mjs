@@ -1,6 +1,8 @@
 import { classifyDiffLine } from './viewer-core.mjs';
-import { el } from './viewer-dom.mjs';
+import { el, button } from './viewer-dom.mjs';
 import { highlightCode, languageForPath } from './viewer-highlight.mjs';
+import { icon } from './viewer-icons.mjs';
+import { fileDiffStats, iconButton, splitFilePath } from './viewer-ui.mjs';
 
 const MAX_LINES_INITIAL = 400;
 
@@ -44,17 +46,26 @@ export function pairSideBySideLines(hunkLines) {
   return paired;
 }
 
-function makeDiffCodeCell(text, hljs, language) {
+/** Line gutter number for split view: old side uses oldLineNumber, new side uses newLineNumber. */
+export function sideLineNumber(line, side) {
+  if (!line) return null;
+  return side === 'left' ? line.oldLineNumber : line.newLineNumber;
+}
+
+function makeDiffCodeCell(text, hljs, language, wrapLines) {
   const code = el('code', 'diff-text');
+  const inner = el('span', 'diff-text-inner');
   if (hljs && text) {
-    code.innerHTML = highlightCode(hljs, text, language);
+    inner.innerHTML = highlightCode(hljs, text, language);
   } else {
-    code.textContent = text ?? '';
+    inner.textContent = text ?? '';
   }
+  code.append(inner);
+  if (wrapLines) code.classList.add('diff-text-wrap');
   return code;
 }
 
-function renderUnifiedLines(file, lines, mode, ctx, hljs, language) {
+function renderUnifiedLines(file, lines, mode, ctx, hljs, language, wrapLines) {
   const fragment = typeof document.createDocumentFragment === 'function'
     ? document.createDocumentFragment()
     : el('div', 'diff-lines-batch');
@@ -76,14 +87,14 @@ function renderUnifiedLines(file, lines, mode, ctx, hljs, language) {
     row.append(
       el('span', 'diff-number', oldNo),
       el('span', 'diff-number', newNo),
-      makeDiffCodeCell(line.text ?? '', hljs, language)
+      makeDiffCodeCell(line.text ?? '', hljs, language, wrapLines)
     );
     fragment.append(row);
   }
   return fragment;
 }
 
-function renderSideLineCell(line, file, mode, ctx, hljs, language) {
+function renderSideLineCell(line, side, file, mode, ctx, hljs, language, wrapLines) {
   if (!line) {
     return el('div', 'diff-line diff-empty', '');
   }
@@ -93,31 +104,54 @@ function renderSideLineCell(line, file, mode, ctx, hljs, language) {
     ['diff-line', `diff-${String(line.type || 'context').toLowerCase()}`, `diff-${classification}`].join(' ')
   );
   if (row.dataset) row.dataset.file = file.path;
-  const num = line.type === 'Delete' ? line.oldLineNumber : line.newLineNumber;
-  if (
-    ctx.jumpLine &&
-    (line.oldLineNumber === ctx.jumpLine || line.newLineNumber === ctx.jumpLine)
-  ) {
+  const num = sideLineNumber(line, side);
+  if (ctx.jumpLine && (line.oldLineNumber === ctx.jumpLine || line.newLineNumber === ctx.jumpLine)) {
     row.classList.add('diff-jump-target');
     row.id = `line-${file.path.replace(/\//g, '_')}-${ctx.jumpLine}`;
   }
-  row.append(el('span', 'diff-number', num ?? ''), makeDiffCodeCell(line.text ?? '', hljs, language));
+  row.append(el('span', 'diff-number', num ?? ''), makeDiffCodeCell(line.text ?? '', hljs, language, wrapLines));
   return row;
 }
 
-function renderSideBySideLines(file, hunkLines, mode, ctx, hljs, language) {
+function renderSideBySideLines(file, hunkLines, mode, ctx, hljs, language, wrapLines, hunkMeta) {
+  const wrapper = el('div', 'diff-split-hunk');
+  const hunkBar = el('button', 'diff-hunk-bar');
+  hunkBar.type = 'button';
+  hunkBar.append(icon('chevron-down', 'dm-icon hunk-chevron'), el('code', 'diff-hunk-range', hunkMeta));
   const body = el('div', 'diff-body diff-side-by-side');
   for (const pair of pairSideBySideLines(hunkLines)) {
     const row = el('div', 'diff-side-row');
     const leftCell = el('div', 'diff-side-cell diff-side-old');
     const rightCell = el('div', 'diff-side-cell diff-side-new');
-    leftCell.append(renderSideLineCell(pair.left, file, mode, ctx, hljs, language));
-    rightCell.append(renderSideLineCell(pair.right, file, mode, ctx, hljs, language));
+    leftCell.append(renderSideLineCell(pair.left, 'left', file, mode, ctx, hljs, language, wrapLines));
+    rightCell.append(renderSideLineCell(pair.right, 'right', file, mode, ctx, hljs, language, wrapLines));
     row.append(leftCell, rightCell);
     body.append(row);
   }
   attachSplitScrollSync(body);
-  return body;
+  wrapper.append(hunkBar, body);
+  return wrapper;
+}
+
+export function hunkSideCounts(lines) {
+  let oldLen = 0;
+  let newLen = 0;
+  for (const line of lines || []) {
+    if (line.type === 'Delete') oldLen += 1;
+    else if (line.type === 'Add') newLen += 1;
+    else {
+      oldLen += 1;
+      newLen += 1;
+    }
+  }
+  return { oldLen, newLen };
+}
+
+export function formatHunkRange(hunk, visibleLines) {
+  const { oldLen, newLen } = hunkSideCounts(visibleLines);
+  const os = hunk.oldStart ?? 0;
+  const ns = hunk.newStart ?? 0;
+  return `@@ -${os},${oldLen} +${ns},${newLen} @@`;
 }
 
 /** Keep old/new panes horizontally aligned while clipping overflow per cell. */
@@ -156,19 +190,34 @@ export function renderFileDiff(file, options) {
     wrapLines = false
   } = options;
   const language = languageForPath(file.path);
+  const { name, dir } = splitFilePath(file.path);
+  const { add, del } = fileDiffStats(file);
   const section = el('section', 'diff-file');
   const header = el('div', 'diff-file-header');
-  const titleBtn = el('button', 'diff-file-title', file.path);
+  const titleBtn = el('button', 'diff-file-title', '');
   titleBtn.type = 'button';
+  titleBtn.append(
+    icon('chevron-down', 'dm-icon file-chevron'),
+    el('span', 'diff-file-name', name),
+    dir ? el('span', 'diff-file-dir', dir) : ''
+  );
   titleBtn.addEventListener('click', () => onToggleFile?.(file.path));
-  const counts = lineCounts(file);
-  header.append(titleBtn, el('span', 'muted', `${counts} changed line(s)`));
+  const badges = el('span', 'diff-file-badges');
+  if (add) badges.append(el('span', 'diff-badge diff-badge-add', `+${add}`));
+  if (del) badges.append(el('span', 'diff-badge diff-badge-del', `−${del}`));
+  const copyBtn = iconButton('link', {
+    label: `Copy path ${file.path}`,
+    className: 'button icon-button diff-copy-path',
+    onClick: () => navigator.clipboard?.writeText(file.path)
+  });
+  header.append(titleBtn, badges, copyBtn);
   section.append(header);
 
   const bodyWrap = el('div', 'diff-body-wrap');
   if (wrapLines) bodyWrap.classList.add('diff-wrap-lines');
   if (!expanded) {
     bodyWrap.classList.add('collapsed');
+    header.classList.add('diff-file-collapsed');
     section.append(bodyWrap);
     return section;
   }
@@ -177,29 +226,28 @@ export function renderFileDiff(file, options) {
   for (const hunk of file.diff?.hunks || []) {
     const hunkLines = hunk.lines || [];
     if (!hunkLines.length) continue;
-    const details = el('details', 'diff-hunk');
-    details.open = true;
-    const oldRange = hunk.oldStart != null ? `@ ${hunk.oldStart}` : '';
-    const newRange = hunk.newStart != null ? `@ ${hunk.newStart}` : '';
-    details.append(el('summary', '', `Hunk ${oldRange} → ${newRange}`));
     const slice = hunkLines;
     const limited = rendered + slice.length > lineBudget;
     const visible = limited ? slice.slice(0, Math.max(0, lineBudget - rendered)) : slice;
     rendered += visible.length;
+    const hunkMeta = formatHunkRange(hunk, visible);
 
     if (viewMode === 'split') {
-      details.append(renderSideBySideLines(file, visible, mode, ctx, hljs, language));
+      bodyWrap.append(renderSideBySideLines(file, visible, mode, ctx, hljs, language, wrapLines, hunkMeta));
     } else {
+      const block = el('div', 'diff-hunk-block');
+      const hunkBar = el('button', 'diff-hunk-bar');
+      hunkBar.type = 'button';
+      hunkBar.append(icon('chevron-down', 'dm-icon hunk-chevron'), el('code', 'diff-hunk-range', hunkMeta));
       const body = el('div', 'diff-body');
-      body.append(renderUnifiedLines(file, visible, mode, ctx, hljs, language));
-      details.append(body);
+      body.append(renderUnifiedLines(file, visible, mode, ctx, hljs, language, wrapLines));
+      block.append(hunkBar, body);
+      bodyWrap.append(block);
     }
     if (limited) {
-      details.append(el('p', 'muted', 'Hunk truncated for performance — select fewer files or use search.'));
-      bodyWrap.append(details);
+      bodyWrap.append(el('p', 'muted', 'Hunk truncated for performance — select fewer files or use search.'));
       break;
     }
-    bodyWrap.append(details);
   }
   if (!bodyWrap.children.length) {
     bodyWrap.append(el('p', 'muted', 'No diff lines in this file.'));

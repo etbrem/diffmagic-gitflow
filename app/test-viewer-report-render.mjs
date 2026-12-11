@@ -37,8 +37,21 @@ class FakeElement {
   }
 }
 
+class FakeSvg {
+  constructor() {
+    this.attributes = {};
+    this.children = [];
+    this.classList = { add() {}, remove() {} };
+  }
+  setAttribute(k, v) { this.attributes[k] = v; }
+  append(...c) { this.children.push(...c); }
+}
 globalThis.document = {
   createElement: tag => new FakeElement(tag),
+  createElementNS(_ns, tag) {
+    if (tag === 'svg' || tag === 'path') return new FakeSvg();
+    return new FakeElement(tag);
+  },
   createTextNode: value => new FakeText(value)
 };
 
@@ -151,7 +164,7 @@ function makeRenderer(reportData) {
   renderer.renderReport();
   const rendered = collectText(reportEl);
   assert.match(rendered, /DemoType\.run/, 'populated report lists semantic component');
-  assert.match(rendered, /Additions \(1\)/, 'component group rendered');
+  assert.match(rendered, /Additions/, 'component group rendered');
   const miscButton = findButtons(reportEl).find(btn => collectText(btn).includes('Miscellaneous'));
   assert.ok(miscButton, 'misc filter control exists');
   miscButton.listeners.click({ currentTarget: miscButton });
@@ -159,7 +172,7 @@ function makeRenderer(reportData) {
   const allButton = findButtons(reportEl).find(btn => collectText(btn).startsWith('Show all changes'));
   allButton.listeners.click({ currentTarget: allButton });
   assert.match(collectText(reportEl), /All changes/, 'all-changes selection updates detail heading');
-  const componentButton = findButtons(reportEl).find(btn => collectText(btn) === 'DemoType.run');
+  const componentButton = findButtons(reportEl).find(btn => collectText(btn).includes('DemoType.run'));
   componentButton.listeners.click({ currentTarget: componentButton });
   const activeChoices = findButtons(reportEl).filter(
     btn => btn.className.includes('component-choice') && btn.className.includes('active')
@@ -179,7 +192,7 @@ function makeRenderer(reportData) {
   fetchCalls = 0;
   const { reportEl, renderer } = makeRenderer(populatedReport);
   renderer.renderReport();
-  const componentButton = findButtons(reportEl).find(btn => collectText(btn) === 'DemoType.run');
+  const componentButton = findButtons(reportEl).find(btn => collectText(btn).includes('DemoType.run'));
   assert.ok(componentButton, 'component choice rendered');
   componentButton.listeners.click({ currentTarget: componentButton });
   renderer.renderReport();

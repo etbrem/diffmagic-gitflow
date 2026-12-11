@@ -37,7 +37,7 @@ check(
 );
 check(report.includes('PANEL_STORAGE_KEY') || report.includes('diffmagic-report-panels'), 'collapsible-panels-storage', 'report panels persist in localStorage');
 check(report.includes("event.key === '['") && report.includes("event.key === ']'"), 'panel-keyboard-shortcuts', 'bracket keys toggle side panels');
-check(report.includes('makePanelRail') && viewerCss.includes('panel-expand-strip'), 'panel-edge-rails', 'collapse rails and expand strips are defined');
+check(report.includes('makeExpandStrip') && viewerCss.includes('panel-expand-strip'), 'panel-edge-rails', 'expand strips and panel header controls are defined');
 check(report.includes('toggleFocusOnDiff') && viewerCss.includes('diff-toolbar-sticky'), 'focus-and-sticky-toolbar', 'focus-on-diff and sticky diff toolbar wired');
 check(report.includes('diff-file-filter'), 'diff-file-filter-status', 'active file filter shows clearable status line');
 check(viewer.includes('mountSetupMode'), 'setup-mode-mounted', 'shell mounts a Setup mode panel');

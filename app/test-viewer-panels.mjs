@@ -19,6 +19,6 @@ assert.match(css, /\.report-panel-left-strip/);
 assert.match(css, /\.diff-toolbar-sticky/);
 assert.match(report, /toggleFocusOnDiff/);
 assert.match(report, /panelSnapshot/);
-assert.match(report, /makePanelRail/);
+assert.match(report, /makeExpandStrip/);
 
 console.log('PASS test-viewer-panels.mjs');

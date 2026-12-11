@@ -2,6 +2,8 @@ import { buildReportFromLocalZip, parseZipBytes } from './viewer-artifact.mjs';
 import { createReportRenderer } from './viewer-report.mjs';
 import { button, el } from './viewer-dom.mjs';
 import { createLocalServerClient } from './viewer-local-client.mjs';
+import { icon } from './viewer-icons.mjs';
+import { iconButton, shortSha } from './viewer-ui.mjs';
 
 function repositoryFromManifest(manifest) {
   const fullName = manifest?.input_references?.source_repository || 'local/artifact';
@@ -9,6 +11,20 @@ function repositoryFromManifest(manifest) {
   const owner = slash === -1 ? 'local' : fullName.slice(0, slash);
   const name = slash === -1 ? fullName : fullName.slice(slash + 1);
   return { full_name: fullName, owner: { login: owner }, name };
+}
+
+function showToast(text, type = 'info') {
+  if (typeof document === 'undefined') return;
+  let toast = document.querySelector('.viewer-toast');
+  if (!toast) {
+    toast = el('div', 'viewer-toast');
+    toast.setAttribute('role', 'status');
+    document.body.append(toast);
+  }
+  toast.textContent = text;
+  toast.className = `viewer-toast viewer-toast-${type} show`;
+  clearTimeout(showToast._timer);
+  showToast._timer = setTimeout(() => toast.classList.remove('show'), 3200);
 }
 
 export function startLocalViewer(options = {}) {
@@ -20,7 +36,7 @@ export function startLocalViewer(options = {}) {
   const sourceCache = new Map();
 
   root.replaceChildren();
-  const shell = el('div', 'viewer-shell');
+  const shell = el('div', 'viewer-shell viewer-home');
   const top = el('header', 'viewer-topbar');
   const brand = el('div', 'viewer-brand');
   brand.append(el('strong', '', 'Diffmagic'), el('span', 'muted', 'Local reports (Docker)'));
@@ -28,13 +44,11 @@ export function startLocalViewer(options = {}) {
 
   const message = el('div', 'message');
   message.setAttribute('role', 'status');
-  const listPanel = el('section', 'panel');
+  const listPanel = el('section', 'home-panel');
   const report = el('section', 'report hidden');
-  listPanel.append(
-    el('h1', '', 'Local runs'),
-    el('p', 'muted', 'Results under the container /data volume, or start a new public-repo run below.')
-  );
-  const runForm = el('form', 'panel local-run-form');
+  listPanel.append(el('h1', '', 'Local runs'));
+
+  const runForm = el('form', 'home-run-card');
   runForm.addEventListener('submit', event => {
     event.preventDefault();
     submitRun().catch(handleError);
@@ -46,44 +60,67 @@ export function startLocalViewer(options = {}) {
   repoInput.name = 'repo_url';
   const beforeInput = el('input', '', '');
   beforeInput.type = 'text';
-  beforeInput.placeholder = 'before commit SHA (optional if after given)';
+  beforeInput.placeholder = 'before SHA';
   beforeInput.name = 'before';
   const afterInput = el('input', '', '');
   afterInput.type = 'text';
-  afterInput.placeholder = 'after commit SHA (optional if before given)';
+  afterInput.placeholder = 'after SHA';
   afterInput.name = 'after';
   const commitInput = el('input', '', '');
   commitInput.type = 'text';
-  commitInput.placeholder = 'single commit SHA or github.com/…/commit/…';
+  commitInput.placeholder = 'single commit (optional)';
   commitInput.name = 'commit';
   const resolveHint = el(
     'p',
-    'muted',
-    'Leave one side empty to compare against parent (after) or next commit on default branch (before). Paste a GitHub compare URL into Repository.'
+    'muted home-run-hint',
+    'Leave one side empty for parent/next on default branch, or paste a GitHub compare URL.'
   );
   const submitButton = button('Start run', 'button primary', () => {});
   submitButton.type = 'submit';
   const formDisabled = el('p', 'muted hidden', 'Remote runs are disabled on this server (read-only serve).');
-  const field = (labelText, input) => {
-    const wrap = el('div', 'field');
-    wrap.append(el('label', '', labelText), input);
-    return wrap;
-  };
+  const shaRow = el('div', 'home-sha-row');
+  shaRow.append(
+    el('label', 'field-label', 'Before'),
+    beforeInput,
+    el('label', 'field-label', 'After'),
+    afterInput,
+    el('label', 'field-label', 'Single'),
+    commitInput
+  );
+  const formActions = el('div', 'home-form-actions');
+  formActions.append(submitButton);
   runForm.append(
     el('h2', '', 'New run'),
-    field('Repository', repoInput),
-    field('Before SHA', beforeInput),
-    field('After SHA', afterInput),
-    field('Single commit (optional)', commitInput),
+    el('label', 'field-label', 'Repository'),
+    repoInput,
+    shaRow,
     resolveHint,
-    submitButton,
+    formActions,
     formDisabled
   );
   const runProgress = el('pre', 'local-run-log hidden');
   runProgress.setAttribute('aria-live', 'polite');
-  const runsList = el('div', 'local-runs-list');
-  const refreshButton = button('Refresh runs', 'button secondary', () => refreshRuns().catch(handleError));
-  listPanel.append(runForm, runProgress, refreshButton, runsList);
+
+  const runsHeader = el('div', 'runs-table-header');
+  runsHeader.append(el('h2', '', 'Runs'));
+  const refreshButton = iconButton('refresh-cw', {
+    label: 'Refresh runs',
+    onClick: () => refreshRuns().catch(handleError)
+  });
+  runsHeader.append(refreshButton);
+  const runsTableWrap = el('div', 'runs-table-wrap');
+  const runsList = el('table', 'runs-table');
+  const runsHead = el('thead', '');
+  const headRow = el('tr', '');
+  for (const label of ['Repository', 'Range', 'Status', 'Run id', 'Artifact', '']) {
+    headRow.append(el('th', '', label));
+  }
+  runsHead.append(headRow);
+  const runsBody = el('tbody', '');
+  runsList.append(runsHead, runsBody);
+  runsTableWrap.append(runsList);
+
+  listPanel.append(runForm, runProgress, runsHeader, runsTableWrap);
   shell.append(top, listPanel, message, report);
   root.append(shell);
 
@@ -95,6 +132,12 @@ export function startLocalViewer(options = {}) {
   });
 
   function setMessage(text, type = 'info') {
+    if (type === 'success' && text) {
+      showToast(text);
+      message.className = 'message';
+      message.textContent = '';
+      return;
+    }
     message.className = `message ${type}`;
     message.textContent = text;
   }
@@ -114,6 +157,8 @@ export function startLocalViewer(options = {}) {
     reportRenderer.resetSelection?.();
     reportRenderer.renderReport();
     report.classList.remove('hidden');
+    listPanel.classList.add('hidden');
+    shell.classList.add('viewer-shell-wide', 'viewer-in-report');
   }
 
   async function loadRun(run) {
@@ -226,26 +271,45 @@ export function startLocalViewer(options = {}) {
     });
   }
 
+  function statusPill(status) {
+    const pill = el('span', `run-status run-status-${status || 'unknown'}`, status || 'unknown');
+    return pill;
+  }
+
   async function refreshRuns() {
     refreshButton.disabled = true;
-    runsList.replaceChildren(el('p', 'muted', 'Loading…'));
+    runsBody.replaceChildren();
+    const loadingRow = el('tr', '');
+    const loadingCell = el('td', 'muted', 'Loading…');
+    loadingCell.colSpan = 6;
+    loadingRow.append(loadingCell);
+    runsBody.append(loadingRow);
     try {
       const runs = await client.localJson('/api/runs');
-      runsList.replaceChildren();
+      runsBody.replaceChildren();
       if (!runs.length) {
-        runsList.append(el('p', 'muted', 'No runs yet. Use `diffmagic run … --out /data/<name>` on the host volume.'));
+        const row = el('tr', '');
+        const cell = el('td', 'muted', 'No runs yet.');
+        cell.colSpan = 6;
+        row.append(cell);
+        runsBody.append(row);
         setMessage('No local runs found.', 'warning');
         return;
       }
       for (const run of runs) {
-        const card = el('div', 'panel local-run-card');
-        const title = run.artifact_name || run.id;
-        const hash = run.identity?.short_hash ? ` · ${run.identity.short_hash}` : '';
-        const statusText = run.status && run.status !== 'done' ? ` · ${run.status}` : '';
-        card.append(el('h2', '', title), el('p', 'muted', `Run id: ${run.id}${hash}${statusText}`));
-        const loadButton = button('Open report', 'button primary', () => loadRun(run).catch(handleError));
-        card.append(loadButton);
-        runsList.append(card);
+        const row = el('tr', 'runs-row');
+        const repo = run.source_repository || '—';
+        const range = `${shortSha(run.before)}…${shortSha(run.after)}`;
+        const openBtn = button('Open', 'button secondary', () => loadRun(run).catch(handleError));
+        row.append(
+          el('td', '', repo),
+          el('td', 'revision-line', range),
+          el('td', '', statusPill(run.status || 'done')),
+          el('td', 'muted', run.id),
+          el('td', 'muted', run.artifact_name || '—'),
+          el('td', '', openBtn)
+        );
+        runsBody.append(row);
       }
       setMessage(`Found ${runs.length} run(s).`, 'success');
       if (options.autoRunId) {
