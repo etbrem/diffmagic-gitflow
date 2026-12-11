@@ -89,6 +89,7 @@ COPY --from=builder /build/python-site /opt/diffmagic/Diffmagic/runtime/python-s
 COPY --from=builder /build/install/Diffmagic /opt/diffmagic/Diffmagic
 COPY pom.xml /opt/diffmagic/pom.xml
 COPY scripts /opt/diffmagic/scripts
+ARG APP_CACHE_BUST=0
 COPY app /opt/diffmagic/app
 COPY docker/entrypoint.sh /usr/local/bin/diffmagic
 COPY docker/*.py /opt/diffmagic/docker/

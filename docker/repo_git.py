@@ -84,12 +84,16 @@ def ensure_repo_clone(cache_root: Path, slug: str) -> Path:
     if not (dest / ".git").is_dir():
         if dest.exists():
             shutil.rmtree(dest)
-        subprocess.run(
-            ["git", "clone", "--filter=blob:none", url, str(dest)],
-            check=True,
-            capture_output=True,
-            text=True,
-        )
+        try:
+            subprocess.run(
+                ["git", "clone", "--filter=blob:none", url, str(dest)],
+                check=True,
+                capture_output=True,
+                text=True,
+            )
+        except subprocess.CalledProcessError as exc:
+            detail = (exc.stderr or exc.stdout or str(exc)).strip()
+            raise ValueError(f"Failed to clone {slug}: {detail}") from exc
         if max_bytes > 0 and _repo_disk_bytes(dest) > max_bytes:
             raise ValueError(
                 f"Repository cache exceeds DIFFMAGIC_MAX_REPO_BYTES={max_bytes} after clone"
