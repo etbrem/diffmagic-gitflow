@@ -53,6 +53,7 @@ python3 scripts/test-repo-git-resolution.py
 python3 scripts/test-run-queue-defer.py
 python3 scripts/test-api-hardening.py
 python3 scripts/test-mcp-api.py
+python3 scripts/test-semantic-report.py
 python3 scripts/test-mcp-integration.py
 node app/test-viewer-local-static.mjs
 node app/test-viewer-pipeline.mjs

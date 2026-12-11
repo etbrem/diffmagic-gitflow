@@ -1,6 +1,6 @@
 # Progress
 
-**Status:** DESIGN + PRODUCER/SCHEMA AUDIT COMPLETE; first vertical slice defined, implementation on a separate branch.
+**Status:** DESIGN + PRODUCER/SCHEMA AUDIT COMPLETE; slice implemented and hardened on `feat/agent-interface-semantic-report` (PR #30, stacked on #29, CI green). Schema 0.2.0 adds `get_source`, a deduped `files` table, size-ranked highlights without import-only batches, a text form and `isError: true` errors. Offline tests pass; no build, no cloud run, no deploy.
 
 ## Verified baseline
 
@@ -20,7 +20,7 @@
 - Coverage is computable from `precomputed_diffs`: 1202 / 2494 changed lines (48 %) fall inside semantic spans; the rest is Miscellaneous. 11 files in 6 runs carry no semantic component at all.
 - Projection needs only three small JSONs (≤ 553 KB vs a 189 MB bundle); on-demand is fast enough, so no caching in increment 1.
 
-## First vertical slice (defined, not merged)
+## First vertical slice (implemented, not merged)
 
 Deterministic projection in one shared Python module over the raw artifacts, exposed through ApiService and thin MCP wrappers:
 
@@ -29,9 +29,11 @@ Deterministic projection in one shared Python module over the raw artifacts, exp
 - `get_semantic_component(run_id, ref)` — label, category, members with relation family and before/after endpoints, per-side scored nodes, unique-max likely source or tie set, evidence pointers.
 - No source-context tool in increment 1 (it needs its own bounds/authorization review); §13 shows it is feasible on the existing service.
 
+Landed on the implementation branch: `docker/semantic_report.py` (stdlib-only projection), the three ApiService methods, MCP tools `get_briefing` / `list_components` / `get_component`, `scripts/test-semantic-report.py`, `scripts/audit-semantic-artifacts.py`, and the smoke-script hook. Verified locally on 17 archived runs: 234 components, 6 with tied maxima (no likely source claimed), coverage 1202/2494 lines. Not verified: MCP registration end to end (`mcp` package absent on this box), Docker build, CI.
+
 ## Next actions
 
-1. Implement the slice on `feat/agent-interface-semantic-report` (stacked on this docs branch), with tests: synthetic fixtures for empty/partial/malformed data, and a real-artifact test gated by `DIFFMAGIC_DATA`.
+1. Run the slice in CI (`scripts/docker-ci-smoke.sh` now runs `scripts/test-semantic-report.py`) and confirm MCP tool registration in a build; then review the stacked PR.
 2. Keep the REST surface and the source-free Pages report untouched; document the MCP surface in docker/MCP.md when the slice lands.
 3. Then evaluate, in order: source context (pinned revision, bounded excerpt), REST routes, viewer-facing parity test against viewer-core.mjs.
 

@@ -194,3 +194,68 @@ The projection needs only `diff_components.json`, `diff_nodes.json` and `precomp
 - Does `component_id` ordering stay aligned if a future producer changes union-find traversal? Join on id but detect and report a mismatch instead of joining silently.
 - Delimiter positions from `SyntaxVisitor.findCharacterPosition` (:217) subtract 1 from the JDT line number, i.e. that path is 0-based while `getPositionString` is 1-based. It is only used for `Block` open/close positions and no `Block` node appears in the 17-run corpus; a `Block` becoming an endpoint or a largest novel ancestor would surface a mixed-basis position. Verify before trusting delimiter positions.
 - Rename batches never expose the sink pair; if agents need `old → new` typed pairs, that requires a producer change (out of scope) or a parity-tested reconstruction.
+
+## 16. First implementation slice (branch `feat/agent-interface-semantic-report`)
+
+- `docker/semantic_report.py` — deterministic projection over the three small JSON artifacts. Stdlib only; no pipeline change; no network; reads with size caps; never raises for partial data, it reports `availability`/`warnings` instead.
+- `ApiService.get_semantic_briefing / list_semantic_components / get_semantic_component` — same failure modes as `get_results` (400 invalid id, 404 unknown/absent artifact, 409 run not complete). REST does **not** expose them yet; MCP and any future REST route share this service.
+- `docker/mcp_server.py` — `get_briefing`, `list_components`, `get_component` as thin wrappers, plus updated server instructions that point agents at `get_briefing` first.
+- Coverage uses the same rule as the viewer projection (`collectComponentLines`): a changed `Add`/`Delete` line is covered when its old/new line number falls inside a semantic span on that side. Verified identical totals on the audit corpus (1202/2494).
+- `scripts/audit-semantic-artifacts.py` reproduces the §10 invariants and the coverage table over archived artifacts; `scripts/test-semantic-report.py` covers ties, ambiguous basenames, malformed positions, missing artifacts, empty analysis, id mismatch, unknown line numbers and a real run gated by `DIFFMAGIC_DATA`.
+- Not verified in this slice: MCP tool registration end to end (the `mcp` package is not installed on vps-1, so `build_mcp` was not instantiated; `test-serve-viewer-routes.py` and `test-mcp-integration.py` already fail here for the same reason), Docker build, and any cloud run. `get_source_context` and REST routes were deliberately not added.
+
+## 17. Runtime check: MCP over streamable HTTP on vps-1 (2026-12-12)
+
+Deployed locally (`python mcp_server.py --http --port 8099`, `PYTHONPATH=docker`, `DIFFMAGIC_DATA=/srv/podman/diffmagic/data`, `DIFFMAGIC_REPO_CACHE=/srv/podman/diffmagic/cache`, `mcp==1.30.0` in a throwaway venv — the box has no `mcp` package and no Docker, only podman without images). Raw JSON-RPC via `curl`: `initialize` → `tools/list` → `tools/call`. Stateless HTTP: no `mcp-session-id` header, `Accept: application/json, text/event-stream`.
+
+- Registered tools: `start_run, get_run, wait_for_run, list_runs, get_results, get_file, get_briefing, list_components, get_component`.
+- Sizes over all 17 archived runs: `get_briefing` 2.1–13.7 KB (mean ≈ 7.4 KB); `get_component` 5.6–42.6 KB (mean ≈ 10 KB, max hadoop `cmp-000002`); all 234 details ≈ 2.3 MB if fetched exhaustively. Raw artifacts for the same runs: `diff_components.json` 8–118 KB, `diff_nodes.json` 3–34 KB, `result.txt` 373 KB–1.6 MB, `lhs.json`/`rhs.json` 6–25 MB.
+- `get_file('outputs/result.txt')` already returns 413 `File exceeds cap (1632615 > 1048576)` on the 2-file kafka run, so the legacy path cannot show the textual diff at all for a small run: the bounded semantic path is the only one that fits.
+- Label quality: 234 batches = 211 add, 20 delete, 3 rename; 64 of them (27 %) are bare `Import … added` rows, and one is `CompilationUnit added in …` (whole new file). Highlights are returned in producer order, not by size or importance, so a truncated briefing shows the first N, and the kafka rename label repeats the new name (`… to allSubscriptionsEqual in allSubscriptionsEqual in …`) because the producer's `component_name` contains the enclosing method, which equals the renamed method.
+- Errors seen on the wire: `ApiError` → `{"error": …, "code": …}` text content with `isError: false`; pydantic argument validation → `isError: true` with a plain string. Inconsistent for clients that branch on `isError`.
+- Verbosity: 25 % of a 42.6 KB `get_component` payload is the same `path`/`file` string repeated (131 occurrences); dropping the basename field or hoisting a `files` table would cut roughly a third.
+- **Security defect found and fixed (commit `6ecdd30`)**: `DIFFMAGIC_API_KEY` / `DIFFMAGIC_GET_REQUIRES_API_KEY` were ignored on the MCP transport — `tools/list` and `get_briefing` answered 200 with no token and with a wrong token, while `docker/MCP.md` already documented a Bearer requirement. Tools now call `ApiService.check_auth` with the request's `Authorization` header (`mcp_server._authorize`); stdio stays a local trust boundary. Re-tested: no token and `Bearer nope` → `{"error": "Unauthorized", "code": 401}`, correct token → data. `scripts/test-mcp-api.py` covers missing/wrong/valid token and stdio.
+- Not verified here: container deployment (no image on the box; CI `docker-build-smoke` covers build + stdio smoke) and `start_run` (pipeline needs the image; locally `DIFFMAGIC_ALLOW_POST_RUNS=0` returns 403, and with the flag on it would only enqueue).
+- Remaining gap for agents: there is no MCP source-context tool. `get_component` gives paths and 1-based line ranges but no code, and `ApiService.git_show_file` (REST `/api/git/show`, `serve.py:260`) is not exposed over MCP; the alternative is `get_file('outputs/precomputed_diffs.json')` (106–553 KB) which carries the whole after-side text plus hunks.
+
+## §18 Usability pass over the MCP path (schema 0.2.0)
+
+Findings 2–5 of §17 are now implemented on `feat/agent-interface-semantic-report`; the projection
+stays deterministic and artifact-only, and the pipeline, viewer and REST routes are untouched.
+
+1. **Source context — new `get_source` tool.** `ApiService.get_source_context(run_id, path,
+   start_line=0, end_line=0, side="after", max_lines=400)` reads the file from
+   `<DIFFMAGIC_REPO_CACHE>/<owner>/<repo>` at the run's pinned `before_sha`/`after_sha` through the
+   existing `git_show_file` (the same git cache the viewer uses), not from `lhs.json`/`rhs.json`.
+   Returns `{run_id, repository, revision, side, path, total_lines, start_line, end_line,
+   returned, truncated_before, truncated_after, lines:[{line,text}]}`; 404 when the repository or
+   revision is not cached, 400 for a bad path/side/range. Verified on kafka `9e9dc4282433`
+   `cmp-000001`: `get_source(path, 137, 145)` → 1306 bytes, 9 numbered lines from
+   `AbstractStickyAssignor.java` (`if (subscriptions.isEmpty()) {` …), `total_lines` 1508.
+2. **Dedup.** `get_component` now sends each resolved path once as a `files` table; every location
+   carries `path_index` (+ the producer basename `file`) instead of the full `path`, and coverage
+   spans use `path_index` too. Measured over all 234 batches in the 17 archived runs: details
+   total 1.53 MB (was 2.31 MB, −34 %), max 34.8 KB (was 41.6 KB), mean 9.0 KB (was 10 KB).
+   Kafka `cmp-000001`: 17.1 KB → 13.3 KB.
+3. **Ranking + import noise.** Highlights are ordered by `change_count`, then `node_count`, then
+   ref, and import-only batches (producer label starts with `Import `) are excluded unless
+   `include_imports=true`; `counts.import_batches` and `counts.highlight_candidates` still report
+   the truth, and `highlights_limit` shows the clamp (0 → 1). Corpus: 64/234 import-only batches
+   are now hidden by default (e.g. ozone 15 of 28, langchain4j 17 of 26).
+4. **Text form.** `get_briefing(format="text")` renders the same facts as compact plain text
+   (`render_briefing_text`): over the 17 runs, JSON is 111.6 KB total / mean 6.6 KB, text 42.8 KB
+   total / mean 2.5 KB (≈38 %), with refs, paths and line numbers verbatim so drill-down still
+   works. Kafka: 3026 B JSON → 872 B text, same 2 highlights.
+5. **Consistency.** Tool errors are now raised as `ToolError(json.dumps({"error","code"}))`, so
+   `isError: true` matches pydantic validation failures (verified for 400 unknown ref, 400 bad
+   kind/path, 404 unknown run; the SDK prefixes the message with `Error executing tool <name>:`).
+   `clean_label()` collapses the producer's repeated enclosing-member name
+   (`… to allSubscriptionsEqual in allSubscriptionsEqual in AbstractStickyAssignor` → `… to
+   allSubscriptionsEqual in AbstractStickyAssignor`); only adjacent duplicate `in NAME in NAME`
+   runs are touched.
+6. Schema is now `0.2.0` (breaking for `get_component`: `path` → `path_index` into `files`;
+   `evidence.files` → `evidence.artifacts`). Tests: `scripts/test-semantic-report.py` gained
+   label cleanup, ranking/import filter/clamping, text renderer and `get_source` cases (temp git
+   repo, cache root monkeypatched), plus the real-run invariants; `scripts/test-mcp-integration.py`
+   asserts `get_source` is registered. All offline suites pass locally (no Docker build, no cloud
+   run, no deploy).

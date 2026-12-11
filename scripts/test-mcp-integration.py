@@ -26,7 +26,17 @@ async def run_integration(data: Path) -> None:
             await session.initialize()
             tools = await session.list_tools()
             names = {t.name for t in tools.tools}
-            for expected in ("start_run", "get_run", "list_runs", "get_results", "get_file"):
+            for expected in (
+                "start_run",
+                "get_run",
+                "list_runs",
+                "get_results",
+                "get_file",
+                "get_briefing",
+                "list_components",
+                "get_component",
+                "get_source",
+            ):
                 assert expected in names, names
             result = await session.call_tool("get_run", {"run_id": "fixture-run"})
             payload = json.loads(result.content[0].text) if result.content else {}
