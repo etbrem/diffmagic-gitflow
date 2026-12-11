@@ -36,6 +36,14 @@ OUTPUT_NAMES = (
     "diff_nodes.json",
     "precomputed_diffs.json",
 )
+# Run-level files next to outputs/ (readable through get_output_file).
+RUN_FILE_NAMES = (
+    "manifest.json",
+    "input-diff.patch",
+    "provenance.txt",
+    "timings.json",
+    "log.txt",
+)
 
 
 class ApiError(Exception):
@@ -176,6 +184,75 @@ class ApiService:
             "links": links,
         }
 
+    def _run_dir(self, run_id: str) -> Path:
+        """Directory holding run-level metadata (timings.json, job log)."""
+        ref = resolve_run(run_id, self.data_root)
+        artifact_dir = resolve_artifact_dir(ref) if ref is not None else None
+        return artifact_dir or (self.data_root / run_id)
+
+    def _load_timings(self, run_id: str) -> dict:
+        """timings.json next to the artifact or in the run dir; {} when absent."""
+        for candidate in (self._run_dir(run_id) / "timings.json", self.data_root / run_id / "timings.json"):
+            if not candidate.is_file():
+                continue
+            try:
+                loaded = json.loads(candidate.read_text(encoding="utf-8"))
+            except (OSError, json.JSONDecodeError):
+                continue
+            if isinstance(loaded, dict):
+                return loaded
+        return {}
+
+    @staticmethod
+    def _iso(epoch_sec: float | None) -> str | None:
+        if not epoch_sec:
+            return None
+        return time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(float(epoch_sec)))
+
+    def _timing_block(self, run_id: str) -> dict:
+        """Timestamps + per-step timings attached to run status payloads.
+
+        Created/started/finished come from the job file in .jobs (epoch
+        seconds, float); step timings come from the run's timings.json
+        (epoch milliseconds). Both are optional.
+        """
+        block: dict = {}
+        job_path = self.data_root / ".jobs" / f"{run_id}.json"
+        if job_path.is_file():
+            try:
+                job = json.loads(job_path.read_text(encoding="utf-8"))
+            except (OSError, json.JSONDecodeError):
+                job = {}
+            if isinstance(job, dict):
+                block["created_at"] = self._iso(job.get("created_at"))
+                block["started_at"] = self._iso(job.get("started_at"))
+                block["finished_at"] = self._iso(job.get("finished_at"))
+                started, finished = job.get("started_at"), job.get("finished_at")
+                if started and finished:
+                    block["duration_ms"] = int(round((float(finished) - float(started)) * 1000))
+                if job.get("error"):
+                    block["error"] = job.get("error")
+        timings = self._load_timings(run_id)
+        steps = [
+            {
+                "name": step.get("name"),
+                "duration_ms": step.get("duration_ms"),
+                "status": step.get("status"),
+            }
+            for step in (timings.get("steps") or [])
+            if isinstance(step, dict)
+        ]
+        if steps:
+            block["timings"] = steps
+            block["timings_available"] = True
+            if timings.get("total_ms") is not None:
+                block["total_ms"] = timings.get("total_ms")
+            if "duration_ms" not in block and timings.get("total_ms") is not None:
+                block["duration_ms"] = timings.get("total_ms")
+        else:
+            block["timings_available"] = False
+        return block
+
     def get_pipeline(self, run_id: str, tail_bytes: int = PIPELINE_LOG_TAIL_BYTES) -> dict:
         """Step timings and logs for one run (local serve viewer "Pipeline" panel)."""
         if not validate_run_id(run_id):
@@ -186,15 +263,7 @@ class ApiService:
         tail = max(1024, min(int(tail_bytes or PIPELINE_LOG_TAIL_BYTES), 4_194_304))
         run_dir = self.data_root / run_id
 
-        timings: dict = {}
-        timings_path = run_dir / "timings.json"
-        if timings_path.is_file():
-            try:
-                loaded = json.loads(timings_path.read_text(encoding="utf-8"))
-                if isinstance(loaded, dict):
-                    timings = loaded
-            except (OSError, json.JSONDecodeError):
-                timings = {}
+        timings = self._load_timings(run_id)
         raw_steps = timings.get("steps")
         steps = [step for step in raw_steps if isinstance(step, dict)] if isinstance(raw_steps, list) else []
 
@@ -258,18 +327,31 @@ class ApiService:
             "text": text,
         }
 
-    def get_output_file(self, run_id: str, relative_path: str) -> dict:
+    def get_output_file(
+        self,
+        run_id: str,
+        relative_path: str,
+        offset: int = 0,
+        max_bytes: int = 0,
+    ) -> dict:
+        """Read an allowed artifact file, optionally a byte range of it.
+
+        ``offset``/``max_bytes`` slice large files (e.g. a 1.3 MB log) without
+        hitting the whole-file cap; the returned slice never exceeds
+        ``max_output_bytes``.
+        """
         if not validate_run_id(run_id):
             raise ApiError(400, "Invalid run id")
         try:
             rel = safe_repo_relative_path(relative_path)
         except ValueError as exc:
             raise ApiError(400, str(exc)) from exc
-        if not rel.startswith("outputs/"):
-            raise ApiError(400, "Only outputs/ paths are allowed")
-        basename = Path(rel).name
-        if basename not in OUTPUT_NAMES and rel != "manifest.json" and rel != "input-diff.patch":
-            raise ApiError(400, "Output not in allowed set")
+        if rel.startswith("outputs/"):
+            basename = Path(rel).name
+            if basename not in OUTPUT_NAMES:
+                raise ApiError(400, "Output not in allowed set")
+        elif rel not in RUN_FILE_NAMES:
+            raise ApiError(400, "Only outputs/* and run-level files are allowed")
         ref = resolve_run(run_id, self.data_root)
         if ref is None:
             raise ApiError(404, "Unknown run id")
@@ -282,19 +364,38 @@ class ApiService:
         if not file_path.is_file():
             raise ApiError(404, "File not found")
         size = file_path.stat().st_size
-        if size > self.max_output_bytes:
-            raise ApiError(413, f"File exceeds cap ({size} > {self.max_output_bytes})")
-        data = file_path.read_bytes()
+        start = max(0, int(offset or 0))
+        if start and start >= size:
+            raise ApiError(400, f"Offset {start} is beyond the file size ({size})")
+        requested = max(0, int(max_bytes or 0))
+        if requested > self.max_output_bytes:
+            raise ApiError(400, f"max_bytes exceeds cap ({self.max_output_bytes})")
+        if not start and not requested and size > self.max_output_bytes:
+            raise ApiError(413, f"File exceeds cap ({size} > {self.max_output_bytes}); pass offset/max_bytes")
+        length = requested or (size - start)
+        length = min(length, self.max_output_bytes, size - start)
+        with file_path.open("rb") as handle:
+            if start:
+                handle.seek(start)
+            data = handle.read(length)
+        payload = {
+            "path": rel,
+            "bytes": size,
+            "offset": start,
+            "returned_bytes": len(data),
+            "truncated": start + len(data) < size,
+        }
         try:
             text = data.decode("utf-8")
-            return {"path": rel, "bytes": size, "encoding": "utf-8", "content": text}
+            payload.update({"encoding": "utf-8", "content": text})
         except UnicodeDecodeError:
-            return {
-                "path": rel,
-                "bytes": size,
-                "encoding": "base64",
-                "content": __import__("base64").b64encode(data).decode("ascii"),
-            }
+            payload.update(
+                {
+                    "encoding": "base64",
+                    "content": __import__("base64").b64encode(data).decode("ascii"),
+                }
+            )
+        return payload
 
     # -- agent-facing semantic projection --------------------------------
 
@@ -499,23 +600,25 @@ class ApiService:
                 continue
             refs = payload.get("input_references", {}) or {}
             source = refs.get("source_repository")
-            runs.append(
-                {
-                    "id": ref.run_id,
-                    "status": "done",
-                    "artifact_name": payload.get("artifact_name", ref.run_id),
-                    "identity": payload.get("identity", {}),
-                    "source_repository": source,
-                    "before": refs.get("before_sha"),
-                    "after": refs.get("after_sha"),
-                }
-            )
+            entry = {
+                "id": ref.run_id,
+                "status": "done",
+                "artifact_name": payload.get("artifact_name", ref.run_id),
+                "identity": payload.get("identity", {}),
+                "source_repository": source,
+                "before": refs.get("before_sha"),
+                "after": refs.get("after_sha"),
+            }
+            entry.update(self._timing_block(ref.run_id))
+            runs.append(entry)
         return runs
 
     def _run_status_payload(self, run_id: str) -> dict | None:
         if self.queue is not None:
             job_public = self.queue.get_public(run_id)
             if job_public is not None:
+                if job_public.get("status") == "done":
+                    job_public.update(self._timing_block(run_id))
                 return job_public
         ref = resolve_run(run_id, self.data_root)
         if ref is None:
@@ -524,7 +627,7 @@ class ApiService:
         if payload is None:
             return None
         refs = payload.get("input_references", {}) or {}
-        return {
+        result = {
             "id": ref.run_id,
             "status": "done",
             "artifact_name": payload.get("artifact_name", ref.run_id),
@@ -533,6 +636,8 @@ class ApiService:
             "before": refs.get("before_sha"),
             "after": refs.get("after_sha"),
         }
+        result.update(self._timing_block(ref.run_id))
+        return result
 
     def git_show_file(self, repository: str, rev: str, rel_path: str) -> bytes | None:
         if not re.fullmatch(r"[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+", repository or ""):

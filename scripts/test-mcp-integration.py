@@ -32,6 +32,7 @@ async def run_integration(data: Path) -> None:
                 "list_runs",
                 "get_results",
                 "get_file",
+                "get_pipeline",
                 "get_briefing",
                 "list_components",
                 "get_component",
@@ -43,7 +44,24 @@ async def run_integration(data: Path) -> None:
             assert payload.get("status") == "done", payload
             listed = await session.call_tool("list_runs", {"limit": 5})
             list_payload = json.loads(listed.content[0].text) if listed.content else {}
-            assert any(r.get("id") == "fixture-run" for r in list_payload.get("runs", []))
+            runs = list_payload.get("runs", [])
+            assert any(r.get("id") == "fixture-run" for r in runs)
+            fixture = next(r for r in runs if r.get("id") == "fixture-run")
+            assert fixture.get("duration_ms") == 1500, fixture
+            assert fixture.get("finished_at"), fixture
+
+            pipeline = await session.call_tool("get_pipeline", {"run_id": "fixture-run"})
+            pipe_payload = json.loads(pipeline.content[0].text) if pipeline.content else {}
+            assert pipe_payload.get("timings_available") is True, pipe_payload
+            assert [step["name"] for step in pipe_payload["steps"]] == ["materialize", "java"], pipe_payload
+
+            ranged = await session.call_tool(
+                "get_file",
+                {"run_id": "fixture-run", "path": "outputs/log.txt", "offset": 4, "max_bytes": 5},
+            )
+            ranged_payload = json.loads(ranged.content[0].text) if ranged.content else {}
+            assert ranged_payload.get("content") == "45678", ranged_payload
+            assert ranged_payload.get("truncated") is True, ranged_payload
 
 
 def main() -> None:
@@ -77,6 +95,33 @@ def main() -> None:
             "precomputed_diffs.json",
         ):
             (art / "outputs" / name).write_text("{}", encoding="utf-8")
+        (art / "outputs" / "log.txt").write_text("0123456789", encoding="utf-8")
+        (art / "timings.json").write_text(
+            json.dumps(
+                {
+                    "schema_version": 1,
+                    "total_ms": 1500,
+                    "steps": [
+                        {"name": "materialize", "duration_ms": 400, "status": "ok"},
+                        {"name": "java", "duration_ms": 1100, "status": "ok"},
+                    ],
+                }
+            ),
+            encoding="utf-8",
+        )
+        (data / ".jobs").mkdir()
+        (data / ".jobs" / "fixture-run.json").write_text(
+            json.dumps(
+                {
+                    "id": "fixture-run",
+                    "status": "done",
+                    "created_at": 1797002784.8,
+                    "started_at": 1797002784.83,
+                    "finished_at": 1797002786.33,
+                }
+            ),
+            encoding="utf-8",
+        )
         asyncio.run(run_integration(data))
     print("mcp integration tests passed")
 

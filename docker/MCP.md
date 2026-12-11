@@ -7,11 +7,12 @@ Thin [Model Context Protocol](https://modelcontextprotocol.io/) layer over the s
 | Tool | Description |
 |---|---|
 | `start_run` | `repo_url`, optional `before` / `after` / `commit` → run status (server infers missing SHA; dedupe → `cached`) |
-| `get_run` | Status + `log_tail` |
+| `get_run` | Status + `log_tail`, plus `created_at` / `started_at` / `finished_at` (UTC ISO), `duration_ms`, `total_ms` and per-step `timings` when the run has `timings.json` |
 | `wait_for_run` | Poll until `done`/`failed` or `timeout_sec` |
-| `list_runs` | Optional `limit` |
+| `list_runs` | Optional `limit`; each run carries the same timestamps/timings fields |
 | `get_results` | Manifest, output summaries, `links` (HTTP + `diffmagic://` URIs) |
-| `get_file` | One `outputs/*` or `manifest.json` (size cap) |
+| `get_file` | One artifact file: `outputs/*`, `manifest.json`, `input-diff.patch`, `provenance.txt`, `timings.json` or the run's `log.txt`. `offset` (byte offset) / `max_bytes` read large files in slices; whole-file reads over the 1 MiB cap return 413 |
+| `get_pipeline` | Step timings (`started_ms`/`finished_ms`/`total_ms`, `steps[{name,duration_ms,status}]`) and bounded log tails (job log + pipeline `log.txt`); `tail_bytes` clamped to 1 KiB..4 MiB, default 8 KiB |
 | `get_briefing` | Semantic briefing for a completed run: counts, size-ranked highlights, coverage, warnings. `max_components`, `include_imports`, `format` (`json`/`text`) |
 | `list_components` | Paginated change-batch inventory; `component_kind` is `add`, `delete` or `rename`, `include_imports` |
 | `get_component` | One batch: members with relation family and before/after locations, per-side scored nodes, semantic line coverage |
@@ -88,7 +89,7 @@ Env:
 |---|---|---|
 | `DIFFMAGIC_MCP_HTTP` | `1` | Enable `/mcp` proxy on serve |
 | `DIFFMAGIC_MCP_PORT` | `<serve_port+1>` | Internal MCP HTTP port |
-| `DIFFMAGIC_MCP_MAX_OUTPUT_BYTES` | `1048576` | `get_file` cap |
+| `DIFFMAGIC_MCP_MAX_OUTPUT_BYTES` | `1048576` | `get_file` slice cap (also the largest allowed `max_bytes`) |
 | `DIFFMAGIC_PUBLIC_BASE_URL` | derived | `get_results` `http_*` links |
 
 ## Cursor (`mcp.json`)
