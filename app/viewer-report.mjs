@@ -180,6 +180,8 @@ export function createReportRenderer({ reportEl, getContext, sourceCache, client
   let panelSnapshot = null;
   let tipDismissed = false;
   let resizeAttached = false;
+  /** When true, next paint scrolls the diff scrollport to `.diff-jump-target` once. */
+  let pendingJumpScroll = false;
 
   function setShellWide(on) {
     const shells = new Set();
@@ -243,6 +245,26 @@ export function createReportRenderer({ reportEl, getContext, sourceCache, client
     paintReport();
   }
 
+  function markJumpScrollPending() {
+    pendingJumpScroll = true;
+  }
+
+  function scrollToPendingJumpTarget() {
+    if (!pendingJumpScroll || jumpLine == null) return;
+    pendingJumpScroll = false;
+    const scrollport = reportEl.querySelector?.('.diff-scrollport');
+    const target = reportEl.querySelector?.('.diff-jump-target');
+    if (!target) return;
+    if (scrollport) {
+      const portRect = scrollport.getBoundingClientRect();
+      const lineRect = target.getBoundingClientRect();
+      const offset = lineRect.top - portRect.top - Math.round(portRect.height * 0.35);
+      scrollport.scrollTop += offset;
+    } else {
+      target.scrollIntoView?.({ block: 'center' });
+    }
+  }
+
   function toggleFocusOnDiff() {
     if (!focusOnDiff) {
       panelSnapshot = { left: panels.left, right: panels.right };
@@ -296,6 +318,11 @@ export function createReportRenderer({ reportEl, getContext, sourceCache, client
       selected = component.ref;
       selectedFile = primaryFile;
       jumpLine = component.locations?.[0]?.startLine || null;
+      if (jumpLine != null) markJumpScrollPending();
+      if (typeof window !== 'undefined' && isNarrowViewport(window.innerWidth)) {
+        panels.left = true;
+        persistPanels();
+      }
       paintReport();
     });
     row.title = component.name;
@@ -748,12 +775,8 @@ export function createReportRenderer({ reportEl, getContext, sourceCache, client
             selectedFile = node.file;
             const parsed = node.position?.split(':');
             jumpLine = parsed ? Number(parsed[0]) : null;
+            if (jumpLine != null) markJumpScrollPending();
             paintReport();
-            if (typeof requestAnimationFrame === 'function') {
-              requestAnimationFrame(() => {
-                document.querySelector?.('.diff-jump-target')?.scrollIntoView?.({ block: 'center' });
-              });
-            }
           });
           jump.type = 'button';
           row.append(document.createTextNode(' · '), jump);
@@ -798,19 +821,28 @@ export function createReportRenderer({ reportEl, getContext, sourceCache, client
     else reportEl.classList.remove('report-app-mobile');
     setShellWide(true);
     applyUrl();
-    const scrollToJump = () => {
-      const target = typeof document?.querySelector === 'function'
-        ? document.querySelector('.diff-jump-target')
-        : null;
-      target?.scrollIntoView?.({ block: 'center' });
+    const focusMobileDrawer = () => {
+      if (!narrowLayout) return;
+      const drawer = !leftCollapsed ? sidebar : !rightCollapsed ? right : null;
+      if (!drawer) return;
+      drawer.setAttribute('tabindex', '-1');
+      drawer.focus({ preventScroll: true });
     };
-    if (typeof requestAnimationFrame === 'function') requestAnimationFrame(scrollToJump);
-    else scrollToJump();
+    if (typeof requestAnimationFrame === 'function') {
+      requestAnimationFrame(() => {
+        scrollToPendingJumpTarget();
+        focusMobileDrawer();
+      });
+    } else {
+      scrollToPendingJumpTarget();
+      focusMobileDrawer();
+    }
   }
 
   return {
     renderReport: () => {
       syncFromUrl();
+      if (jumpLine != null) pendingJumpScroll = true;
       paintReport();
       ensureHighlight()
         .then(lib => {

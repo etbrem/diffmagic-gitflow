@@ -129,16 +129,17 @@ function renderSideBySideLines(file, hunkLines, mode, ctx, hljs, language, wrapL
   hunkBar.type = 'button';
   hunkBar.append(icon('chevron-down', 'dm-icon hunk-chevron'), el('code', 'diff-hunk-range', hunkMeta));
   const body = el('div', 'diff-body diff-side-by-side');
+  const scrollport = el('div', 'diff-split-scrollport');
+  const panes = el('div', 'diff-split-panes');
+  const leftPane = el('div', 'diff-side-pane diff-side-old');
+  const rightPane = el('div', 'diff-side-pane diff-side-new');
   for (const pair of pairSideBySideLines(hunkLines)) {
-    const row = el('div', 'diff-side-row');
-    const leftCell = el('div', 'diff-side-cell diff-side-old');
-    const rightCell = el('div', 'diff-side-cell diff-side-new');
-    leftCell.append(renderSideLineCell(pair.left, 'left', file, mode, ctx, hljs, language, wrapLines));
-    rightCell.append(renderSideLineCell(pair.right, 'right', file, mode, ctx, hljs, language, wrapLines));
-    row.append(leftCell, rightCell);
-    body.append(row);
+    leftPane.append(renderSideLineCell(pair.left, 'left', file, mode, ctx, hljs, language, wrapLines));
+    rightPane.append(renderSideLineCell(pair.right, 'right', file, mode, ctx, hljs, language, wrapLines));
   }
-  attachSplitScrollSync(body);
+  panes.append(leftPane, rightPane);
+  scrollport.append(panes);
+  body.append(scrollport);
   attachHunkCollapse(hunkBar, body);
   wrapper.append(hunkBar, body);
   return wrapper;
@@ -193,28 +194,10 @@ function attachHunkCollapse(hunkBar, body) {
   });
 }
 
-/** Keep old/new panes horizontally aligned while clipping overflow per cell. */
+/** Split hunks use a single `.diff-split-scrollport` so both panes scroll together horizontally. */
 export function attachSplitScrollSync(root) {
-  if (!root || typeof root.querySelectorAll !== 'function') return;
-  const leftCells = [...root.querySelectorAll('.diff-side-old')];
-  const rightCells = [...root.querySelectorAll('.diff-side-new')];
-  if (!leftCells.length || leftCells.length !== rightCells.length) return;
-  let syncing = false;
-  const onScroll = (source, targets) => {
-    if (syncing) return;
-    syncing = true;
-    const x = source.scrollLeft;
-    for (const target of targets) {
-      if (target !== source) target.scrollLeft = x;
-    }
-    syncing = false;
-  };
-  for (let i = 0; i < leftCells.length; i++) {
-    const left = leftCells[i];
-    const right = rightCells[i];
-    left.addEventListener('scroll', () => onScroll(left, [right]), { passive: true });
-    right.addEventListener('scroll', () => onScroll(right, [left]), { passive: true });
-  }
+  if (!root || typeof root.querySelector !== 'function') return null;
+  return root.querySelector('.diff-split-scrollport');
 }
 
 export function renderFileDiff(file, options) {

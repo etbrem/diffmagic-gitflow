@@ -38,18 +38,20 @@ const harness = `<!doctype html>
       </div>
     </div>
   </div>
-  <div class="diff-body diff-side-by-side" id="split-scroll" style="width:640px;height:320px;overflow:auto">
-    <div class="diff-side-row">
-      <div class="diff-side-cell diff-side-old">
-        <div class="diff-line diff-context">
-          <span class="diff-number">1</span>
-          <code class="diff-text"><span class="diff-text-inner">${longLine}</span></code>
+  <div class="diff-body diff-side-by-side">
+    <div class="diff-split-scrollport" id="split-scroll" style="width:640px;height:320px">
+      <div class="diff-split-panes">
+        <div class="diff-side-pane diff-side-old">
+          <div class="diff-line diff-context">
+            <span class="diff-number">1</span>
+            <code class="diff-text"><span class="diff-text-inner">${longLine}</span></code>
+          </div>
         </div>
-      </div>
-      <div class="diff-side-cell diff-side-new">
-        <div class="diff-line diff-context">
-          <span class="diff-number">1</span>
-          <code class="diff-text"><span class="diff-text-inner">${longLine}</span></code>
+        <div class="diff-side-pane diff-side-new">
+          <div class="diff-line diff-context">
+            <span class="diff-number">1</span>
+            <code class="diff-text"><span class="diff-text-inner">${longLine}</span></code>
+          </div>
         </div>
       </div>
     </div>
@@ -110,12 +112,11 @@ async function assertScrollAxes(selector) {
 }
 
 await assertScrollAxes('#unified-scroll');
-const splitOld = '#split-scroll .diff-side-old';
-const splitMetrics = await page.$eval(splitOld, el => ({
+const splitMetrics = await page.$eval('#split-scroll', el => ({
   sw: el.scrollWidth,
   cw: el.clientWidth
 }));
-assert.ok(splitMetrics.sw > splitMetrics.cw, 'split old pane can scroll horizontally');
+assert.ok(splitMetrics.sw > splitMetrics.cw, 'split hunk scrollport can scroll horizontally');
 await assertScrollAxes('#source-scroll');
 
 await browser.close();

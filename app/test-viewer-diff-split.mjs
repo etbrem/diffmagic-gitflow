@@ -30,6 +30,18 @@ class FakeElement {
     walk(this);
     return out;
   }
+  querySelector(selector) {
+    if (selector === '.diff-split-scrollport') {
+      let match = null;
+      const walk = node => {
+        if (node.className?.includes('diff-split-scrollport')) match = node;
+        for (const child of node.children || []) walk(child);
+      };
+      walk(this);
+      return match;
+    }
+    return null;
+  }
 }
 
 globalThis.document = {
@@ -49,18 +61,22 @@ assert.equal(paired.length, 2);
 assert.equal(paired[0].left.type, 'Delete');
 assert.equal(paired[0].right.type, 'Add');
 
-const root = new FakeElement('div');
+const scrollport = new FakeElement('div');
+scrollport.className = 'diff-split-scrollport';
+const panes = new FakeElement('div');
+panes.className = 'diff-split-panes';
 const left = new FakeElement('div');
-left.className = 'diff-side-cell diff-side-old';
+left.className = 'diff-side-pane diff-side-old';
 const right = new FakeElement('div');
-right.className = 'diff-side-cell diff-side-new';
-root.append(left, right);
-attachSplitScrollSync(root);
-assert.equal(left.listeners.scroll?.length, 1);
-assert.equal(right.listeners.scroll?.length, 1);
+right.className = 'diff-side-pane diff-side-new';
+panes.append(left, right);
+scrollport.append(panes);
+const root = new FakeElement('div');
+root.append(scrollport);
+assert.equal(attachSplitScrollSync(root), scrollport);
 
-assert.match(viewerCss, /\.diff-side-row[\s\S]*grid-template-columns:\s*minmax\(0,\s*1fr\)\s*minmax\(0,\s*1fr\)/);
-assert.match(viewerCss, /\.diff-side-cell[\s\S]*overflow-x:\s*auto/);
+assert.match(viewerCss, /\.diff-split-panes[\s\S]*display:\s*flex/);
+assert.match(viewerCss, /\.diff-split-scrollport[\s\S]*overflow-x:\s*auto/);
 assert.match(viewerCss, /\.diff-scrollport/);
 assert.match(viewerCss, /\.diff-number[\s\S]*position:\s*sticky/);
 
