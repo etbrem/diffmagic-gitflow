@@ -15,7 +15,8 @@ SERVE = ROOT / "docker" / "serve.py"
 APP = ROOT / "app"
 
 RUN_ID = "0123456789ab"
-RUN_LOG = "\n".join(f"line {index}" for index in range(40)) + "\n"
+# a header longer than the smallest tail so ?tail=1024 really truncates
+RUN_LOG = "header " + "h" * 2000 + "\n" + "\n".join(f"line {index}" for index in range(40)) + "\n"
 OUTPUT_LOG = "maven: analysis finished\n"
 
 
@@ -118,7 +119,7 @@ def main() -> None:
         status, body = get(f"/api/runs/{RUN_ID}/pipeline?tail=1024")
         assert status == 200, status
         tailed = json.loads(body.decode("utf-8"))
-        assert tailed["log_tail_bytes"] == 4096, tailed["log_tail_bytes"]
+        assert tailed["log_tail_bytes"] == 1024, tailed["log_tail_bytes"]  # echoes the effective tail
         assert tailed["logs"]["run"]["truncated"] is True, tailed["logs"]["run"]
         assert tailed["logs"]["run"]["bytes"] > tailed["logs"]["run"]["returned_bytes"], tailed["logs"]["run"]
 

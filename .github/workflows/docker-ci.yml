@@ -7,7 +7,10 @@ on:
       - scripts/**
       - app/**
       - pom.xml
+      - install.sh
+      - docker-compose.yml
       - .github/workflows/docker-ci.yml
+      - .github/workflows/publish-image.yml
   push:
     branches:
       - main
@@ -16,7 +19,10 @@ on:
       - scripts/**
       - app/**
       - pom.xml
+      - install.sh
+      - docker-compose.yml
       - .github/workflows/docker-ci.yml
+      - .github/workflows/publish-image.yml
 
 permissions:
   contents: read
@@ -27,6 +33,12 @@ jobs:
     timeout-minutes: 45
     steps:
       - uses: actions/checkout@v4
+
+      - name: Check install.sh and compose file
+        run: |
+          bash -n install.sh
+          ./install.sh --help >/dev/null
+          docker compose -f docker-compose.yml config -q
 
       - name: Set up Docker Buildx
         uses: docker/setup-buildx-action@v3

@@ -1,0 +1,124 @@
+name: Publish image (GHCR)
+
+# Builds docker/Dockerfile once and pushes it to
+#   ghcr.io/<owner>/<repo>:latest   (main only)
+#   ghcr.io/<owner>/<repo>:main
+#   ghcr.io/<owner>/<repo>:sha-<full-sha>
+#   ghcr.io/<owner>/<repo>:v1.2.3   (git tag v1.2.3)
+# so a fresh machine can `docker pull` (or ./install.sh --pull) instead of
+# building Rust + Maven locally for 15 minutes.
+#
+# linux/amd64 only: the build compiles difftastic (Rust) and the Java modules,
+# so an arm64 leg would need QEMU emulation for ~30+ minutes per push.
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "docker/**"
+      - "app/**"
+      - "scripts/**"
+      - "pom.xml"
+      - "install.sh"
+      - "docker-compose.yml"
+      - ".github/workflows/publish-image.yml"
+    tags: ["v*"]
+  workflow_dispatch:
+
+concurrency:
+  group: publish-image-${{ github.ref }}
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+  packages: write
+
+jobs:
+  publish:
+    name: Build and push
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    outputs:
+      image: ${{ steps.meta.outputs.image }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Compute image tags
+        id: meta
+        run: |
+          set -euo pipefail
+          image="ghcr.io/${GITHUB_REPOSITORY,,}:sha-${GITHUB_SHA}"
+          tags="${image}"$'\n'"ghcr.io/${GITHUB_REPOSITORY,,}:${GITHUB_REF_NAME}"
+          if [ "${GITHUB_REF_TYPE}" = "branch" ] && [ "${GITHUB_REF_NAME}" = "main" ]; then
+            tags="${tags}"$'\n'"ghcr.io/${GITHUB_REPOSITORY,,}:latest"
+          fi
+          {
+            echo "image=${image}"
+            echo "tags<<EOF"
+            echo "${tags}"
+            echo "EOF"
+          } >> "${GITHUB_OUTPUT}"
+          echo "tags:"; echo "${tags}"
+
+      - name: Log in to GHCR
+        uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Set up Buildx
+        uses: docker/setup-buildx-action@v3
+
+      - name: Build and push
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: docker/Dockerfile
+          platforms: linux/amd64
+          push: true
+          tags: ${{ steps.meta.outputs.tags }}
+          labels: |
+            org.opencontainers.image.source=${{ github.server_url }}/${{ github.repository }}
+            org.opencontainers.image.revision=${{ github.sha }}
+            org.opencontainers.image.version=${{ github.ref_name }}
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+
+  smoke:
+    name: Smoke-test pushed image
+    needs: publish
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: read
+      packages: read
+    steps:
+      - name: Log in to GHCR
+        uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Pull, serve, probe, stop
+        env:
+          IMAGE: ${{ needs.publish.outputs.image }}
+        run: |
+          set -euo pipefail
+          docker pull "$IMAGE"
+          docker run -d --name dm -p 127.0.0.1:8080:8080 "$IMAGE" serve --host 0.0.0.0 --port 8080
+          for i in $(seq 1 60); do
+            if curl -fsS -m 3 -o /dev/null http://127.0.0.1:8080/healthz; then break; fi
+            sleep 2
+          done
+          curl -fsS -m 5 http://127.0.0.1:8080/healthz | tee /dev/stderr | grep -q '"status": "ok"'
+          curl -fsS -m 5 -o /dev/null -w '%{http_code}\n' http://127.0.0.1:8080/viewer.html | grep -qx 200
+          docker exec dm /usr/local/bin/diffmagic version
+          # SIGTERM must be handled: `docker stop` exits 0 before the 10s grace period
+          timeout 20 docker stop dm
+          test "$(docker inspect -f '{{.State.ExitCode}}' dm)" = "0"
+
+      - name: Logs on failure
+        if: failure()
+        run: docker logs dm || true

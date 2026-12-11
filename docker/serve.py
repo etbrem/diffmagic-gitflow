@@ -6,7 +6,9 @@ import argparse
 import json
 import mimetypes
 import os
+import signal
 import sys
+import threading
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, unquote, urlparse
@@ -330,9 +332,25 @@ def main() -> None:
         Handler.mcp_upstream_port = mcp_port
         log_event("mcp.http.start", port=mcp_port, proxy_path="/mcp")
     server = ThreadingHTTPServer((args.host, args.port), Handler)
+
+    # As PID 1 in a container, default signal actions are ignored, so a
+    # `docker stop` / `compose down` would always fall through to SIGKILL after
+    # the grace period. Handle both signals so the process drains and exits 0.
+    def _shutdown(signum: int, _frame: object) -> None:
+        log_event("serve.stop", signal=signum)
+        # shutdown() waits for serve_forever() to return, so run it off-thread.
+        threading.Thread(target=server.shutdown, name="diffmagic-shutdown", daemon=True).start()
+
+    for _sig in (signal.SIGTERM, signal.SIGINT):
+        signal.signal(_sig, _shutdown)
+
     log_event("serve.start", host=args.host, port=args.port, data=str(data_root))
     print(f"Serving Diffmagic viewer on http://{args.host}:{args.port} (data={data_root})")
-    server.serve_forever()
+    try:
+        server.serve_forever()
+    finally:
+        server.server_close()
+        log_event("serve.stopped")
 
 
 if __name__ == "__main__":

@@ -1,0 +1,43 @@
+# Diffmagic local viewer, one service.
+#
+#   docker compose up -d --build        # build ./docker/Dockerfile and serve :8080
+#   docker compose up -d                # reuse an existing diffmagic:local image
+#   DIFFMAGIC_IMAGE=ghcr.io/etbrem/diffmagic-gitflow:latest docker compose up -d
+#
+# Podman: `podman compose up -d --build` (or podman-compose). See docker/README.md.
+name: diffmagic
+
+services:
+  diffmagic:
+    image: ${DIFFMAGIC_IMAGE:-diffmagic:local}
+    build:
+      context: .
+      dockerfile: docker/Dockerfile
+    command: ["serve", "--host", "0.0.0.0", "--port", "8080"]
+    ports:
+      # bind on loopback by default; set DIFFMAGIC_BIND=0.0.0.0 to expose it
+      - "${DIFFMAGIC_BIND:-127.0.0.1}:${DIFFMAGIC_PORT:-8080}:8080"
+    volumes:
+      - "${DIFFMAGIC_DATA_DIR:-./data}:/data"
+      - "${DIFFMAGIC_CACHE_DIR:-./cache}:/cache/repos"
+    environment:
+      # entrypoint drops to PUID:PGID; unset means "owner of /data", else 10001
+      PUID: ${PUID:-}
+      PGID: ${PGID:-}
+      DIFFMAGIC_ALLOW_POST_RUNS: ${DIFFMAGIC_ALLOW_POST_RUNS:-1}
+      DIFFMAGIC_RUN_TIMEOUT_SEC: ${DIFFMAGIC_RUN_TIMEOUT_SEC:-7200}
+      DIFFMAGIC_MAX_QUEUE_LENGTH: ${DIFFMAGIC_MAX_QUEUE_LENGTH:-32}
+    healthcheck:
+      # the image has no curl; python3 is part of the runtime
+      test:
+        - CMD
+        - python3
+        - -c
+        - import urllib.request,sys; sys.exit(0 if urllib.request.urlopen("http://127.0.0.1:8080/healthz", timeout=5).status == 200 else 1)
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 20s
+    # serve handles SIGTERM but can take longer than 10s to drain a run
+    stop_grace_period: 60s
+    restart: unless-stopped
