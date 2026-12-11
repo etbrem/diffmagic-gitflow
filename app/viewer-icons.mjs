@@ -70,13 +70,16 @@ export function icon(name, className = 'dm-icon') {
   return svg;
 }
 
-export function componentKindIcon(kind) {
-  const map = {
-    add: 'method',
-    delete: 'method',
-    modify: 'method',
-    rename: 'class',
-    other: 'misc'
-  };
-  return icon(map[kind] || 'misc');
+export function semanticKindIconName(component) {
+  const type = String(component?.nodes?.[0]?.type || component?.name || '').toLowerCase();
+  if (/import/.test(type)) return 'import';
+  if (/method|constructor|function|lambda/.test(type)) return 'method';
+  if (/class|interface|enum|record|annotation/.test(type)) return 'class';
+  if (/field|variable|parameter|constant|property/.test(type)) return 'field';
+  return 'misc';
+}
+
+export function componentKindIcon(component) {
+  const name = typeof component === 'string' ? 'misc' : semanticKindIconName(component);
+  return icon(name === 'misc' ? 'misc' : name);
 }

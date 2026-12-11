@@ -1,10 +1,20 @@
 import { classifyDiffLine } from './viewer-core.mjs';
-import { el, button } from './viewer-dom.mjs';
+import { el } from './viewer-dom.mjs';
 import { highlightCode, languageForPath } from './viewer-highlight.mjs';
 import { icon } from './viewer-icons.mjs';
 import { fileDiffStats, iconButton, splitFilePath } from './viewer-ui.mjs';
 
 const MAX_LINES_INITIAL = 400;
+
+/** GitHub Desktop / precompute_diffs.py emits a synthetic `Hunk` line plus `header` metadata. */
+export function isRenderableDiffLine(line) {
+  const type = line?.type;
+  return type && type !== 'Hunk' && type !== 'HunkHeader';
+}
+
+export function filterRenderableLines(hunkLines) {
+  return (hunkLines || []).filter(isRenderableDiffLine);
+}
 
 function lineCounts(file) {
   let changed = 0;
@@ -129,6 +139,7 @@ function renderSideBySideLines(file, hunkLines, mode, ctx, hljs, language, wrapL
     body.append(row);
   }
   attachSplitScrollSync(body);
+  attachHunkCollapse(hunkBar, body);
   wrapper.append(hunkBar, body);
   return wrapper;
 }
@@ -137,6 +148,7 @@ export function hunkSideCounts(lines) {
   let oldLen = 0;
   let newLen = 0;
   for (const line of lines || []) {
+    if (!isRenderableDiffLine(line)) continue;
     if (line.type === 'Delete') oldLen += 1;
     else if (line.type === 'Add') newLen += 1;
     else {
@@ -147,11 +159,38 @@ export function hunkSideCounts(lines) {
   return { oldLen, newLen };
 }
 
+function firstLineNumber(lines, side) {
+  for (const line of lines || []) {
+    if (!isRenderableDiffLine(line)) continue;
+    const num = side === 'old' ? line.oldLineNumber : line.newLineNumber;
+    if (num != null) return num;
+  }
+  return 1;
+}
+
 export function formatHunkRange(hunk, visibleLines) {
+  const header = hunk?.header;
+  if (header && header.oldStartLine != null && header.newStartLine != null) {
+    const oldCount = header.oldLineCount ?? hunkSideCounts(visibleLines).oldLen;
+    const newCount = header.newLineCount ?? hunkSideCounts(visibleLines).newLen;
+    return `@@ -${header.oldStartLine},${oldCount} +${header.newStartLine},${newCount} @@`;
+  }
+  const synthetic = (hunk?.lines || []).find(line => line?.type === 'Hunk');
+  if (synthetic?.text?.trim().startsWith('@@')) return synthetic.text.trim();
   const { oldLen, newLen } = hunkSideCounts(visibleLines);
-  const os = hunk.oldStart ?? 0;
-  const ns = hunk.newStart ?? 0;
+  const os = hunk.oldStart ?? hunk.oldStartLine ?? firstLineNumber(visibleLines, 'old');
+  const ns = hunk.newStart ?? hunk.newStartLine ?? firstLineNumber(visibleLines, 'new');
   return `@@ -${os},${oldLen} +${ns},${newLen} @@`;
+}
+
+function attachHunkCollapse(hunkBar, body) {
+  if (!hunkBar || !body) return;
+  hunkBar.setAttribute('aria-expanded', 'true');
+  hunkBar.addEventListener('click', () => {
+    const collapsed = body.classList.toggle('collapsed');
+    hunkBar.classList.toggle('collapsed', collapsed);
+    hunkBar.setAttribute('aria-expanded', collapsed ? 'false' : 'true');
+  });
 }
 
 /** Keep old/new panes horizontally aligned while clipping overflow per cell. */
@@ -224,7 +263,7 @@ export function renderFileDiff(file, options) {
 
   let rendered = 0;
   for (const hunk of file.diff?.hunks || []) {
-    const hunkLines = hunk.lines || [];
+    const hunkLines = filterRenderableLines(hunk.lines);
     if (!hunkLines.length) continue;
     const slice = hunkLines;
     const limited = rendered + slice.length > lineBudget;
@@ -241,6 +280,7 @@ export function renderFileDiff(file, options) {
       hunkBar.append(icon('chevron-down', 'dm-icon hunk-chevron'), el('code', 'diff-hunk-range', hunkMeta));
       const body = el('div', 'diff-body');
       body.append(renderUnifiedLines(file, visible, mode, ctx, hljs, language, wrapLines));
+      attachHunkCollapse(hunkBar, body);
       block.append(hunkBar, body);
       bodyWrap.append(block);
     }
