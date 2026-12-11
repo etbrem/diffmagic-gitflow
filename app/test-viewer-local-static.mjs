@@ -27,6 +27,9 @@ check(localViewer.includes('startLocalViewer'), 'start-local', 'local viewer boo
 check(localViewer.includes('/api/runs'), 'local-runs-list', 'loads runs from local API');
 check(viewerHtml.includes('startLocalViewer'), 'viewer-html', 'viewer entry uses local mode');
 check(indexHtml.includes('probeLocalServer'), 'index-redirect', 'index probes and redirects locally');
+check(!indexHtml.includes('auth/'), 'index-no-github-sign-in', 'index page does not link to GitHub sign-in');
+check(serve.includes('_redirect("/viewer.html"'), 'serve-viewer-redirect', 'serve redirects site root to viewer.html');
+check(serve.includes('/auth"') || serve.includes("/auth/"), 'serve-auth-bypass', 'serve redirects legacy auth URLs to viewer');
 check(serve.includes('/api/config'), 'serve-config', 'serve exposes /api/config');
 check(serve.includes('do_POST'), 'serve-post', 'serve accepts POST /api/runs');
 check(serve.includes('RunQueue'), 'serve-queue', 'serve wires run queue');

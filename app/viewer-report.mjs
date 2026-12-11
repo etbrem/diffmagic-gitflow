@@ -165,7 +165,10 @@ export function createReportRenderer({ reportEl, getContext, sourceCache, client
     const shells = new Set();
     const closest = reportEl.closest?.('.viewer-shell');
     if (closest) shells.add(closest);
-    const appRoot = typeof document !== 'undefined' ? document.getElementById('app') : null;
+    const appRoot =
+      typeof document !== 'undefined' && typeof document.getElementById === 'function'
+        ? document.getElementById('app')
+        : null;
     if (appRoot) shells.add(appRoot);
     for (const shell of shells) {
       shell.classList.toggle('viewer-shell-wide', Boolean(on));

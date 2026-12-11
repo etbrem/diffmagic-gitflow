@@ -46,6 +46,7 @@ python3 scripts/test-stage-diffmagic-artifact.py
 python3 scripts/test-run-workflow-cache.py
 bash scripts/test-diffmagic-pipeline-offline.sh
 python3 scripts/test-serve-discovery.py
+python3 scripts/test-serve-viewer-routes.py
 python3 scripts/test-run-queue.py
 python3 scripts/test-repo-git-resolution.py
 python3 scripts/test-run-queue-defer.py

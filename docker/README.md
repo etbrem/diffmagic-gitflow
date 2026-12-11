@@ -57,7 +57,7 @@ docker run --rm --network=host -p 8080:8080 \
   diffmagic:local serve --host 0.0.0.0 --port 8080
 ```
 
-Open `http://127.0.0.1:8080/` (redirects to `viewer.html` in local mode). API reference: [API.md](API.md).
+Open `http://127.0.0.1:8080/` — `serve` responds with **302 → `/viewer.html`** (no GitHub sign-in; legacy `/auth/*` URLs redirect the same way). API reference: [API.md](API.md).
 
 Environment (see [API.md](API.md) for full list):
 

@@ -13,16 +13,24 @@
 </head>
 <body>
   <h1>Diffmagic report viewer</h1>
-  <p>Inspect semantic changes produced by a Diffmagic GitHub Actions workflow.</p>
-  <p><a href="auth/">Sign in with GitHub</a></p>
-  <p class="muted">Read-only access. Reports are retrieved directly from GitHub and rendered in your browser.</p>
+  <p>Inspect semantic changes from Diffmagic runs and workflow artifacts.</p>
+  <p><a href="viewer.html" id="open-viewer">Open report viewer</a></p>
+  <p class="muted" id="status">Checking for local Diffmagic serve…</p>
   <script type="module">
+    const status = document.getElementById('status');
+    const openLink = document.getElementById('open-viewer');
+    const target = '/viewer.html' + location.search + location.hash;
     try {
       const { probeLocalServer } = await import('./viewer-local-client.mjs');
-      if (await probeLocalServer('')) location.replace('/viewer.html');
+      if (await probeLocalServer('')) {
+        location.replace(target);
+      } else {
+        status.textContent = 'No local serve detected at /api/config. Use Diffmagic Docker serve or open viewer.html on a host that exposes the local API.';
+      }
     } catch {
-      /* gh-pages and other static hosts without /api/config keep the sign-in page */
+      status.textContent = 'Could not probe the local API. Open viewer.html when Diffmagic serve is running.';
     }
+    openLink.href = target;
   </script>
 </body>
 </html>

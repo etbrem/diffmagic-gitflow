@@ -72,6 +72,18 @@ class Handler(BaseHTTPRequestHandler):
         self.end_headers()
         self.wfile.write(body)
 
+    def _redirect(self, location: str, query: str = "") -> None:
+        target = location
+        if query:
+            target = f"{target}?{query}"
+        body = f"Redirecting to {target}\n".encode("utf-8")
+        self.send_response(302)
+        self.send_header("Location", target)
+        self.send_header("Content-Type", "text/plain; charset=utf-8")
+        self.send_header("Content-Length", str(len(body)))
+        self.end_headers()
+        self.wfile.write(body)
+
     def _handle_api_error(self, exc: ApiError) -> None:
         self._json_response(exc.code, {"error": exc.message})
 
@@ -231,7 +243,13 @@ class Handler(BaseHTTPRequestHandler):
             self.end_headers()
             self.wfile.write(content)
             return
-        rel = path.lstrip("/") or "index.html"
+        if path in ("/", "/index.html"):
+            self._redirect("/viewer.html", parsed.query)
+            return
+        if path == "/auth" or path.startswith("/auth/"):
+            self._redirect("/viewer.html", parsed.query)
+            return
+        rel = path.lstrip("/") or "viewer.html"
         if ".." in rel.split("/"):
             self.send_error(400)
             return
