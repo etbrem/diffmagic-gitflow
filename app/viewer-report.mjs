@@ -162,7 +162,7 @@ function pushUrlState(state, runId) {
   history.replaceState(null, '', next);
 }
 
-export function createReportRenderer({ reportEl, getContext, sourceCache, client }) {
+export function createReportRenderer({ reportEl, getContext, sourceCache, client, siteNav }) {
   let selected = 'all';
   let selectedFile = '';
   let viewMode = 'unified';
@@ -497,9 +497,6 @@ export function createReportRenderer({ reportEl, getContext, sourceCache, client
     const repo = data.manifest.input_references.source_repository;
     const beforeSha = data.manifest.input_references.before_sha;
     const afterSha = data.manifest.input_references.after_sha;
-    const appBar = el('header', 'report-app-bar');
-    const appBarMain = el('div', 'report-app-bar-main');
-    appBarMain.append(el('h1', 'report-repo', repo));
     const range = el('div', 'report-range revision-line');
     const beforeLink = el('a', '', shortSha(beforeSha));
     beforeLink.href = `https://github.com/${repo}/commit/${beforeSha}`;
@@ -510,14 +507,12 @@ export function createReportRenderer({ reportEl, getContext, sourceCache, client
     afterLink.target = '_blank';
     afterLink.rel = 'noopener noreferrer';
     range.append(beforeLink, el('span', '', ' … '), afterLink);
-    appBarMain.append(range);
     const chips = el('div', 'report-stat-chips');
     chips.append(
       statChip(data.manifest.input_references.statistics?.changed_paths ?? '—', 'files'),
       statChip(data.components.length, 'components'),
       statChip(data.resultSummary?.novelCount ?? '—', 'markers')
     );
-    appBarMain.append(chips);
     const headerActions = el('div', 'report-header-actions');
     headerActions.append(
       iconButton(leftCollapsed ? 'panel-left' : 'panel-left', {
@@ -540,7 +535,12 @@ export function createReportRenderer({ reportEl, getContext, sourceCache, client
         }
       })
     );
-    appBar.append(appBarMain, headerActions);
+    siteNav?.renderReport?.({
+      repo,
+      rangeEl: range,
+      chipsEl: chips,
+      actionsEl: headerActions
+    });
     const health = analysisHealthBanner(data);
 
     const sidebarSearch = el('input', 'report-search', '');
@@ -561,10 +561,15 @@ export function createReportRenderer({ reportEl, getContext, sourceCache, client
     if (narrowLayout && !leftCollapsed) workspace.classList.add('mobile-drawer-left-open');
     if (narrowLayout && !rightCollapsed) workspace.classList.add('mobile-drawer-right-open');
 
-    const leftExpandStrip = makeExpandStrip('left');
-    leftExpandStrip.classList.add('report-panel-left-strip');
-    const rightExpandStrip = makeExpandStrip('right');
-    rightExpandStrip.classList.add('report-panel-right-strip');
+    function desktopStrip(side, collapsed) {
+      const strip = collapsed
+        ? makeExpandStrip(side)
+        : el('span', `report-panel-${side}-strip report-panel-strip-empty`);
+      strip.classList.add(`report-panel-${side}-strip`);
+      return strip;
+    }
+    const leftExpandStrip = narrowLayout ? null : desktopStrip('left', leftCollapsed);
+    const rightExpandStrip = narrowLayout ? null : desktopStrip('right', rightCollapsed);
 
     const sidebar = el('aside', 'component-sidebar report-panel-left');
     const sidebarHead = el('div', 'panel-column-header');
@@ -793,7 +798,14 @@ export function createReportRenderer({ reportEl, getContext, sourceCache, client
       right.append(el('p', 'muted', 'Select a semantic component for node metadata and source excerpts.'));
     }
 
-    workspace.append(leftExpandStrip, sidebar, center, right, rightExpandStrip);
+    center.setAttribute('data-testid', 'diff-center');
+    sidebar.setAttribute('data-testid', 'panel-left');
+    right.setAttribute('data-testid', 'panel-right');
+    if (narrowLayout) {
+      workspace.append(center, sidebar, right);
+    } else {
+      workspace.append(leftExpandStrip, sidebar, center, right, rightExpandStrip);
+    }
 
     const raw = el('details', 'panel raw-details');
     raw.append(el('summary', '', 'Underlying details'));
@@ -816,7 +828,7 @@ export function createReportRenderer({ reportEl, getContext, sourceCache, client
       workspaceWrap.append(backdrop);
     }
     workspaceWrap.append(workspace);
-    reportEl.append(appBar, workspaceWrap, raw);
+    reportEl.append(workspaceWrap, raw);
     if (narrowLayout) reportEl.classList.add('report-app-mobile');
     else reportEl.classList.remove('report-app-mobile');
     setShellWide(true);

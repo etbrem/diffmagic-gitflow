@@ -36,14 +36,16 @@ const harness = (mobile = false) => `<!doctype html>
 </head>
 <body class="viewer-in-report">
   <div id="app" class="viewer-in-report">
-    <section class="report-app${mobile ? ' report-app-mobile' : ''}">
-      <header class="report-app-bar">
-        <h1 class="report-repo">demo/repo</h1>
+    <div class="viewer-shell viewer-in-report viewer-shell-wide">
+      <header class="viewer-site-nav" data-testid="site-nav">
+        <div class="viewer-site-nav-inner">
+          <a class="viewer-nav-brand" href="#">Diffmagic</a>
+        </div>
       </header>
+      <section class="report report-app${mobile ? ' report-app-mobile' : ''}">
       <div class="report-workspace-wrap">
         <section class="report-workspace report-workspace-three${mobile ? ' report-workspace-mobile' : ''} left-collapsed right-collapsed">
           <div class="diff-center panel-column">
-            <h2>All changes</h2>
             <div class="diff-toolbar-sticky"><button type="button">Unified</button></div>
             <div class="diff-scrollport">
               <div class="diff-panel">
@@ -77,6 +79,7 @@ const harness = (mobile = false) => `<!doctype html>
         </section>
       </div>
     </section>
+    </div>
   </div>
 </body>
 </html>`;
@@ -105,25 +108,26 @@ for (const { width, height, mobile } of [
   const page = await browser.newPage({ viewport: { width, height } });
   await page.goto(`${base}${mobile ? '?mobile=1' : ''}`, { waitUntil: 'load' });
   const metrics = await page.evaluate(() => {
-    const bar = document.querySelector('.report-app-bar');
+    const nav = document.querySelector('[data-testid="site-nav"]');
+    const diffCenter = document.querySelector('.diff-center');
     const toolbar = document.querySelector('.diff-toolbar-sticky');
     const scroll = document.querySelector('.diff-scrollport');
-    const barBottom = bar?.getBoundingClientRect().bottom ?? 0;
-    const toolbarTop = toolbar?.getBoundingClientRect().top ?? 0;
+    const navBottom = nav?.getBoundingClientRect().bottom ?? 0;
+    const diffTop = diffCenter?.getBoundingClientRect().top ?? 0;
     const scrollTop = scroll?.getBoundingClientRect().top ?? 0;
     const doc = document.documentElement.scrollWidth - document.documentElement.clientWidth;
     const lines = [...document.querySelectorAll('.diff-side-pane .diff-line')];
     const lineOverflows = lines.map(line => line.scrollWidth > line.clientWidth + 1);
     const split = document.querySelector('#split');
     return {
-      gapBarToToolbar: toolbarTop - barBottom,
+      gapNavToDiff: diffTop - navBottom,
       gapToolbarToScroll: scrollTop - (toolbar?.getBoundingClientRect().bottom ?? 0),
       docOverflow: doc,
       perLineOverflow: lineOverflows.some(Boolean),
       splitCanScroll: split ? split.scrollWidth > split.clientWidth : false
     };
   });
-  assert.ok(metrics.gapBarToToolbar < 48, `app bar → toolbar gap (${metrics.gapBarToToolbar}px)`);
+  assert.ok(metrics.gapNavToDiff < 8, `site nav → diff column gap (${metrics.gapNavToDiff}px)`);
   assert.ok(metrics.gapToolbarToScroll < 8, `toolbar → scrollport gap (${metrics.gapToolbarToScroll}px)`);
   assert.ok(metrics.docOverflow <= 1, 'no page horizontal overflow');
   assert.equal(metrics.perLineOverflow, false, 'split lines do not scroll individually');

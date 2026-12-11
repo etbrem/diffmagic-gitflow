@@ -4,6 +4,7 @@ import { button, el } from './viewer-dom.mjs';
 import { createLocalServerClient } from './viewer-local-client.mjs';
 import { icon } from './viewer-icons.mjs';
 import { iconButton, shortSha } from './viewer-ui.mjs';
+import { createSiteNav } from './viewer-nav.mjs';
 
 function repositoryFromManifest(manifest) {
   const fullName = manifest?.input_references?.source_repository || 'local/artifact';
@@ -36,12 +37,32 @@ export function startLocalViewer(options = {}) {
   const sourceCache = new Map();
 
   root.replaceChildren();
-  const shell = el('div', 'viewer-shell viewer-home');
-  const top = el('header', 'viewer-topbar');
-  const brand = el('div', 'viewer-brand');
-  brand.append(el('strong', '', 'Diffmagic'), el('span', 'muted', 'Local reports (Docker)'));
-  top.append(brand);
 
+  function goHome() {
+    report.classList.add('hidden');
+    report.classList.remove('report-app', 'report-app-mobile');
+    listPanel.classList.remove('hidden');
+    shell.classList.remove('viewer-shell-wide', 'viewer-in-report');
+    root.classList.remove('viewer-in-report');
+    document.body?.classList?.remove('viewer-in-report');
+    current = null;
+    siteNav.renderHome();
+    if (typeof history !== 'undefined' && typeof location !== 'undefined') {
+      const params = new URLSearchParams(location.search);
+      params.delete('run');
+      params.delete('component');
+      params.delete('file');
+      params.delete('line');
+      params.delete('view');
+      params.delete('q');
+      const q = params.toString();
+      history.replaceState(null, '', `${location.pathname}${q ? `?${q}` : ''}`);
+    }
+    setMessage('', 'info');
+  }
+
+  const siteNav = createSiteNav({ onHome: goHome });
+  const shell = el('div', 'viewer-shell viewer-home');
   const message = el('div', 'message');
   message.setAttribute('role', 'status');
   const listPanel = el('section', 'home-panel');
@@ -122,14 +143,15 @@ export function startLocalViewer(options = {}) {
   runsTableWrap.append(runsList);
 
   listPanel.append(runForm, runProgress, runsHeader, runsTableWrap);
-  shell.append(top, listPanel, message, report);
+  shell.append(siteNav.nav, listPanel, message, report);
   root.append(shell);
 
   const reportRenderer = createReportRenderer({
     reportEl: report,
     getContext: () => ({ current }),
     sourceCache,
-    client
+    client,
+    siteNav
   });
 
   function setMessage(text, type = 'info') {

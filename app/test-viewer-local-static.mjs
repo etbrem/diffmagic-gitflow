@@ -35,6 +35,7 @@ check(serve.includes('do_POST'), 'serve-post', 'serve accepts POST /api/runs');
 check(serve.includes('RunQueue'), 'serve-queue', 'serve wires run queue');
 check(localClient.includes('postRun'), 'client-post', 'local client can POST runs');
 check(localViewer.includes('submitRun'), 'local-submit', 'local viewer has run form');
+check(localViewer.includes('createSiteNav'), 'site-nav', 'local viewer mounts persistent site navigation');
 check(localViewer.includes('dataset.label'), 'local-runs-mobile-labels', 'run rows expose labels for narrow layouts');
 check(serve.includes('discover_runs'), 'serve-rescan', 'serve rescans data each request');
 check(artifact.includes('fetchLocalSource'), 'artifact-local-source', 'artifact fetch supports local server');
