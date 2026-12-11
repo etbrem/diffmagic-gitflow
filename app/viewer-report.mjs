@@ -11,6 +11,21 @@ import {
   splitFilePath,
   statChip
 } from './viewer-ui.mjs';
+import {
+  TABLET_LAYOUT_MAX_PX,
+  applyMobileDrawerExclusivity,
+  effectiveDiffViewMode,
+  isNarrowViewport,
+  narrowViewportDefaultPanels
+} from './viewer-layout.mjs';
+
+export {
+  MOBILE_LAYOUT_MAX_PX,
+  applyMobileDrawerExclusivity,
+  effectiveDiffViewMode,
+  isNarrowViewport,
+  narrowViewportDefaultPanels
+} from './viewer-layout.mjs';
 
 function mergeRanges(locations) {
   const grouped = new Map();
@@ -75,7 +90,12 @@ const TIP_STORAGE_KEY = 'diffmagic-report-tip-v1';
 function readPanelPrefs() {
   try {
     const raw = typeof localStorage !== 'undefined' ? localStorage.getItem(PANEL_STORAGE_KEY) : null;
-    if (!raw) return { left: false, right: false };
+    if (!raw) {
+      if (typeof window !== 'undefined' && isNarrowViewport(window.innerWidth)) {
+        return narrowViewportDefaultPanels();
+      }
+      return { left: false, right: false };
+    }
     const parsed = JSON.parse(raw);
     return {
       left: parsed?.left === true,
@@ -203,8 +223,22 @@ export function createReportRenderer({ reportEl, getContext, sourceCache, client
       focusOnDiff = false;
       panelSnapshot = null;
     }
+    const narrow = typeof window !== 'undefined' && isNarrowViewport(window.innerWidth);
     if (side === 'left') panels.left = !panels.left;
     if (side === 'right') panels.right = !panels.right;
+    if (narrow) {
+      const leftOpen = !panels.left;
+      const rightOpen = !panels.right;
+      if (side === 'left' && leftOpen) panels = applyMobileDrawerExclusivity(panels, 'left', true);
+      if (side === 'right' && rightOpen) panels = applyMobileDrawerExclusivity(panels, 'right', true);
+    }
+    persistPanels();
+    paintReport();
+  }
+
+  function closeMobileDrawers() {
+    panels.left = true;
+    panels.right = true;
     persistPanels();
     paintReport();
   }
@@ -237,11 +271,13 @@ export function createReportRenderer({ reportEl, getContext, sourceCache, client
   }
 
   function effectiveViewMode(leftCollapsed, rightCollapsed) {
-    if (viewMode !== 'split') return 'unified';
-    if (typeof window !== 'undefined' && window.innerWidth < 1100 && !leftCollapsed && !rightCollapsed) {
-      return 'unified';
-    }
-    return 'split';
+    const width = typeof window !== 'undefined' ? window.innerWidth : TABLET_LAYOUT_MAX_PX + 1;
+    return effectiveDiffViewMode({
+      viewMode,
+      width,
+      leftCollapsed,
+      rightCollapsed
+    });
   }
 
   function attachResizeRepaint() {
@@ -489,9 +525,14 @@ export function createReportRenderer({ reportEl, getContext, sourceCache, client
       paintReport();
     });
 
+    const narrowLayout =
+      typeof window !== 'undefined' && isNarrowViewport(window.innerWidth);
     const workspace = el('section', 'report-workspace report-workspace-three');
+    if (narrowLayout) workspace.classList.add('report-workspace-mobile');
     if (leftCollapsed) workspace.classList.add('left-collapsed');
     if (rightCollapsed) workspace.classList.add('right-collapsed');
+    if (narrowLayout && !leftCollapsed) workspace.classList.add('mobile-drawer-left-open');
+    if (narrowLayout && !rightCollapsed) workspace.classList.add('mobile-drawer-right-open');
 
     const leftExpandStrip = makeExpandStrip('left');
     leftExpandStrip.classList.add('report-panel-left-strip');
@@ -744,8 +785,17 @@ export function createReportRenderer({ reportEl, getContext, sourceCache, client
 
     const workspaceWrap = el('div', 'report-workspace-wrap');
     if (health) workspaceWrap.append(health);
+    if (narrowLayout && (!leftCollapsed || !rightCollapsed)) {
+      const backdrop = button('', 'report-drawer-backdrop');
+      backdrop.type = 'button';
+      backdrop.setAttribute('aria-label', 'Close side panels');
+      backdrop.addEventListener('click', () => closeMobileDrawers());
+      workspaceWrap.append(backdrop);
+    }
     workspaceWrap.append(workspace);
     reportEl.append(appBar, workspaceWrap, raw);
+    if (narrowLayout) reportEl.classList.add('report-app-mobile');
+    else reportEl.classList.remove('report-app-mobile');
     setShellWide(true);
     applyUrl();
     const scrollToJump = () => {

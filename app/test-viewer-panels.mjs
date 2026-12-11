@@ -21,5 +21,7 @@ assert.match(css, /\.diff-scrollport/);
 assert.match(report, /toggleFocusOnDiff/);
 assert.match(report, /panelSnapshot/);
 assert.match(report, /makeExpandStrip/);
+assert.match(css, /\.report-drawer-backdrop/);
+assert.match(report, /closeMobileDrawers/);
 
 console.log('PASS test-viewer-panels.mjs');

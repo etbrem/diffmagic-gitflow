@@ -162,6 +162,7 @@ export function startLocalViewer(options = {}) {
     shell.classList.add('viewer-shell-wide', 'viewer-in-report');
     root.classList.add('viewer-in-report');
     root.classList.remove('viewer-shell');
+    document.body?.classList?.add('viewer-in-report');
   }
 
   async function loadRun(run) {
@@ -327,15 +328,22 @@ export function startLocalViewer(options = {}) {
         const rangeBtn = button(rangeText, 'button linkish runs-open', openRun);
         rangeBtn.type = 'button';
         rangeCell.append(rangeBtn);
-        const openBtn = button('Open', 'button secondary', openRun);
-        row.append(
-          repoCell,
-          rangeCell,
-          el('td', '', statusPill(run.status || 'done')),
-          el('td', 'muted', run.id),
-          el('td', 'muted', run.artifact_name || '—'),
-          el('td', '', openBtn)
-        );
+        const openBtn = button('Open', 'button secondary runs-open-action', openRun);
+        repoCell.dataset.label = 'Repository';
+        rangeCell.dataset.label = 'Range';
+        const statusCell = el('td', '');
+        statusCell.dataset.label = 'Status';
+        statusCell.append(statusPill(run.status || 'done'));
+        const idCell = el('td', 'muted');
+        idCell.dataset.label = 'Run id';
+        idCell.textContent = run.id;
+        const artifactCell = el('td', 'muted');
+        artifactCell.dataset.label = 'Artifact';
+        artifactCell.textContent = run.artifact_name || '—';
+        const actionCell = el('td', 'runs-row-action');
+        actionCell.dataset.label = 'Open';
+        actionCell.append(openBtn);
+        row.append(repoCell, rangeCell, statusCell, idCell, artifactCell, actionCell);
         runsBody.append(row);
       }
       setMessage(`Found ${runs.length} run(s).`, 'success');
