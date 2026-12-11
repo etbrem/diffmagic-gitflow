@@ -8,7 +8,7 @@ ARG MCP_VERSION=1.30.0
 
 FROM docker.io/library/eclipse-temurin:21-jdk-jammy AS builder
 ARG DIFFTASTIC_SHA JAVA_SHA MAVEN_VERSION RUST_VERSION NETWORKX_VERSION
-COPY pom.xml /src/pom.xml
+COPY misc/files/pom.xml /src/pom.xml
 ENV DEBIAN_FRONTEND=noninteractive
 RUN apt-get update && apt-get install -y --no-install-recommends \
     build-essential pkg-config libssl-dev curl ca-certificates git python3 python3-pip \
@@ -87,7 +87,7 @@ RUN useradd --create-home --uid 10001 diffmagic || true
 COPY --from=builder /build/maven /opt/diffmagic/Diffmagic/runtime/apache-maven-3.8.7
 COPY --from=builder /build/python-site /opt/diffmagic/Diffmagic/runtime/python-site-packages
 COPY --from=builder /build/install/Diffmagic /opt/diffmagic/Diffmagic
-COPY pom.xml /opt/diffmagic/pom.xml
+COPY misc/files/pom.xml /opt/diffmagic/pom.xml
 COPY scripts /opt/diffmagic/scripts
 ARG APP_CACHE_BUST=0
 COPY app /opt/diffmagic/app

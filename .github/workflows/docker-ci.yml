@@ -6,7 +6,7 @@ on:
       - docker/**
       - scripts/**
       - app/**
-      - pom.xml
+      - misc/files/pom.xml
       - install.sh
       - docker-compose.yml
       - .github/workflows/docker-ci.yml
@@ -18,7 +18,7 @@ on:
       - docker/**
       - scripts/**
       - app/**
-      - pom.xml
+      - misc/files/pom.xml
       - install.sh
       - docker-compose.yml
       - .github/workflows/docker-ci.yml

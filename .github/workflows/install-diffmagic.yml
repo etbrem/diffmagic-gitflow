@@ -22,7 +22,7 @@ on:
         default: ""
   push:
     paths:
-      - "pom.xml"
+      - "misc/files/pom.xml"
       - ".github/workflows/install-diffmagic.yml"
       - "scripts/stage-diffmagic-artifact.sh"
       - "scripts/test-stage-diffmagic-artifact.py"
@@ -67,14 +67,14 @@ jobs:
           persist-credentials: false
           sparse-checkout: |
             scripts
-            pom.xml
+            misc/files
 
       - name: Verify central Maven build input
         env:
           CENTRAL_SHA: ${{ job.workflow_sha }}
         run: |
           set -euo pipefail
-          test -s .diffmagic-central/pom.xml
+          test -s .diffmagic-central/misc/files/pom.xml
           test -s .diffmagic-central/scripts/materialize.py
           test -s .diffmagic-central/scripts/stage-diffmagic-artifact.sh
           test -s .diffmagic-central/scripts/diffmagic-pipeline.sh
@@ -86,7 +86,7 @@ jobs:
         uses: actions/cache@v4
         with:
           path: |
-            .diffmagic-central/pom.xml
+            .diffmagic-central/misc/files/pom.xml
             .diffmagic-central/scripts/materialize.py
             .diffmagic-central/scripts/stage-diffmagic-artifact.sh
             .diffmagic-central/scripts/diffmagic-pipeline.sh
@@ -99,7 +99,7 @@ jobs:
           distribution: temurin
           java-version: "21"
           cache: maven
-          cache-dependency-path: .diffmagic-central/pom.xml
+          cache-dependency-path: .diffmagic-central/misc/files/pom.xml
 
       # Cache the user-space runtime toolchain as well as compiled products.
       # The compare workflow restores this exact cache and does not use apt.
@@ -278,7 +278,7 @@ jobs:
           path: |
             Diffmagic/diffmagic/diffmagicmaven/target/classes
             Diffmagic/diffmagic/diffmagicmaven/cp.txt
-          key: ${{ runner.os }}-maven-build-v1-java-21-${{ hashFiles('.diffmagic-central/pom.xml') }}-${{ hashFiles('.diffmagic-central/pom.xml') }}-537c593de0d0445b8209e0d117db79f6dbcf4dcaf9ccc11d5aa6fcb7cb4f2dde-${{ hashFiles('.diffmagic-central/pom.xml') }}--${{ steps.source.outputs.java_revision }}-${{ steps.maven.outputs.version }}
+          key: ${{ runner.os }}-maven-build-v1-java-21-${{ hashFiles('.diffmagic-central/misc/files/pom.xml') }}-${{ hashFiles('.diffmagic-central/misc/files/pom.xml') }}-537c593de0d0445b8209e0d117db79f6dbcf4dcaf9ccc11d5aa6fcb7cb4f2dde-${{ hashFiles('.diffmagic-central/misc/files/pom.xml') }}--${{ steps.source.outputs.java_revision }}-${{ steps.maven.outputs.version }}
 
       - name: Build Java/Maven outputs on cache miss
         if: steps.maven-cache.outputs.cache-hit != 'true'
@@ -294,8 +294,8 @@ jobs:
           git -C "$repo" fetch --depth=1 origin "$SOURCE_REVISION"
           git -C "$repo" checkout --detach FETCH_HEAD
           test "$(git -C "$repo" rev-parse HEAD)" = "$SOURCE_REVISION"
-          install -D -m 0644 "$GITHUB_WORKSPACE/.diffmagic-central/pom.xml" "$repo/diffmagicmaven/pom.xml"
-          cmp "$GITHUB_WORKSPACE/.diffmagic-central/pom.xml" "$repo/diffmagicmaven/pom.xml"
+          install -D -m 0644 "$GITHUB_WORKSPACE/.diffmagic-central/misc/files/pom.xml" "$repo/diffmagicmaven/pom.xml"
+          cmp "$GITHUB_WORKSPACE/.diffmagic-central/misc/files/pom.xml" "$repo/diffmagicmaven/pom.xml"
           cd "$repo/diffmagicmaven"
           mvn -B -q package dependency:build-classpath -Dmdep.outputFile=cp.txt
 
@@ -535,7 +535,7 @@ jobs:
           path: |
             Diffmagic/diffmagic/diffmagicmaven/target/classes
             Diffmagic/diffmagic/diffmagicmaven/cp.txt
-          key: ${{ runner.os }}-maven-build-v1-java-21-${{ hashFiles('pom.xml') }}-${{ hashFiles('pom.xml') }}-537c593de0d0445b8209e0d117db79f6dbcf4dcaf9ccc11d5aa6fcb7cb4f2dde-${{ hashFiles('pom.xml') }}--${{ steps.source-revisions.outputs.java_revision }}-${{ steps.maven-version.outputs.version }}
+          key: ${{ runner.os }}-maven-build-v1-java-21-${{ hashFiles('misc/files/pom.xml') }}-${{ hashFiles('misc/files/pom.xml') }}-537c593de0d0445b8209e0d117db79f6dbcf4dcaf9ccc11d5aa6fcb7cb4f2dde-${{ hashFiles('misc/files/pom.xml') }}--${{ steps.source-revisions.outputs.java_revision }}-${{ steps.maven-version.outputs.version }}
 
       - name: Report Maven build-cache result
         env:
@@ -569,8 +569,8 @@ jobs:
 
       - name: Install authoritative Maven POM
         run: |
-          install -D -m 0644 "$GITHUB_WORKSPACE/pom.xml" "$GITHUB_WORKSPACE/Diffmagic/diffmagic/diffmagicmaven/pom.xml"
-          cmp "$GITHUB_WORKSPACE/pom.xml" "$GITHUB_WORKSPACE/Diffmagic/diffmagic/diffmagicmaven/pom.xml"
+          install -D -m 0644 "$GITHUB_WORKSPACE/misc/files/pom.xml" "$GITHUB_WORKSPACE/Diffmagic/diffmagic/diffmagicmaven/pom.xml"
+          cmp "$GITHUB_WORKSPACE/misc/files/pom.xml" "$GITHUB_WORKSPACE/Diffmagic/diffmagic/diffmagicmaven/pom.xml"
 
       - name: Build Java/Maven project
         if: steps.maven-build-cache.outputs.cache-hit != 'true'

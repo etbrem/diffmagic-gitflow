@@ -142,7 +142,7 @@ def main() -> None:
         "Diffmagic/difftastic_for_diffmagic/diffmagic.sh",
         "Diffmagic/diffmagic/novel_components.py",
         "Diffmagic/diffmagic/precompute_diffs.py",
-        ".diffmagic-central/pom.xml",
+        ".diffmagic-central/misc/files/pom.xml",
         ".diffmagic-central/scripts/materialize.py",
         ".diffmagic-central/scripts/stage-diffmagic-artifact.sh",
         ".diffmagic-central/scripts/diffmagic-pipeline.sh",
@@ -185,7 +185,7 @@ def main() -> None:
                               text=True, stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
         assert miss.returncode != 0 and "central support cache miss" in miss.stdout
         for relative in (
-            ".diffmagic-central/pom.xml",
+            ".diffmagic-central/misc/files/pom.xml",
             ".diffmagic-central/scripts/materialize.py",
             ".diffmagic-central/scripts/stage-diffmagic-artifact.sh",
             ".diffmagic-central/scripts/diffmagic-pipeline.sh",
@@ -264,7 +264,7 @@ def main() -> None:
         result = run_gate(gate, repo, sha)
         assert result.returncode != 0 and message in result.stdout, (repo, sha, result.stdout)
     assert run_gate(gate, good_repo, good_sha).returncode == 0
-    for needle in (".diffmagic-central/pom.xml", "job.workflow_sha"):
+    for needle in (".diffmagic-central/misc/files/pom.xml", "job.workflow_sha"):
         assert needle in run_workflow, needle
     assert "persist-credentials: false" in install_workflow
     assert "actions/checkout@v4" not in run_workflow, "comparison should restore central support from cache, not check it out"

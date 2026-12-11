@@ -75,7 +75,7 @@ jobs:
         uses: actions/cache@v4
         with:
           path: |
-            .diffmagic-central/pom.xml
+            .diffmagic-central/misc/files/pom.xml
             .diffmagic-central/scripts/materialize.py
             .diffmagic-central/scripts/stage-diffmagic-artifact.sh
             .diffmagic-central/scripts/diffmagic-pipeline.sh
@@ -92,7 +92,7 @@ jobs:
             echo "::error::Pinned central support cache miss. Run the explicit cache-preparation workflow for this repository; comparison will not check out or fetch central support files."
             exit 1
           fi
-          test -s .diffmagic-central/pom.xml
+          test -s .diffmagic-central/misc/files/pom.xml
           test -s .diffmagic-central/scripts/materialize.py
           test -s .diffmagic-central/scripts/stage-diffmagic-artifact.sh
           test -s .diffmagic-central/scripts/diffmagic-pipeline.sh
@@ -141,7 +141,7 @@ jobs:
           distribution: temurin
           java-version: "21"
           cache: maven
-          cache-dependency-path: .diffmagic-central/pom.xml
+          cache-dependency-path: .diffmagic-central/misc/files/pom.xml
 
       - name: Resolve runtime dependency identity
         id: runtime
@@ -259,7 +259,7 @@ jobs:
           path: |
             Diffmagic/diffmagic/diffmagicmaven/target/classes
             Diffmagic/diffmagic/diffmagicmaven/cp.txt
-          key: ${{ runner.os }}-maven-build-v1-java-21-${{ hashFiles('.diffmagic-central/pom.xml') }}-${{ hashFiles('.diffmagic-central/pom.xml') }}-537c593de0d0445b8209e0d117db79f6dbcf4dcaf9ccc11d5aa6fcb7cb4f2dde-${{ hashFiles('.diffmagic-central/pom.xml') }}--${{ steps.source.outputs.java_revision }}-${{ steps.maven.outputs.version }}
+          key: ${{ runner.os }}-maven-build-v1-java-21-${{ hashFiles('.diffmagic-central/misc/files/pom.xml') }}-${{ hashFiles('.diffmagic-central/misc/files/pom.xml') }}-537c593de0d0445b8209e0d117db79f6dbcf4dcaf9ccc11d5aa6fcb7cb4f2dde-${{ hashFiles('.diffmagic-central/misc/files/pom.xml') }}--${{ steps.source.outputs.java_revision }}-${{ steps.maven.outputs.version }}
 
       - name: Fail clearly if compiled-product caches are unavailable
         env:
@@ -293,8 +293,8 @@ jobs:
 
       - name: Install authoritative root POM
         run: |
-          install -D -m 0644 "$GITHUB_WORKSPACE/.diffmagic-central/pom.xml" Diffmagic/diffmagic/diffmagicmaven/pom.xml
-          cmp .diffmagic-central/pom.xml Diffmagic/diffmagic/diffmagicmaven/pom.xml
+          install -D -m 0644 "$GITHUB_WORKSPACE/.diffmagic-central/misc/files/pom.xml" Diffmagic/diffmagic/diffmagicmaven/pom.xml
+          cmp .diffmagic-central/misc/files/pom.xml Diffmagic/diffmagic/diffmagicmaven/pom.xml
 
       - name: Materialize requested LHS and RHS inputs
         id: materialize

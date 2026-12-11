@@ -21,7 +21,7 @@ docker pull ghcr.io/etbrem/diffmagic-gitflow:latest
 
 `install.sh` picks Docker or Podman, passes `--network host` to `podman build` automatically, waits for `/healthz`, and only passes `PUID`/`PGID` when you export them (otherwise the entrypoint adopts the owner of `/data`, else 10001). It skips `--restart` under rootless Podman, where restart policies need `systemctl --user enable podman-restart`.
 
-Image tags are published by `.github/workflows/publish-image.yml` on `main` pushes touching `docker/`, `app/`, `scripts/` or `pom.xml`: `latest`, `main`, `sha-<full sha>`, and `vX.Y.Z` for git tags (`linux/amd64` only). If the pull gets `denied`/`unauthorized`, set the package visibility to public (Packages → diffmagic-gitflow → Package settings) — for a public repository the token-published package should already be public.
+Image tags are published by `.github/workflows/publish-image.yml` on `main` pushes touching `docker/`, `app/`, `scripts/` or `misc/files/pom.xml`: `latest`, `main`, `sha-<full sha>`, and `vX.Y.Z` for git tags (`linux/amd64` only). If the pull gets `denied`/`unauthorized`, set the package visibility to public (Packages → diffmagic-gitflow → Package settings) — for a public repository the token-published package should already be public.
 
 `serve` installs SIGTERM/SIGINT handlers, so `docker stop` / `compose down` exit 0 in about a second instead of waiting out the grace period for a SIGKILL.
 
