@@ -29,6 +29,30 @@ def _tool_error(exc: Exception) -> dict[str, Any]:
     return {"error": str(exc), "code": 500}
 
 
+def _http_bearer(mcp: FastMCP) -> tuple[bool, str | None]:
+    """(over_http, bearer) for the current call; stdio has no HTTP transport identity."""
+    try:
+        request_context = mcp.get_context().request_context
+    except Exception:  # noqa: BLE001
+        return False, None
+    request = getattr(request_context, "request", None)
+    if request is None:
+        return False, None
+    headers = getattr(request, "headers", None)
+    value = headers.get("authorization", "") if hasattr(headers, "get") else ""
+    if isinstance(value, str) and value.lower().startswith("bearer "):
+        return True, value[7:].strip()
+    return True, None
+
+
+def _authorize(mcp: FastMCP, service: ApiService, *, for_write: bool = False) -> None:
+    """Enforce DIFFMAGIC_API_KEY on streamable HTTP calls (stdio is trusted)."""
+    over_http, bearer = _http_bearer(mcp)
+    if not over_http:
+        return
+    service.check_auth(bearer, for_write=for_write)
+
+
 def build_mcp(service: ApiService, *, host: str = "127.0.0.1", port: int = 8091) -> FastMCP:
     mcp = FastMCP(
         "diffmagic",
@@ -57,6 +81,7 @@ def build_mcp(service: ApiService, *, host: str = "127.0.0.1", port: int = 8091)
     ) -> dict:
         """Enqueue a public-repo diff run (dedupe honored). Optional single commit infers its parent as before."""
         try:
+            _authorize(mcp, service, for_write=True)
             return service.start_run(
                 repo_url, before, after, commit=commit, client_key="mcp"
             )
@@ -67,6 +92,7 @@ def build_mcp(service: ApiService, *, host: str = "127.0.0.1", port: int = 8091)
     def get_run(run_id: str) -> dict:
         """Return run status and optional log tail."""
         try:
+            _authorize(mcp, service)
             return service.get_run(run_id)
         except Exception as exc:  # noqa: BLE001
             return _tool_error(exc)
@@ -75,6 +101,7 @@ def build_mcp(service: ApiService, *, host: str = "127.0.0.1", port: int = 8091)
     def wait_for_run(run_id: str, timeout_sec: int = 3600) -> dict:
         """Block until run is done/failed or timeout."""
         try:
+            _authorize(mcp, service)
             return service.wait_for_run(run_id, timeout_sec=timeout_sec)
         except Exception as exc:  # noqa: BLE001
             return _tool_error(exc)
@@ -83,6 +110,7 @@ def build_mcp(service: ApiService, *, host: str = "127.0.0.1", port: int = 8091)
     def list_runs(limit: int = 20) -> dict:
         """List recent and active runs."""
         try:
+            _authorize(mcp, service)
             return {"runs": service.list_runs(limit=limit)}
         except Exception as exc:  # noqa: BLE001
             return _tool_error(exc)
@@ -91,6 +119,7 @@ def build_mcp(service: ApiService, *, host: str = "127.0.0.1", port: int = 8091)
     def get_results(run_id: str) -> dict:
         """Manifest, output summaries, and HTTP/resource links for a completed run."""
         try:
+            _authorize(mcp, service)
             return service.get_results(run_id)
         except Exception as exc:  # noqa: BLE001
             return _tool_error(exc)
@@ -99,6 +128,7 @@ def build_mcp(service: ApiService, *, host: str = "127.0.0.1", port: int = 8091)
     def get_file(run_id: str, path: str) -> dict:
         """Read one artifact output (outputs/*, manifest.json) with size cap."""
         try:
+            _authorize(mcp, service)
             return service.get_output_file(run_id, path)
         except Exception as exc:  # noqa: BLE001
             return _tool_error(exc)
@@ -107,6 +137,7 @@ def build_mcp(service: ApiService, *, host: str = "127.0.0.1", port: int = 8091)
     def get_briefing(run_id: str, max_components: int = 8) -> dict:
         """Compact semantic briefing for a completed run: batches, before/after locations, coverage."""
         try:
+            _authorize(mcp, service)
             return service.get_semantic_briefing(run_id, limit=max_components)
         except Exception as exc:  # noqa: BLE001
             return _tool_error(exc)
@@ -120,6 +151,7 @@ def build_mcp(service: ApiService, *, host: str = "127.0.0.1", port: int = 8091)
     ) -> dict:
         """Paginated change-batch inventory; kind is add, delete or rename (empty = all)."""
         try:
+            _authorize(mcp, service)
             return service.list_semantic_components(
                 run_id, kind=component_kind or None, offset=offset, limit=limit
             )
@@ -130,6 +162,7 @@ def build_mcp(service: ApiService, *, host: str = "127.0.0.1", port: int = 8091)
     def get_component(run_id: str, ref: str) -> dict:
         """One change batch: members, relations, per-side scored nodes, location coverage."""
         try:
+            _authorize(mcp, service)
             return service.get_semantic_component(run_id, ref)
         except Exception as exc:  # noqa: BLE001
             return _tool_error(exc)

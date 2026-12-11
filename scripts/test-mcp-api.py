@@ -74,6 +74,43 @@ def test_auth_and_get_results() -> None:
         assert "diffmagic-demo" in uri_text
 
 
+def test_mcp_server_http_auth() -> None:
+    """Streamable HTTP must enforce DIFFMAGIC_API_KEY; stdio stays trusted."""
+    try:
+        import mcp_server
+    except SystemExit:
+        print("skip mcp http auth test: mcp package missing")
+        return
+
+    import dataclasses
+    from types import SimpleNamespace
+
+    class _FakeMCP:
+        def __init__(self, request):
+            self._request = request
+
+        def get_context(self):
+            return SimpleNamespace(request_context=SimpleNamespace(request=self._request))
+
+    with tempfile.TemporaryDirectory() as temp:
+        cfg = dataclasses.replace(_cfg(), get_requires_api_key=True)
+        api = ApiService(Path(temp), cfg)
+        cases = (
+            (_FakeMCP(SimpleNamespace(headers={})), 401),
+            (_FakeMCP(SimpleNamespace(headers={"authorization": "Bearer nope"})), 401),
+        )
+        for fake, expected in cases:
+            try:
+                mcp_server._authorize(fake, api)
+                raise AssertionError("expected 401")
+            except ApiError as exc:
+                assert exc.code == expected
+        mcp_server._authorize(
+            _FakeMCP(SimpleNamespace(headers={"authorization": "Bearer secret"})), api
+        )
+        mcp_server._authorize(_FakeMCP(None), api)  # stdio
+
+
 def test_list_runs_limit() -> None:
     with tempfile.TemporaryDirectory() as temp:
         data = Path(temp)
@@ -83,6 +120,7 @@ def test_list_runs_limit() -> None:
 
 def main() -> None:
     test_auth_and_get_results()
+    test_mcp_server_http_auth()
     test_list_runs_limit()
     print("mcp api tests passed")
 
