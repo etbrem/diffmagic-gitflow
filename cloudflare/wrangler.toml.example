@@ -1,0 +1,9 @@
+name = "diffmagic-oauth-exchange"
+main = "src/index.js"
+compatibility_date = "2026-12-09"
+
+# Replace this with the exact origin serving the GitHub Pages app.
+# For a project site, the origin is https://<owner>.github.io (no repository path).
+[vars]
+GITHUB_CLIENT_ID = "REPLACE_WITH_GITHUB_APP_CLIENT_ID"
+ALLOWED_ORIGIN = "https://<owner>.github.io"

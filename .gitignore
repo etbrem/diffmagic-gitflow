@@ -1,0 +1,2 @@
+# Local Cloudflare Wrangler configuration (contains deployment-specific values)
+cloudflare/wrangler.toml
