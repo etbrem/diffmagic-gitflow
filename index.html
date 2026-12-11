@@ -5,16 +5,120 @@
   <meta name="viewport" content="width=device-width,initial-scale=1">
   <meta name="referrer" content="no-referrer">
   <title>Diffmagic report viewer</title>
+  <link rel="stylesheet" href="./viewer.css?v=4804b486c024c9bded8c691eb0cd84fc6eaa39da">
   <style>
-    body { font: 15px/1.5 system-ui,sans-serif; max-width: 52rem; margin: 3rem auto; padding: 0 1rem; color: CanvasText; background: Canvas; }
-    a { color: #2563eb; }
-    .muted { color: GrayText; }
+    .entry-screen { max-width: 52rem; margin: 3rem auto; padding: 0 1rem; }
+    .entry-actions { display:flex; gap:.7rem; align-items:center; flex-wrap:wrap; margin-top:1.5rem; }
+    .entry-screen a { color: #2563eb; }
+    .entry-screen .muted { color: GrayText; }
   </style>
 </head>
 <body>
-  <h1>Diffmagic report viewer</h1>
-  <p>Inspect semantic changes produced by a Diffmagic GitHub Actions workflow.</p>
-  <p><a href="auth/">Sign in with GitHub</a></p>
-  <p class="muted">Read-only access. Reports are retrieved directly from GitHub and rendered in your browser.</p>
+  <main id="app" class="entry-screen" aria-live="polite">
+    <p class="muted">Checking your GitHub session…</p>
+  </main>
+  <script type="module">
+    import { loadAuthSession, clearAuthSession } from './auth/session.mjs';
+
+    const root = document.getElementById('app');
+
+    function showSignIn(message = '') {
+      root.className = 'entry-screen';
+      root.replaceChildren();
+      const heading = document.createElement('h1');
+      heading.textContent = 'Diffmagic report viewer';
+      const intro = document.createElement('p');
+      intro.textContent = 'Inspect semantic changes produced by a Diffmagic GitHub Actions workflow.';
+      root.append(heading, intro);
+      if (message) {
+        const notice = document.createElement('p');
+        notice.className = 'muted';
+        notice.textContent = message;
+        root.append(notice);
+      }
+      const link = document.createElement('a');
+      link.href = './auth/';
+      link.textContent = 'Sign in with GitHub';
+      root.append(link);
+      const note = document.createElement('p');
+      note.className = 'muted';
+      note.textContent = 'Read-only report access. Your sign-in is retained for reloads in this tab and expires with the GitHub access token.';
+      root.append(note);
+    }
+
+    function showRetry(message) {
+      root.className = 'entry-screen';
+      root.replaceChildren();
+      const heading = document.createElement('h1');
+      heading.textContent = 'Unable to verify your GitHub session';
+      const detail = document.createElement('p');
+      detail.textContent = message;
+      const retry = document.createElement('button');
+      retry.className = 'button secondary';
+      retry.textContent = 'Retry';
+      retry.addEventListener('click', bootstrap);
+      root.append(heading, detail, retry);
+    }
+
+    async function bootstrap() {
+      const session = loadAuthSession();
+      if (!session) {
+        showSignIn();
+        return;
+      }
+
+      root.className = 'entry-screen';
+      root.replaceChildren();
+      const loading = document.createElement('p');
+      loading.className = 'muted';
+      loading.textContent = 'Restoring your GitHub session…';
+      root.append(loading);
+
+      let response;
+      try {
+        response = await fetch('https://api.github.com/user', {
+          headers: {
+            Accept: 'application/vnd.github+json',
+            'X-GitHub-Api-Version': '2022-11-28',
+            Authorization: `Bearer ${session.accessToken}`
+          }
+        });
+      } catch {
+        showRetry('GitHub could not be reached. Your saved session has been kept; retry when the connection is available.');
+        return;
+      }
+
+      if (response.status === 401) {
+        clearAuthSession();
+        showSignIn('Your GitHub session has expired or been revoked. Sign in again to continue.');
+        return;
+      }
+      if (!response.ok) {
+        showRetry(`GitHub session verification failed (${response.status}). Your saved session has been kept.`);
+        return;
+      }
+
+      try {
+        const user = await response.json();
+        const { startViewer } = await import('./viewer.js?v=f5c56a68d49ebce6f8b4c2a11a167d1fbd221819');
+        startViewer(session.accessToken, {
+          root,
+          userLogin: typeof user.login === 'string' ? user.login : '',
+          onSignOut: () => {
+            clearAuthSession();
+            location.assign('./');
+          },
+          onUnauthorized: () => {
+            clearAuthSession();
+            location.assign('./');
+          }
+        });
+      } catch {
+        showRetry('The Diffmagic viewer could not be initialized. Your saved session has been kept; reload to retry.');
+      }
+    }
+
+    bootstrap();
+  </script>
 </body>
 </html>
