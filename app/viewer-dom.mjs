@@ -16,9 +16,18 @@ export function el(tag, className, ...children) {
   return node;
 }
 
-export function button(label, className, handler) {
+export function button(label, className, handler, { toggle = false, pressed = false } = {}) {
   const node = el('button', className, label);
   node.type = 'button';
-  if (typeof handler === 'function') node.addEventListener('click', handler);
+  if (toggle) {
+    node.classList.add('button-toggle');
+    node.setAttribute('aria-pressed', pressed ? 'true' : 'false');
+  }
+  if (typeof handler === 'function') {
+    node.addEventListener('click', event => {
+      handler(event);
+      if (!toggle) event?.currentTarget?.blur?.();
+    });
+  }
   return node;
 }

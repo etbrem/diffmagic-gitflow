@@ -16,7 +16,10 @@ class FakeElement {
       toggle(t, on) { on === false ? this.remove(t) : this.add(t); }
     };
     this.listeners = {};
+    this.attributes = {};
   }
+  setAttribute(name, value) { this.attributes[name] = value; }
+  getAttribute(name) { return this.attributes[name]; }
   append(...children) {
     for (const child of children) {
       this.children.push(typeof child === 'string' ? new FakeText(child) : child);
@@ -24,6 +27,8 @@ class FakeElement {
   }
   replaceChildren() { this.children = []; }
   addEventListener(type, handler) { this.listeners[type] = handler; }
+  blur() {}
+  get isConnected() { return true; }
   get textContent() {
     return (this.children || []).map(child => child.textContent ?? '').join('');
   }
@@ -149,11 +154,24 @@ function makeRenderer(reportData) {
   assert.match(rendered, /Additions \(1\)/, 'component group rendered');
   const miscButton = findButtons(reportEl).find(btn => collectText(btn).includes('Miscellaneous'));
   assert.ok(miscButton, 'misc filter control exists');
-  miscButton.listeners.click();
+  miscButton.listeners.click({ currentTarget: miscButton });
   assert.match(collectText(reportEl), /Miscellaneous \/ unassigned/, 'misc selection updates heading');
   const allButton = findButtons(reportEl).find(btn => collectText(btn).startsWith('Show all changes'));
-  allButton.listeners.click();
+  allButton.listeners.click({ currentTarget: allButton });
   assert.match(collectText(reportEl), /All changes/, 'all-changes selection updates detail heading');
+  const componentButton = findButtons(reportEl).find(btn => collectText(btn) === 'DemoType.run');
+  componentButton.listeners.click({ currentTarget: componentButton });
+  const activeChoices = findButtons(reportEl).filter(
+    btn => btn.className.includes('component-choice') && btn.className.includes('active')
+  );
+  assert.equal(activeChoices.length, 1, 'exactly one sidebar choice is active after component selection');
+  const allButtonAgain = findButtons(reportEl).find(btn => collectText(btn).startsWith('Show all changes'));
+  allButtonAgain.listeners.click({ currentTarget: allButtonAgain });
+  const activeAfterAll = findButtons(reportEl).filter(
+    btn => btn.className.includes('component-choice') && btn.className.includes('active')
+  );
+  assert.equal(activeAfterAll.length, 1, 'show all leaves only the all-changes control active');
+  assert.ok(collectText(activeAfterAll[0]).startsWith('Show all changes'), 'all-changes control remains the active choice');
   console.log('PASS populated-report-filters');
 }
 
@@ -163,7 +181,7 @@ function makeRenderer(reportData) {
   renderer.renderReport();
   const componentButton = findButtons(reportEl).find(btn => collectText(btn) === 'DemoType.run');
   assert.ok(componentButton, 'component choice rendered');
-  componentButton.listeners.click();
+  componentButton.listeners.click({ currentTarget: componentButton });
   renderer.renderReport();
   const allButtonAfter = findButtons(reportEl).find(btn => collectText(btn).startsWith('Show all changes'));
   allButtonAfter.listeners.click();

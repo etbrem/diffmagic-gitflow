@@ -26,10 +26,17 @@ check(viewer.includes('Repository or run changed. Find artifacts again'), 'load-
 check(report.includes('componentSourceSequence'), 'report-source-sequence', 'component source panel ignores stale async fetches');
 check(report.includes('No AST node metadata was included'), 'report-empty-nodes', 'components without nodes show an explicit empty state');
 check(
-  viewerCss.includes('.diff-side-col .diff-line') && viewerCss.includes('minmax(0, 1fr)'),
+  viewerCss.includes('.diff-side-cell') && viewerCss.includes('overflow: hidden'),
   'split-diff-column-overflow',
-  'side-by-side diff columns constrain line width inside each half'
+  'side-by-side diff cells clip overflow per half'
 );
+check(
+  viewerCss.includes('report-workspace-three.left-collapsed'),
+  'collapsible-panels-css',
+  'workspace supports collapsed left/right panel columns'
+);
+check(report.includes('PANEL_STORAGE_KEY') || report.includes('diffmagic-report-panels'), 'collapsible-panels-storage', 'report panels persist in localStorage');
+check(report.includes("event.key === '['") && report.includes("event.key === ']'"), 'panel-keyboard-shortcuts', 'bracket keys toggle side panels');
 check(viewer.includes('mountSetupMode'), 'setup-mode-mounted', 'shell mounts a Setup mode panel');
 check(viewer.includes('checkSetup'), 'setup-check-wired', 'setup mode runs the GitHub App setup check');
 

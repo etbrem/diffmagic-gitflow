@@ -60,6 +60,30 @@ function statCard(value, label) {
   return card;
 }
 
+const PANEL_STORAGE_KEY = 'diffmagic-report-panels-v1';
+
+function readPanelPrefs() {
+  try {
+    const raw = typeof localStorage !== 'undefined' ? localStorage.getItem(PANEL_STORAGE_KEY) : null;
+    if (!raw) return { left: false, right: false };
+    const parsed = JSON.parse(raw);
+    return {
+      left: parsed?.left === true,
+      right: parsed?.right === true
+    };
+  } catch {
+    return { left: false, right: false };
+  }
+}
+
+function writePanelPrefs(panels) {
+  try {
+    localStorage?.setItem(PANEL_STORAGE_KEY, JSON.stringify(panels));
+  } catch {
+    /* ignore quota / private mode */
+  }
+}
+
 function parseUrlState() {
   if (typeof location === 'undefined') {
     return { component: 'all', file: '', line: null, view: 'unified', q: '' };
@@ -103,6 +127,24 @@ export function createReportRenderer({ reportEl, getContext, sourceCache, client
   let hljs = null;
   let keyboardAttached = false;
   let componentRefs = [];
+  let wrapLines = false;
+  let panels = readPanelPrefs();
+
+  function setShellWide(on) {
+    const shell = reportEl.closest?.('.viewer-shell');
+    shell?.classList?.toggle('viewer-shell-wide', Boolean(on));
+  }
+
+  function persistPanels() {
+    writePanelPrefs(panels);
+  }
+
+  function togglePanel(side) {
+    if (side === 'left') panels.left = !panels.left;
+    if (side === 'right') panels.right = !panels.right;
+    persistPanels();
+    paintReport();
+  }
 
   function syncFromUrl() {
     const url = parseUrlState();
@@ -230,12 +272,22 @@ export function createReportRenderer({ reportEl, getContext, sourceCache, client
         viewMode = viewMode === 'unified' ? 'split' : 'unified';
         paintReport();
       }
+      if (event.key === '[') {
+        event.preventDefault();
+        togglePanel('left');
+      }
+      if (event.key === ']') {
+        event.preventDefault();
+        togglePanel('right');
+      }
     });
   }
 
   function paintReport() {
     const { current } = getContext();
     const data = current.report;
+    const component = data.components.find(item => item.ref === selected);
+    const rightCollapsed = component ? panels.right : true;
     reportEl.replaceChildren();
     reportEl.classList.remove('hidden');
     attachKeyboard();
@@ -243,11 +295,27 @@ export function createReportRenderer({ reportEl, getContext, sourceCache, client
     const header = el('section', 'panel report-header');
     const repoRow = el('div', 'report-title-row');
     repoRow.append(el('h1', '', data.manifest.input_references.source_repository));
+    const headerActions = el('div', 'report-header-actions');
+    headerActions.append(
+      button(
+        panels.left ? 'Hide components ([)' : 'Show components ([)',
+        'button secondary button-toggle',
+        () => togglePanel('left'),
+        { toggle: true, pressed: !panels.left }
+      ),
+      button(
+        rightCollapsed ? 'Show details (])' : 'Hide details (])',
+        'button secondary button-toggle',
+        () => togglePanel('right'),
+        { toggle: true, pressed: !rightCollapsed }
+      )
+    );
     const copyLink = button('Copy report link', 'button secondary', () => {
       applyUrl();
       navigator.clipboard?.writeText(location.href);
     });
-    repoRow.append(copyLink);
+    headerActions.append(copyLink);
+    repoRow.append(headerActions);
     if (current.run?.id) {
       const runLink = el('a', 'button secondary', `Open run ${current.run.id}`);
       runLink.href = `https://github.com/${current.repository.full_name}/actions/runs/${current.run.id}`;
@@ -299,17 +367,29 @@ export function createReportRenderer({ reportEl, getContext, sourceCache, client
       paintReport();
     });
     const viewToggle = button(
-      viewMode === 'split' ? 'Unified view (u)' : 'Side-by-side view (u)',
+      viewMode === 'split' ? 'Unified view (u)' : 'Side-by-side (u)',
       'button secondary',
       () => {
         viewMode = viewMode === 'unified' ? 'split' : 'unified';
         paintReport();
-      }
+      },
+      { toggle: true, pressed: viewMode === 'split' }
     );
-    toolbar.append(searchInput, viewToggle);
+    const wrapToggle = button(
+      wrapLines ? 'Disable line wrap' : 'Wrap long lines',
+      'button secondary',
+      () => {
+        wrapLines = !wrapLines;
+        paintReport();
+      },
+      { toggle: true, pressed: wrapLines }
+    );
+    toolbar.append(searchInput, viewToggle, wrapToggle);
 
     const workspace = el('section', 'report-workspace report-workspace-three');
-    const sidebar = el('aside', 'panel component-sidebar');
+    if (panels.left) workspace.classList.add('left-collapsed');
+    if (rightCollapsed) workspace.classList.add('right-collapsed');
+    const sidebar = el('aside', 'panel component-sidebar report-panel-left');
     sidebar.append(el('h2', '', 'Components & files'));
 
     const counts = fileChangeCounts(data.files);
@@ -321,6 +401,7 @@ export function createReportRenderer({ reportEl, getContext, sourceCache, client
       () => {
         selected = 'all';
         selectedFile = '';
+        jumpLine = null;
         paintReport();
       }
     );
@@ -346,8 +427,10 @@ export function createReportRenderer({ reportEl, getContext, sourceCache, client
         group.append(
           button(component.name, `component-choice ${selected === component.ref ? 'active' : ''}`, () => {
             selected = component.ref;
-            selectedFile = component.locations?.[0]?.file || '';
+            selectedFile = '';
             jumpLine = component.locations?.[0]?.startLine || null;
+            const firstFile = component.locations?.[0]?.file;
+            if (firstFile) selectedFile = firstFile;
             paintReport();
           })
         );
@@ -361,6 +444,8 @@ export function createReportRenderer({ reportEl, getContext, sourceCache, client
         `component-choice ${selected === 'misc' ? 'active' : ''}`,
         () => {
           selected = 'misc';
+          selectedFile = '';
+          jumpLine = null;
           paintReport();
         }
       )
@@ -374,10 +459,13 @@ export function createReportRenderer({ reportEl, getContext, sourceCache, client
       fileTree.append(
         button(
           `${file.path} (${count})`,
-          `component-choice file-tree-item ${selectedFile === file.path ? 'active' : ''}`,
+          `component-choice file-tree-item ${
+            selectedFile === file.path && (selected === 'all' || selected === 'misc') ? 'active' : ''
+          }`,
           () => {
             selectedFile = file.path;
-            selected = selected === 'misc' ? 'misc' : selected;
+            if (selected !== 'misc') selected = 'all';
+            jumpLine = null;
             paintReport();
           }
         )
@@ -386,7 +474,6 @@ export function createReportRenderer({ reportEl, getContext, sourceCache, client
     sidebar.append(fileTree);
 
     const center = el('div', 'panel component-detail diff-center');
-    const component = data.components.find(item => item.ref === selected);
     const mode = component || selected;
 
     if (component) {
@@ -414,6 +501,7 @@ export function createReportRenderer({ reportEl, getContext, sourceCache, client
             ctx,
             viewMode,
             hljs,
+            wrapLines,
             expanded: !collapsedFiles.has(file.path),
             onToggleFile: path => {
               if (collapsedFiles.has(path)) collapsedFiles.delete(path);
@@ -426,7 +514,7 @@ export function createReportRenderer({ reportEl, getContext, sourceCache, client
     }
     center.append(diffPanel);
 
-    const right = el('aside', 'panel component-detail node-detail-panel');
+    const right = el('aside', 'panel component-detail node-detail-panel report-panel-right');
     if (component) {
       right.append(el('h2', '', 'Component detail'));
       const nodes = component.nodes || [];
@@ -476,6 +564,7 @@ export function createReportRenderer({ reportEl, getContext, sourceCache, client
     raw.append(el('pre', 'raw-text', (data.patch || 'No input patch.').slice(0, 100000)));
 
     reportEl.append(header, summary, workspace, raw);
+    setShellWide(true);
     applyUrl();
     const scrollToJump = () => {
       const target = typeof document?.querySelector === 'function'
@@ -504,6 +593,7 @@ export function createReportRenderer({ reportEl, getContext, sourceCache, client
       filterQuery = '';
       jumpLine = null;
       collapsedFiles = new Set();
+      panels = readPanelPrefs();
     }
   };
 }
