@@ -10,6 +10,30 @@ set -euo pipefail
 SCRIPTS_DIR="${DIFFMAGIC_SCRIPTS_DIR:-$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)}"
 WORKSPACE="${DIFFMAGIC_WORKSPACE:-$(dirname "$DIFFMAGIC_ROOT")}"
 
+NOW_MS_CMD=date
+now_ms() { "$NOW_MS_CMD" +%s%3N; }
+
+# Optional per-step timing ledger (JSON Lines) consumed by the Docker run
+# wrapper to build timings.json. No-op outside Docker.
+timing_add() { # name started_ms ended_ms status
+  [[ -n "${DIFFMAGIC_TIMINGS_FILE:-}" ]] || return 0
+  printf '{"name":"%s","started_ms":%s,"ended_ms":%s,"duration_ms":%s,"status":"%s"}\n' \
+    "$1" "$2" "$3" "$(( $3 - $2 ))" "$4" >>"$DIFFMAGIC_TIMINGS_FILE"
+}
+
+run_timed() { # name command...
+  local name="$1"; shift
+  local started ended status
+  started="$(now_ms)"
+  set +e
+  "$@"
+  status=$?
+  set -e
+  ended="$(now_ms)"
+  timing_add "$name" "$started" "$ended" "$([ "$status" -eq 0 ] && echo ok || echo failed)"
+  return "$status"
+}
+
 mkdir -p "$DIFFMAGIC_ROOT/difftastic_for_diffmagic" "$DIFFMAGIC_ROOT/diffmagic"
 ln -sfn difftastic_for_diffmagic "$DIFFMAGIC_ROOT/difftastic"
 if [[ ! -x "$DIFFMAGIC_ROOT/difftastic_for_diffmagic/target/release/difft" ]]; then
@@ -30,7 +54,7 @@ export PATH="$maven_home/bin:$PATH"
 export PYTHONPATH="${PYTHONPATH:-}${PYTHONPATH:+:}$DIFFMAGIC_ROOT/runtime/python-site-packages"
 
 pushd "$DIFFMAGIC_ROOT/diffmagic/diffmagicmaven" >/dev/null
-mvn -B -q exec:java
+run_timed java mvn -B -q exec:java
 popd >/dev/null
 
 export FILES_DIR PROVENANCE_FILE STAGING_PARENT
@@ -39,4 +63,4 @@ export ARTIFACT_PREFIX="${ARTIFACT_PREFIX:-diffmagic}"
 export GITFLOW_COMMIT="${GITFLOW_COMMIT:-${GITHUB_SHA:-unknown}}"
 export GITFLOW_REF="${GITFLOW_REF:-${GITHUB_REF:-docker}}"
 
-bash "$SCRIPTS_DIR/stage-diffmagic-artifact.sh"
+run_timed stage bash "$SCRIPTS_DIR/stage-diffmagic-artifact.sh"

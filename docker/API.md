@@ -87,6 +87,9 @@ paths:
   /api/runs/{id}:
     get:
       summary: Job or completed run status
+  /api/runs/{id}/pipeline:
+    get:
+      summary: Step timings and captured logs for one run (?tail=BYTES)
   /api/runs/{id}/artifact.zip:
     get:
       summary: Download artifact ZIP
@@ -111,6 +114,30 @@ components:
 | `failed` | Non-zero exit, timeout, or interrupted restart |
 
 Jobs persist under `/data/.jobs/*.json`. **Running** jobs are marked **failed** on serve restart.
+
+## Pipeline timings and logs
+
+Each `diffmagic run` writes `/data/{id}/timings.json` (step name, `started_ms`,
+`ended_ms`, `duration_ms`, `status`, plus `total_ms`) next to the artifact; a
+failed run still leaves the steps recorded so far. `GET /api/runs/{id}/pipeline`
+returns:
+
+```json
+{
+  "run_id": "…", "status": "done", "total_ms": 254000,
+  "steps": [{"name": "materialize", "duration_ms": 41000, "status": "ok"}],
+  "timings_available": true,
+  "logs": {
+    "run": {"bytes": 91234, "returned_bytes": 91234, "truncated": false, "text": "…"},
+    "output": {"bytes": 512, "returned_bytes": 512, "truncated": false, "text": "…"}
+  }
+}
+```
+
+`logs.run` is the job log (`/data/.jobs/{id}.log`, clone + Maven output);
+`logs.output` is the artifact's `outputs/log.txt` when present. `?tail=BYTES`
+(1024–4194304, default 262144) caps each log, keeping its end. The local viewer
+opens this payload from the report header ("Pipeline" button).
 
 ## Environment
 

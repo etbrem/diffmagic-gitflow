@@ -176,6 +176,28 @@ class Handler(BaseHTTPRequestHandler):
         if path == "/api/runs":
             self._json_response(200, self.api.list_runs(limit=500))
             return
+        if path.startswith("/api/runs/") and path.endswith("/pipeline"):
+            run_id = unquote(path[len("/api/runs/") : -len("/pipeline")].rstrip("/"))
+            if not validate_run_id(run_id):
+                self.send_error(400)
+                return
+            query = parse_qs(parsed.query)
+            try:
+                tail_bytes = int((query.get("tail") or ["0"])[0] or 0)
+            except ValueError:
+                self.send_error(400)
+                return
+            try:
+                payload = (
+                    self.api.get_pipeline(run_id, tail_bytes)
+                    if tail_bytes > 0
+                    else self.api.get_pipeline(run_id)
+                )
+            except ApiError as exc:
+                self._handle_api_error(exc)
+                return
+            self._json_response(200, payload)
+            return
         if path.startswith("/api/runs/") and path.endswith("/artifact.zip"):
             run_id = unquote(path[len("/api/runs/") : -len("/artifact.zip")])
             if not validate_run_id(run_id):

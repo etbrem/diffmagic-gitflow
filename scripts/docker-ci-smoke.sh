@@ -47,6 +47,7 @@ python3 scripts/test-run-workflow-cache.py
 bash scripts/test-diffmagic-pipeline-offline.sh
 python3 scripts/test-serve-discovery.py
 python3 scripts/test-serve-viewer-routes.py
+python3 scripts/test-serve-pipeline.py
 python3 scripts/test-run-queue.py
 python3 scripts/test-repo-git-resolution.py
 python3 scripts/test-run-queue-defer.py
@@ -54,6 +55,7 @@ python3 scripts/test-api-hardening.py
 python3 scripts/test-mcp-api.py
 python3 scripts/test-mcp-integration.py
 node app/test-viewer-local-static.mjs
+node app/test-viewer-pipeline.mjs
 
 FIXTURE_ROOT="$(mktemp -d)"
 mkdir -p "$FIXTURE_ROOT/demo-run/artifact-smoke/outputs"
@@ -67,6 +69,19 @@ cat >"$FIXTURE_ROOT/demo-run/artifact-smoke/manifest.json" <<'JSON'
 }
 JSON
 echo "ok" >"$FIXTURE_ROOT/demo-run/artifact-smoke/outputs/log.txt"
+cat >"$FIXTURE_ROOT/demo-run/timings.json" <<'JSON'
+{
+  "schema_version": 1,
+  "started_ms": 1000,
+  "finished_ms": 4000,
+  "total_ms": 3000,
+  "steps": [
+    {"name": "materialize", "started_ms": 1000, "ended_ms": 4000, "duration_ms": 3000, "status": "ok"}
+  ]
+}
+JSON
+mkdir -p "$FIXTURE_ROOT/demo-run/.jobs"
+echo "fixture run log" >"$FIXTURE_ROOT/demo-run/.jobs/demo-run.log"
 
 echo "== serve smoke (fixture on /data) =="
 SERVE_PORT=8080
@@ -115,6 +130,17 @@ RUNS="$(curl -fsS "${BASE_URL}/api/runs")"
 python3 -c "import json,sys; runs=json.loads(sys.argv[1]); assert any(r.get('id')=='demo-run' for r in runs), runs" "$RUNS"
 VIEWER_CODE="$(curl -fsS -o /dev/null -w '%{http_code}' "${BASE_URL}/viewer.html")"
 [ "$VIEWER_CODE" = "200" ] || fail_smoke "viewer.html returned HTTP ${VIEWER_CODE}"
+
+PIPELINE_JSON="$(wait_for_json "${BASE_URL}/api/runs/demo-run/pipeline")"
+python3 - "$PIPELINE_JSON" <<'PY'
+import json, sys
+payload = json.loads(sys.argv[1])
+assert payload["run_id"] == "demo-run", payload
+assert payload["timings_available"] is True, payload
+assert [step["name"] for step in payload["steps"]] == ["materialize"], payload
+assert payload["total_ms"] == 3000, payload
+assert "fixture run log" in payload["logs"]["run"]["text"], payload["logs"]
+PY
 
 rm -rf "$FIXTURE_ROOT"
 echo "docker ci smoke passed"

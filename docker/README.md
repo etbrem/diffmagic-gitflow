@@ -47,6 +47,9 @@ Outputs under `--out`:
 
 - `diffmagic-<hash>/` — extracted artifact (manifest, outputs, provenance)
 - `diffmagic-<hash>.zip` — flat ZIP at archive root (viewer-friendly)
+- `timings.json` — per-step pipeline timings (`materialize`, `provenance`, `java`, `stage`, `package`) with `duration_ms`/`status` and `total_ms`, plus the same `[timing]` lines in the run log
+
+The local viewer's report header has a **Pipeline** button that shows those step durations and the captured run/diffmagic logs (`GET /api/runs/{id}/pipeline`, `?tail=` to cap).
 
 ### `serve` (viewer + API)
 
@@ -105,7 +108,7 @@ Prefer one artifact per subdirectory when using CLI `run --out /data/<name>` so 
 
 ## REST API (summary)
 
-Read-only: `GET /api/config`, `GET /api/runs`, `GET /api/runs/{id}`, artifact ZIP and source file routes.
+Read-only: `GET /api/config`, `GET /api/runs`, `GET /api/runs/{id}`, `GET /api/runs/{id}/pipeline`, artifact ZIP and source file routes.
 
 Write (optional): `POST /api/runs` with `{"repo_url","before","after"}` — single-job queue (one run at a time; difft uses a fixed filesystem path). Details in [API.md](API.md).
 
@@ -126,6 +129,7 @@ Write (optional): `POST /api/runs` with `{"repo_url","before","after"}` — sing
 ```bash
 python3 scripts/test-materialize.py
 python3 scripts/test-serve-discovery.py
+python3 scripts/test-serve-pipeline.py
 python3 scripts/test-run-queue.py
 python3 scripts/test-api-hardening.py
 python3 scripts/test-mcp-api.py
@@ -133,6 +137,7 @@ python3 scripts/test-mcp-integration.py
 python3 scripts/test-run-workflow-cache.py
 bash scripts/test-diffmagic-pipeline-offline.sh
 node --test app/test-viewer-local-static.mjs
+node app/test-viewer-pipeline.mjs
 ```
 
 CI runs a subset plus image build smoke — see `.github/workflows/docker-ci.yml`.

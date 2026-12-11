@@ -77,6 +77,87 @@ parse_repo() {
   printf '%s' "$value"
 }
 
+now_ms() { date +%s%3N; }
+
+# Append one completed pipeline step to the run's step ledger (JSON Lines).
+# The ledger is turned into <out>/timings.json when the run finishes and is
+# also streamed to the run log so timings survive a crashed run.
+record_step() { # name started_ms ended_ms status
+  printf '{"name":%s,"started_ms":%s,"ended_ms":%s,"duration_ms":%s,"status":%s}\n' \
+    "$(json_string "$1")" "$2" "$3" "$(( $3 - $2 ))" "$(json_string "$4")" \
+    >>"$STEPS_FILE"
+  echo "[timing] $1 $4 $(( $3 - $2 ))ms"
+}
+
+json_string() {
+  printf '"%s"' "$(printf '%s' "$1" | sed -e 's/\\/\\\\/g' -e 's/"/\\"/g')"
+}
+
+begin_step() {
+  CURRENT_STEP="$1"
+  CURRENT_STEP_STARTED_MS="$(now_ms)"
+  echo "[step] $1 start"
+}
+
+end_step() { # [status]
+  local status="${1:-ok}"
+  if [ -n "${CURRENT_STEP:-}" ]; then
+    record_step "$CURRENT_STEP" "$CURRENT_STEP_STARTED_MS" "$(now_ms)" "$status"
+    CURRENT_STEP=""
+  fi
+}
+
+on_step_error() {
+  local rc=$?
+  end_step failed
+  return $rc
+}
+
+run_exit_cleanup() { # EXIT trap: always leave a timings.json behind, then clean up
+  local rc=$?
+  trap - EXIT
+  if [ -n "${STEPS_FILE:-}" ] && [ -f "$STEPS_FILE" ] && [ -n "${RUN_OUT:-}" ]; then
+    mkdir -p "$RUN_OUT" 2>/dev/null || true
+    if [ ! -f "$RUN_OUT/timings.json" ]; then
+      write_timings "$RUN_OUT" "${RUN_STARTED_MS:-0}" || true
+    fi
+  fi
+  rm -rf "${RUN_WORK:-}" 2>/dev/null || true
+  return "$rc"
+}
+
+write_timings() { # out_dir started_ms
+  local dst="$1/timings.json"
+  python3 - "$STEPS_FILE" "$2" "$dst" <<'PY'
+import json
+import sys
+
+steps_path, started_raw, dst = sys.argv[1], sys.argv[2], sys.argv[3]
+started = int(started_raw)
+steps = []
+try:
+    with open(steps_path, encoding="utf-8") as handle:
+        for line in handle:
+            line = line.strip()
+            if line:
+                steps.append(json.loads(line))
+except OSError:
+    pass
+ended = steps[-1]["ended_ms"] if steps else started
+doc = {
+    "schema_version": 1,
+    "started_ms": started,
+    "finished_ms": ended,
+    "total_ms": ended - started,
+    "steps": steps,
+}
+with open(dst, "w", encoding="utf-8") as handle:
+    json.dump(doc, handle, indent=2)
+    handle.write("\n")
+PY
+  echo "[timing] total $(( $(now_ms) - $2 ))ms -> $dst"
+}
+
 cmd_run() {
   local repo="" before="" after="" out="" prefix="diffmagic"
   if [[ $# -lt 4 ]]; then
@@ -98,11 +179,23 @@ cmd_run() {
 
   local work="$WORKSPACE_ROOT/run-$$"
   mkdir -p "$work"
-  trap 'rm -rf "$work"' EXIT
   local files="$FILES_RUNTIME"
   mkdir -p "$files"
 
+  # Globals (not locals) so the EXIT trap can still write timings for a
+  # run that failed before finishing.
+  RUN_OUT="$out"
+  RUN_WORK="$work"
+  RUN_STARTED_MS="$(now_ms)"
+  STEPS_FILE="$work/steps.jsonl"
+  : >"$STEPS_FILE"
+  CURRENT_STEP=""
+  CURRENT_STEP_STARTED_MS=""
+  trap 'run_exit_cleanup' EXIT
+  trap on_step_error ERR
+
   local materialization="$work/materialization.json"
+  begin_step materialize
   python3 "$SCRIPTS_DIR/materialize-public-git.py" \
     --source-repository "$repo" \
     --before "$before" \
@@ -110,8 +203,10 @@ cmd_run() {
     --output-root "$files" \
     --cache-root "${DIFFMAGIC_REPO_CACHE:-/cache/repos}" \
     >"$materialization"
+  end_step
 
   local provenance="$work/installation-provenance.txt"
+  begin_step provenance
   {
     echo "## Source revisions"
     echo "Difftastic: $DIFFTASTIC_SHA"
@@ -125,6 +220,7 @@ cmd_run() {
     mvn -version
     python3 --version
   } >"$provenance"
+  end_step
 
   export DIFFMAGIC_ROOT FILES_DIR="$files" PROVENANCE_FILE="$provenance"
   export STAGING_PARENT="$work/staging" MATERIALIZATION_FILE="$materialization"
@@ -132,16 +228,23 @@ cmd_run() {
   export DIFFTASTIC_REVISION="$DIFFTASTIC_SHA" JAVA_REVISION="$JAVA_SHA"
   export DIFFMAGIC_OUTPUT_FILE="$work/staging-output.env"
   export DIFFMAGIC_SCRIPTS_DIR="$SCRIPTS_DIR" DIFFMAGIC_RUN_URL="local"
+  export DIFFMAGIC_TIMINGS_FILE="$STEPS_FILE"
 
   bash "$SCRIPTS_DIR/diffmagic-pipeline.sh"
   # shellcheck disable=SC1090
   source "$work/staging-output.env"
+
+  begin_step package
   mkdir -p "$out"
   cp -a "$artifact_path" "$out/"
   (cd "$artifact_path" && zip -rq "$out/${artifact_name}.zip" .)
   echo "Artifact: $artifact_name"
   echo "Directory: $out/$artifact_name"
   echo "Zip: $out/${artifact_name}.zip"
+  end_step
+
+  write_timings "$out" "$RUN_STARTED_MS"
+  trap - ERR
   trap - EXIT
   rm -rf "$work"
 }

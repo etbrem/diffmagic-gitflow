@@ -23,6 +23,7 @@ from run_queue import RunQueue
 from server_config import ServerConfig
 
 CACHE_ROOT = Path(os.environ.get("DIFFMAGIC_REPO_CACHE", "/cache/repos"))
+PIPELINE_LOG_TAIL_BYTES = 262_144
 OUTPUT_NAMES = (
     "lhs.json",
     "rhs.json",
@@ -172,6 +173,88 @@ class ApiService:
             "links": links,
         }
 
+    def get_pipeline(self, run_id: str, tail_bytes: int = PIPELINE_LOG_TAIL_BYTES) -> dict:
+        """Step timings and logs for one run (local serve viewer "Pipeline" panel)."""
+        if not validate_run_id(run_id):
+            raise ApiError(400, "Invalid run id")
+        status = self._run_status_payload(run_id)
+        if status is None:
+            raise ApiError(404, "Unknown run id")
+        tail = max(1024, min(int(tail_bytes or PIPELINE_LOG_TAIL_BYTES), 4_194_304))
+        run_dir = self.data_root / run_id
+
+        timings: dict = {}
+        timings_path = run_dir / "timings.json"
+        if timings_path.is_file():
+            try:
+                loaded = json.loads(timings_path.read_text(encoding="utf-8"))
+                if isinstance(loaded, dict):
+                    timings = loaded
+            except (OSError, json.JSONDecodeError):
+                timings = {}
+        raw_steps = timings.get("steps")
+        steps = [step for step in raw_steps if isinstance(step, dict)] if isinstance(raw_steps, list) else []
+
+        logs: dict[str, dict] = {}
+        run_log = self._tail_text(self.data_root / ".jobs" / f"{run_id}.log", tail)
+        if run_log is not None:
+            logs["run"] = run_log
+        output_log = self._find_output_log(run_dir)
+        if output_log is not None:
+            entry = self._tail_text(output_log, tail)
+            if entry is not None:
+                logs["output"] = entry
+
+        return {
+            "run_id": run_id,
+            "status": status.get("status"),
+            "source_repository": status.get("source_repository"),
+            "before": status.get("before"),
+            "after": status.get("after"),
+            "error": status.get("error"),
+            "started_ms": timings.get("started_ms"),
+            "finished_ms": timings.get("finished_ms"),
+            "total_ms": timings.get("total_ms"),
+            "steps": steps,
+            "timings_available": bool(steps),
+            "logs": logs,
+            "log_tail_bytes": tail,
+        }
+
+    @staticmethod
+    def _find_output_log(run_dir: Path) -> Path | None:
+        try:
+            candidates = sorted(run_dir.glob("*/outputs/log.txt"))
+        except OSError:
+            return None
+        for candidate in candidates:
+            if candidate.is_file():
+                return candidate
+        return None
+
+    @staticmethod
+    def _tail_text(path: Path, tail_bytes: int) -> dict | None:
+        try:
+            size = path.stat().st_size
+            with path.open("rb") as handle:
+                if size > tail_bytes:
+                    handle.seek(size - tail_bytes)
+                data = handle.read(tail_bytes)
+        except OSError:
+            return None
+        truncated = size > tail_bytes
+        text = data.decode("utf-8", errors="replace")
+        if truncated:
+            newline = text.find("\n")
+            if newline != -1:
+                text = text[newline + 1 :]
+        return {
+            "bytes": size,
+            "returned_bytes": len(data),
+            "truncated": truncated,
+            "text": text,
+        }
+
     def get_output_file(self, run_id: str, relative_path: str) -> dict:
         if not validate_run_id(run_id):
             raise ApiError(400, "Invalid run id")
@@ -305,13 +388,15 @@ class ApiService:
         payload = load_manifest(ref.manifest_path) if ref.manifest_path else None
         if payload is None:
             return None
-        source = payload.get("input_references", {}).get("source_repository")
+        refs = payload.get("input_references", {}) or {}
         return {
             "id": ref.run_id,
             "status": "done",
             "artifact_name": payload.get("artifact_name", ref.run_id),
             "identity": payload.get("identity", {}),
-            "source_repository": source,
+            "source_repository": refs.get("source_repository"),
+            "before": refs.get("before_sha"),
+            "after": refs.get("after_sha"),
         }
 
     def git_show_file(self, repository: str, rev: str, rel_path: str) -> bytes | None:

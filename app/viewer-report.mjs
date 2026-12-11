@@ -3,6 +3,7 @@ import { fetchSourceFile } from './viewer-artifact.mjs';
 import { fileChangeCounts, renderFileDiff } from './viewer-diff-render.mjs';
 import { ensureHighlight, highlightCode, languageForPath } from './viewer-highlight.mjs';
 import { componentKindIcon, icon } from './viewer-icons.mjs';
+import { createPipelineDrawer } from './viewer-pipeline.mjs';
 import {
   fileDiffStats,
   iconButton,
@@ -182,6 +183,10 @@ export function createReportRenderer({ reportEl, getContext, sourceCache, client
   let resizeAttached = false;
   /** When true, next paint scrolls the diff scrollport to `.diff-jump-target` once. */
   let pendingJumpScroll = false;
+  const pipelineDrawer =
+    client && typeof client.localJson === 'function'
+      ? createPipelineDrawer({ client, container: typeof document !== 'undefined' ? document.body : null })
+      : null;
 
   function setShellWide(on) {
     const shells = new Set();
@@ -535,6 +540,15 @@ export function createReportRenderer({ reportEl, getContext, sourceCache, client
         }
       })
     );
+    const localRunId = getContext?.()?.current?.localRunId;
+    if (pipelineDrawer && localRunId) {
+      headerActions.append(
+        iconButton('rows-2', {
+          label: 'Pipeline timings and logs',
+          onClick: () => pipelineDrawer.open(localRunId)
+        })
+      );
+    }
     siteNav?.renderReport?.({
       repo,
       rangeEl: range,
