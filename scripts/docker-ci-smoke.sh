@@ -80,8 +80,9 @@ cat >"$FIXTURE_ROOT/demo-run/timings.json" <<'JSON'
   ]
 }
 JSON
-mkdir -p "$FIXTURE_ROOT/demo-run/.jobs"
-echo "fixture run log" >"$FIXTURE_ROOT/demo-run/.jobs/demo-run.log"
+# ApiService.get_pipeline reads the run-queue log from <data>/.jobs/<run_id>.log
+mkdir -p "$FIXTURE_ROOT/.jobs"
+echo "fixture run log" >"$FIXTURE_ROOT/.jobs/demo-run.log"
 
 echo "== serve smoke (fixture on /data) =="
 SERVE_PORT=8080
