@@ -10,6 +10,7 @@ import time
 from pathlib import Path
 
 from rate_limit import TokenBucketLimiter
+from semantic_report import Projection, ProjectionError
 from repo_git import safe_repo_relative_path, validate_sha_label
 from run_discovery import (
     artifact_zip_path,
@@ -292,6 +293,52 @@ class ApiService:
                 "encoding": "base64",
                 "content": __import__("base64").b64encode(data).decode("ascii"),
             }
+
+    # -- agent-facing semantic projection --------------------------------
+
+    def _semantic_projection(self, run_id: str) -> "Projection":
+        """Build the deterministic projection for a completed run.
+
+        Raises ApiError 400/404/409 exactly like get_results so REST and MCP
+        report the same failure modes.
+        """
+        if not validate_run_id(run_id):
+            raise ApiError(400, "Invalid run id")
+        payload = self.get_run(run_id)
+        if payload.get("status") != "done":
+            raise ApiError(409, f"Run not complete (status={payload.get('status')})")
+        ref = resolve_run(run_id, self.data_root)
+        if ref is None:
+            raise ApiError(404, "Unknown run id")
+        artifact_dir = resolve_artifact_dir(ref)
+        if artifact_dir is None:
+            raise ApiError(404, "Artifact not found")
+        manifest = load_manifest(artifact_dir / "manifest.json")
+        if manifest is None:
+            raise ApiError(404, "Manifest missing")
+        return Projection(artifact_dir, manifest, run_id)
+
+    def get_semantic_briefing(self, run_id: str, limit: int = 8) -> dict:
+        """Compact semantics + coverage briefing for one completed run."""
+        return self._semantic_projection(run_id).briefing(limit=limit)
+
+    def list_semantic_components(
+        self, run_id: str, kind: str | None = None, offset: int = 0, limit: int = 20
+    ) -> dict:
+        """Paginated change-batch inventory (report-local refs)."""
+        projection = self._semantic_projection(run_id)
+        try:
+            return projection.list_components(kind=kind, offset=offset, limit=limit)
+        except ProjectionError as exc:
+            raise ApiError(400, str(exc)) from exc
+
+    def get_semantic_component(self, run_id: str, ref: str) -> dict:
+        """Detail and evidence for one change batch."""
+        projection = self._semantic_projection(run_id)
+        try:
+            return projection.component_detail(ref)
+        except ProjectionError as exc:
+            raise ApiError(400, str(exc)) from exc
 
     def config_payload(self) -> dict:
         return {

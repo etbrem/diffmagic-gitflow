@@ -194,3 +194,12 @@ The projection needs only `diff_components.json`, `diff_nodes.json` and `precomp
 - Does `component_id` ordering stay aligned if a future producer changes union-find traversal? Join on id but detect and report a mismatch instead of joining silently.
 - Delimiter positions from `SyntaxVisitor.findCharacterPosition` (:217) subtract 1 from the JDT line number, i.e. that path is 0-based while `getPositionString` is 1-based. It is only used for `Block` open/close positions and no `Block` node appears in the 17-run corpus; a `Block` becoming an endpoint or a largest novel ancestor would surface a mixed-basis position. Verify before trusting delimiter positions.
 - Rename batches never expose the sink pair; if agents need `old → new` typed pairs, that requires a producer change (out of scope) or a parity-tested reconstruction.
+
+## 16. First implementation slice (branch `feat/agent-interface-semantic-report`)
+
+- `docker/semantic_report.py` — deterministic projection over the three small JSON artifacts. Stdlib only; no pipeline change; no network; reads with size caps; never raises for partial data, it reports `availability`/`warnings` instead.
+- `ApiService.get_semantic_briefing / list_semantic_components / get_semantic_component` — same failure modes as `get_results` (400 invalid id, 404 unknown/absent artifact, 409 run not complete). REST does **not** expose them yet; MCP and any future REST route share this service.
+- `docker/mcp_server.py` — `get_briefing`, `list_components`, `get_component` as thin wrappers, plus updated server instructions that point agents at `get_briefing` first.
+- Coverage uses the same rule as the viewer projection (`collectComponentLines`): a changed `Add`/`Delete` line is covered when its old/new line number falls inside a semantic span on that side. Verified identical totals on the audit corpus (1202/2494).
+- `scripts/audit-semantic-artifacts.py` reproduces the §10 invariants and the coverage table over archived artifacts; `scripts/test-semantic-report.py` covers ties, ambiguous basenames, malformed positions, missing artifacts, empty analysis, id mismatch, unknown line numbers and a real run gated by `DIFFMAGIC_DATA`.
+- Not verified in this slice: MCP tool registration end to end (the `mcp` package is not installed on vps-1, so `build_mcp` was not instantiated; `test-serve-viewer-routes.py` and `test-mcp-integration.py` already fail here for the same reason), Docker build, and any cloud run. `get_source_context` and REST routes were deliberately not added.

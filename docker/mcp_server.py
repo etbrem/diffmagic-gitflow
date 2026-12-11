@@ -34,7 +34,12 @@ def build_mcp(service: ApiService, *, host: str = "127.0.0.1", port: int = 8091)
         "diffmagic",
         instructions=(
             "Diffmagic semantic diff runs for public GitHub repositories. "
-            "Use start_run then wait_for_run or poll get_run; fetch artifacts via get_results."
+            "Use start_run then wait_for_run or poll get_run. For a completed run, call "
+            "get_briefing first: it returns change batches (components), per-side source "
+            "ranges and textual-diff coverage without parsing artifacts. Drill down with "
+            "list_components and get_component; keep get_results/get_file for raw artifacts. "
+            "Causality scores are per-side reachability counts, not impact; unbatched "
+            "changes are reported as coverage, not as components."
         ),
         host=host,
         port=port,
@@ -95,6 +100,37 @@ def build_mcp(service: ApiService, *, host: str = "127.0.0.1", port: int = 8091)
         """Read one artifact output (outputs/*, manifest.json) with size cap."""
         try:
             return service.get_output_file(run_id, path)
+        except Exception as exc:  # noqa: BLE001
+            return _tool_error(exc)
+
+    @mcp.tool()
+    def get_briefing(run_id: str, max_components: int = 8) -> dict:
+        """Compact semantic briefing for a completed run: batches, before/after locations, coverage."""
+        try:
+            return service.get_semantic_briefing(run_id, limit=max_components)
+        except Exception as exc:  # noqa: BLE001
+            return _tool_error(exc)
+
+    @mcp.tool()
+    def list_components(
+        run_id: str,
+        component_kind: str = "",
+        offset: int = 0,
+        limit: int = 20,
+    ) -> dict:
+        """Paginated change-batch inventory; kind is add, delete or rename (empty = all)."""
+        try:
+            return service.list_semantic_components(
+                run_id, kind=component_kind or None, offset=offset, limit=limit
+            )
+        except Exception as exc:  # noqa: BLE001
+            return _tool_error(exc)
+
+    @mcp.tool()
+    def get_component(run_id: str, ref: str) -> dict:
+        """One change batch: members, relations, per-side scored nodes, location coverage."""
+        try:
+            return service.get_semantic_component(run_id, ref)
         except Exception as exc:  # noqa: BLE001
             return _tool_error(exc)
 
