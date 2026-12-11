@@ -1,0 +1,9 @@
+{
+  "name": "diffmagic-gitflow-bff",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "check": "node --check src/index.js && node --check src/durable-objects.js && node --check src/github-routes.js && node --check src/security.js && node --check ../viewer.js && node --check ../viewer-github.mjs && node --check ../viewer-config.mjs && node --check ../auth/bootstrap.mjs",
+    "test": "node --test test/*.test.mjs"
+  }
+}

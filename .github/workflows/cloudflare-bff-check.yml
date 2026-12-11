@@ -1,0 +1,38 @@
+name: Cloudflare BFF checks
+# Runs syntax, session-security, route, proxy-path and browser bootstrap checks for the current BFF head.
+# No deployment credentials or production bindings are used by this workflow.
+
+on:
+  pull_request:
+    branches: [gh-pages]
+    paths:
+      - "cloudflare/**"
+      - "auth/**"
+      - "viewer.js"
+      - "viewer-github.mjs"
+      - "viewer-config.mjs"
+      - "index.html"
+      - ".github/workflows/cloudflare-bff-check.yml"
+  push:
+    branches: [feat/cloudflare-bff-session-proxy]
+
+permissions:
+  contents: read
+
+jobs:
+  worker:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Check Worker syntax
+        run: npm run check --prefix cloudflare
+      - name: Test security and route helpers
+        run: npm test --prefix cloudflare
+      - name: Build Worker without deploying
+        working-directory: cloudflare
+        run: |
+          cp wrangler.toml.example wrangler.toml
+          npx --yes wrangler@4 deploy --dry-run --config wrangler.toml

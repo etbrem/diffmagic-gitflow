@@ -1,0 +1,4 @@
+# Cloudflare local deployment configuration and secrets
+cloudflare/wrangler.toml
+cloudflare/.dev.vars
+cloudflare/.wrangler/
