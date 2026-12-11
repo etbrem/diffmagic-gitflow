@@ -162,8 +162,15 @@ export function createReportRenderer({ reportEl, getContext, sourceCache, client
   let resizeAttached = false;
 
   function setShellWide(on) {
-    const shell = reportEl.closest?.('.viewer-shell');
-    shell?.classList?.toggle('viewer-shell-wide', Boolean(on));
+    const shells = new Set();
+    const closest = reportEl.closest?.('.viewer-shell');
+    if (closest) shells.add(closest);
+    const appRoot = typeof document !== 'undefined' ? document.getElementById('app') : null;
+    if (appRoot) shells.add(appRoot);
+    for (const shell of shells) {
+      shell.classList.toggle('viewer-shell-wide', Boolean(on));
+      shell.classList.toggle('viewer-in-report', Boolean(on));
+    }
   }
 
   function persistPanels() {
@@ -580,7 +587,7 @@ export function createReportRenderer({ reportEl, getContext, sourceCache, client
     }
     sidebar.append(fileTree);
 
-    const center = el('div', 'diff-center');
+    const center = el('div', 'diff-center panel-column');
     const mode = component || selected;
 
     if (component) {
@@ -671,7 +678,9 @@ export function createReportRenderer({ reportEl, getContext, sourceCache, client
         );
       }
     }
-    center.append(diffPanel);
+    const diffScroll = el('div', 'diff-scrollport');
+    diffScroll.append(diffPanel);
+    center.append(diffScroll);
 
     const right = el('aside', 'node-detail-panel report-panel-right');
     const rightHead = el('div', 'panel-column-header');

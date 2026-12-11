@@ -26,10 +26,11 @@ check(viewer.includes('Repository or run changed. Find artifacts again'), 'load-
 check(report.includes('componentSourceSequence'), 'report-source-sequence', 'component source panel ignores stale async fetches');
 check(report.includes('No AST node metadata was included'), 'report-empty-nodes', 'components without nodes show an explicit empty state');
 check(
-  viewerCss.includes('.diff-side-cell') && viewerCss.includes('overflow: hidden'),
+  viewerCss.includes('.diff-side-cell') && viewerCss.includes('overflow-x: auto'),
   'split-diff-column-overflow',
-  'side-by-side diff cells clip overflow per half'
+  'side-by-side diff cells scroll horizontally per half'
 );
+check(viewerCss.includes('.diff-scrollport'), 'diff-scrollport', 'diff center uses bounded scrollport');
 check(
   viewerCss.includes('report-workspace-three.left-collapsed'),
   'collapsible-panels-css',

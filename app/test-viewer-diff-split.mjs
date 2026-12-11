@@ -60,7 +60,8 @@ assert.equal(left.listeners.scroll?.length, 1);
 assert.equal(right.listeners.scroll?.length, 1);
 
 assert.match(viewerCss, /\.diff-side-row[\s\S]*grid-template-columns:\s*minmax\(0,\s*1fr\)\s*minmax\(0,\s*1fr\)/);
-assert.match(viewerCss, /\.diff-side-cell[\s\S]*overflow:\s*hidden/);
-assert.match(viewerCss, /\.diff-side-cell[\s\S]*isolation:\s*isolate/);
+assert.match(viewerCss, /\.diff-side-cell[\s\S]*overflow-x:\s*auto/);
+assert.match(viewerCss, /\.diff-scrollport/);
+assert.match(viewerCss, /\.diff-number[\s\S]*position:\s*sticky/);
 
 console.log('PASS test-viewer-diff-split.mjs');

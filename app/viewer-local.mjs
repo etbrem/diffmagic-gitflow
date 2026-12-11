@@ -53,11 +53,13 @@ export function startLocalViewer(options = {}) {
     event.preventDefault();
     submitRun().catch(handleError);
   });
+  const repoField = el('label', 'field home-repo-field');
   const repoInput = el('input', '', '');
   repoInput.type = 'text';
   repoInput.required = true;
   repoInput.placeholder = 'https://github.com/apache/kafka or apache/kafka';
   repoInput.name = 'repo_url';
+  repoField.append(el('span', 'field-label', 'Repository'), repoInput);
   const beforeInput = el('input', '', '');
   beforeInput.type = 'text';
   beforeInput.placeholder = 'before SHA';
@@ -91,8 +93,7 @@ export function startLocalViewer(options = {}) {
   formActions.append(submitButton);
   runForm.append(
     el('h2', '', 'New run'),
-    el('label', 'field-label', 'Repository'),
-    repoInput,
+    repoField,
     shaRow,
     resolveHint,
     formActions,
@@ -159,6 +160,8 @@ export function startLocalViewer(options = {}) {
     report.classList.remove('hidden');
     listPanel.classList.add('hidden');
     shell.classList.add('viewer-shell-wide', 'viewer-in-report');
+    root.classList.add('viewer-in-report');
+    root.classList.remove('viewer-shell');
   }
 
   async function loadRun(run) {
@@ -276,6 +279,21 @@ export function startLocalViewer(options = {}) {
     return pill;
   }
 
+  function runBeforeAfter(run) {
+    const refs = run.sha_resolution || {};
+    const before = run.before || refs.before || refs.before_sha || '';
+    const after = run.after || refs.after || refs.after_sha || '';
+    return { before, after };
+  }
+
+  function formatRunRange(run) {
+    const { before, after } = runBeforeAfter(run);
+    const left = shortSha(before);
+    const right = shortSha(after);
+    if (!left && !right) return '—';
+    return `${left || '?'}…${right || '?'}`;
+  }
+
   async function refreshRuns() {
     refreshButton.disabled = true;
     runsBody.replaceChildren();
@@ -299,11 +317,20 @@ export function startLocalViewer(options = {}) {
       for (const run of runs) {
         const row = el('tr', 'runs-row');
         const repo = run.source_repository || '—';
-        const range = `${shortSha(run.before)}…${shortSha(run.after)}`;
-        const openBtn = button('Open', 'button secondary', () => loadRun(run).catch(handleError));
+        const rangeText = formatRunRange(run);
+        const openRun = () => loadRun(run).catch(handleError);
+        const repoCell = el('td', '');
+        const repoBtn = button(repo, 'button linkish runs-open', openRun);
+        repoBtn.type = 'button';
+        repoCell.append(repoBtn);
+        const rangeCell = el('td', 'revision-line');
+        const rangeBtn = button(rangeText, 'button linkish runs-open', openRun);
+        rangeBtn.type = 'button';
+        rangeCell.append(rangeBtn);
+        const openBtn = button('Open', 'button secondary', openRun);
         row.append(
-          el('td', '', repo),
-          el('td', 'revision-line', range),
+          repoCell,
+          rangeCell,
           el('td', '', statusPill(run.status || 'done')),
           el('td', 'muted', run.id),
           el('td', 'muted', run.artifact_name || '—'),

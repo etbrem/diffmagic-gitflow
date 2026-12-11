@@ -1,0 +1,123 @@
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { createServer } from 'node:http';
+
+const here = path.dirname(fileURLToPath(import.meta.url));
+const viewerCss = fs.readFileSync(path.join(here, 'viewer.css'), 'utf8');
+
+assert.match(viewerCss, /\.diff-scrollport[\s\S]*overflow:\s*auto/, 'diff scrollport scrolls');
+assert.match(viewerCss, /\.source-code[\s\S]*overflow:\s*auto/, 'source excerpts scroll');
+
+const longLine = 'x'.repeat(240);
+const harness = `<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <link rel="stylesheet" href="/viewer.css">
+  <style>
+    body { margin: 0; height: 100vh; display: flex; }
+    .diff-center.panel-column { flex: 1; height: 100vh; }
+  </style>
+</head>
+<body>
+  <div class="diff-center panel-column">
+    <div class="diff-scrollport" id="unified-scroll">
+      <div class="diff-body">
+        <div class="diff-line diff-context">
+          <span class="diff-number">1</span>
+          <span class="diff-number">1</span>
+          <code class="diff-text"><span class="diff-text-inner">${longLine}</span></code>
+        </div>
+        ${Array.from({ length: 80 }, (_, i) => `<div class="diff-line diff-context">
+          <span class="diff-number">${i + 2}</span>
+          <span class="diff-number">${i + 2}</span>
+          <code class="diff-text"><span class="diff-text-inner">line ${i + 2}</span></code>
+        </div>`).join('')}
+      </div>
+    </div>
+  </div>
+  <div class="diff-body diff-side-by-side" id="split-scroll" style="width:640px;height:320px;overflow:auto">
+    <div class="diff-side-row">
+      <div class="diff-side-cell diff-side-old">
+        <div class="diff-line diff-context">
+          <span class="diff-number">1</span>
+          <code class="diff-text"><span class="diff-text-inner">${longLine}</span></code>
+        </div>
+      </div>
+      <div class="diff-side-cell diff-side-new">
+        <div class="diff-line diff-context">
+          <span class="diff-number">1</span>
+          <code class="diff-text"><span class="diff-text-inner">${longLine}</span></code>
+        </div>
+      </div>
+    </div>
+  </div>
+  <pre class="source-code" id="source-scroll" style="width:320px;height:200px"><div class="source-line"><span class="source-line-number">1</span><code>${longLine}</code></div>
+${Array.from({ length: 60 }, (_, i) => `<div class="source-line"><span class="source-line-number">${i + 2}</span><code>row ${i + 2}</code></div>`).join('')}
+</pre>
+</body>
+</html>`;
+
+let chromium;
+try {
+  ({ chromium } = await import('playwright'));
+} catch {
+  console.log('SKIP test-viewer-scroll.mjs Playwright probes (playwright package not installed)');
+  console.log('PASS test-viewer-scroll.mjs (static scroll CSS checks only)');
+  process.exit(0);
+}
+
+const server = createServer((req, res) => {
+  if (req.url === '/viewer.css') {
+    res.writeHead(200, { 'Content-Type': 'text/css' });
+    res.end(viewerCss);
+    return;
+  }
+  res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' });
+  res.end(harness);
+});
+
+await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
+const { port } = server.address();
+const url = `http://127.0.0.1:${port}/`;
+
+const browser = await chromium.launch({ headless: true });
+const page = await browser.newPage({ viewport: { width: 960, height: 600 } });
+await page.goto(url, { waitUntil: 'load' });
+
+async function assertScrollAxes(selector) {
+  const metrics = await page.$eval(selector, el => ({
+    sw: el.scrollWidth,
+    cw: el.clientWidth,
+    sh: el.scrollHeight,
+    ch: el.clientHeight
+  }));
+  assert.ok(metrics.sw > metrics.cw, `${selector} can scroll horizontally`);
+  assert.ok(metrics.sh > metrics.ch, `${selector} can scroll vertically`);
+  await page.evaluate(sel => {
+    const el = document.querySelector(sel);
+    el.scrollLeft = el.scrollWidth;
+    el.scrollTop = el.scrollHeight;
+  }, selector);
+  const after = await page.$eval(selector, el => ({
+    left: el.scrollLeft,
+    top: el.scrollTop
+  }));
+  assert.ok(after.left > 0, `${selector} scrollLeft moves`);
+  assert.ok(after.top > 0, `${selector} scrollTop moves`);
+}
+
+await assertScrollAxes('#unified-scroll');
+const splitOld = '#split-scroll .diff-side-old';
+const splitMetrics = await page.$eval(splitOld, el => ({
+  sw: el.scrollWidth,
+  cw: el.clientWidth
+}));
+assert.ok(splitMetrics.sw > splitMetrics.cw, 'split old pane can scroll horizontally');
+await assertScrollAxes('#source-scroll');
+
+await browser.close();
+server.close();
+console.log('PASS test-viewer-scroll.mjs');

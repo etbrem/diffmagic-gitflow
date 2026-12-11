@@ -17,6 +17,7 @@ assert.equal(panelsFromUrlParam(''), null);
 assert.match(css, /\.panel-expand-strip/);
 assert.match(css, /\.report-panel-left-strip/);
 assert.match(css, /\.diff-toolbar-sticky/);
+assert.match(css, /\.diff-scrollport/);
 assert.match(report, /toggleFocusOnDiff/);
 assert.match(report, /panelSnapshot/);
 assert.match(report, /makeExpandStrip/);
