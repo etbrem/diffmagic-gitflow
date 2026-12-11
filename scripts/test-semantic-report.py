@@ -20,8 +20,15 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "docker"))
 
+import api_service  # noqa: E402
 from api_service import ApiError, ApiService  # noqa: E402
-from semantic_report import Projection, ProjectionError, parse_position  # noqa: E402
+from semantic_report import (  # noqa: E402
+    Projection,
+    ProjectionError,
+    clean_label,
+    parse_position,
+    render_briefing_text,
+)
 from server_config import ServerConfig  # noqa: E402
 
 
@@ -233,8 +240,13 @@ def test_briefing_and_coverage() -> None:
         assert briefing["counts"]["components"] == 3
         assert briefing["counts"]["components_by_kind"] == {"rename": 1, "add": 1, "delete": 1}
         assert briefing["counts"]["changed_files"] == 2
+        # ranked by change_count then node_count: two 2-change batches, then the 1-change one
+        assert [item["ref"] for item in briefing["highlights"]] == ["cmp-000001", "cmp-000003"]
         assert briefing["highlights_truncated"] is True
-        assert [item["ref"] for item in briefing["highlights"]] == ["cmp-000001", "cmp-000002"]
+        assert briefing["counts"]["highlight_candidates"] == 3
+        assert briefing["counts"]["import_batches"] == 0
+        assert briefing["highlights_limit"] == 2
+        assert briefing["imports_included"] is False
 
         coverage = briefing["coverage"]
         # changed lines with a number: A.java before 11, A.java after 11, test file after 4
@@ -277,7 +289,10 @@ def test_component_detail() -> None:
         assert first["side"] == "before"
         assert first["relation_family"] == "NameRes"
         assert first["from"]["range"]["start_line"] == 11
-        assert first["from"]["path"] == SRC
+        assert rename["files"][first["from"]["path_index"]] == SRC
+        # the path is reported once in the file table, not per endpoint
+        assert "path" not in first["from"]
+        assert rename["files"].count(SRC) == 1
         assert rename["causality"]["available"] is True
         # two scored sides are not comparable, so no likely source
         assert rename["causality"]["likely_source"] is None
@@ -291,12 +306,12 @@ def test_component_detail() -> None:
         ghost = projection.component_detail("cmp-000003")
         ambiguous, broken = ghost["members"][0], ghost["members"][1]
         # a bare basename present on two paths is unmapped, never guessed
-        assert ambiguous["from"]["path"] is None
+        assert ambiguous["from"]["path_index"] is None
         assert ambiguous["from"]["file"] == "A.java"
         assert broken["from"]["position_parsed"] is False
         assert broken["from"]["range"] is None
         assert broken["from"]["raw_position"] == "bad-position"
-        assert broken["from"]["path"] is None  # Ghost.java is not in the textual diff
+        assert broken["from"]["path_index"] is None  # Ghost.java is not in the textual diff
 
         try:
             projection.component_detail("cmp-999999")
@@ -326,9 +341,174 @@ def test_likely_source_when_unique() -> None:
         likely = detail["causality"]["likely_source"]
         assert likely is not None
         assert likely["side"] == "after" and likely["score"] == 2
-        assert likely["location"]["path"] == TEST
+        assert detail["files"][likely["location"]["path_index"]] == TEST
         # only one scored side, so this is a defensible single source
         assert detail["causality"]["sides"][0]["tied"] is False
+
+
+def test_label_cleanup() -> None:
+    assert clean_label(
+        "Variable renamed from a to b in b in AbstractStickyAssignor"
+    ) == "Variable renamed from a to b in AbstractStickyAssignor"
+    # unrelated repeats are left alone
+    untouched = "Method added in A in B"
+    assert clean_label(untouched) == untouched
+    assert clean_label(None) == ""
+
+
+def test_ranking_and_import_filter() -> None:
+    components = [
+        {   # import-only batch, smallest
+            "component_id": 1,
+            "component_name": "Import java.util.List added in A",
+            "component_kind": "add",
+            "changes": [_change(SRC, "1:1-10", "import", SRC, "1:1-10", "import", "Addition",
+                                "ImportDecl:ImportDeclaration:x@1")],
+        },
+        {   # largest batch
+            "component_id": 2,
+            "component_name": "Method renamed from foo to bar in A",
+            "component_kind": "rename",
+            "changes": [
+                _change(SRC, "11:4-12", "foo", SRC, "3:9-12", "foo", "Removal",
+                        "NameRes:SimpleName:foo@10", ids=(11, 12)),
+                _change(SRC, "11:4-12", "bar", SRC, "3:9-12", "bar", "Addition",
+                        "NameRes:SimpleName:bar@20", ids=(21, 22)),
+                _change(TEST, "4:1-10", "added", TEST, "4:1-10", "added", "Addition",
+                        "ArgToParam:Expression:x@30", ids=(31, 32)),
+            ],
+        },
+        {   # one change, two nodes
+            "component_id": 3,
+            "component_name": "Method added in A",
+            "component_kind": "add",
+            "changes": [_change(TEST, "4:1-10", "added", TEST, "4:1-10", "added", "Addition",
+                                "ArgToParam:Expression:x@30", ids=(41, 42))],
+        },
+    ]
+    nodes = [
+        {"component_id": 1, "nodes": []},  # ids must match diff_nodes for the join to hold
+        {"component_id": 2, "nodes": [_node(TEST, "4:1-10", "added", 1, "Addition", 32)]},
+        {"component_id": 3, "nodes": [
+            _node(TEST, "4:1-10", "added", 1, "Addition", 41),
+            _node(TEST, "4:1-10", "leaf", 0, "Addition", 42),
+        ]},
+    ]
+    with tempfile.TemporaryDirectory() as temp:
+        artifact = _write_run(Path(temp), "run-rank",
+                              components={"diff_components": components},
+                              nodes={"diff_components": nodes}, diffs=_diffs())
+        projection = Projection(artifact, None, "run-rank")
+
+        default = projection.briefing(limit=8)
+        refs = [item["ref"] for item in default["highlights"]]
+        # import-only batches are excluded by default; the rest is size-ranked
+        assert refs == ["cmp-000002", "cmp-000003"]
+        assert default["counts"]["components"] == 3
+        assert default["counts"]["import_batches"] == 1
+        assert default["counts"]["highlight_candidates"] == 2
+        assert default["imports_included"] is False
+        assert default["highlights_truncated"] is False
+
+        with_imports = projection.briefing(limit=8, include_imports=True)
+        assert [item["ref"] for item in with_imports["highlights"]] == [
+            "cmp-000002", "cmp-000003", "cmp-000001",
+        ]
+        assert with_imports["imports_included"] is True
+        assert with_imports["highlights"][-1]["import_only"] is True
+
+        # a truncated briefing keeps the largest batches and says so
+        first_only = projection.briefing(limit=1, include_imports=True)
+        assert [item["ref"] for item in first_only["highlights"]] == ["cmp-000002"]
+        assert first_only["highlights_truncated"] is True
+        # limit is clamped to at least one highlight instead of silently yielding one
+        assert first_only["highlights_limit"] == 1
+        zero = projection.briefing(limit=0)
+        assert zero["highlights_limit"] == 1 and len(zero["highlights"]) == 1
+
+        listing = projection.list_components(limit=10, include_imports=False)
+        assert listing["total"] == 2
+        assert listing["imports_included"] is False
+        assert projection.list_components(limit=10)["total"] == 3
+
+
+def test_briefing_text_renderer() -> None:
+    with tempfile.TemporaryDirectory() as temp:
+        artifact = _write_run(Path(temp), "run-text", components={"diff_components": _components()},
+                              nodes={"diff_components": _nodes()}, diffs=_diffs())
+        projection = Projection(artifact, json.loads((artifact / "manifest.json").read_text()),
+                                "run-text")
+        briefing = projection.briefing(limit=2)
+        text = render_briefing_text(briefing)
+        assert "run run-text acme/demo" in text
+        assert "components 3" in text
+        assert "cmp-000001" in text and "cmp-000003" in text
+        assert SRC in text  # paths stay verbatim so the caller can drill down
+        assert "{" not in text and "\n" in text
+        assert len(text) < 1500
+        # real payloads stay small too
+        assert len(render_briefing_text(projection.briefing(limit=50))) < 4000
+
+
+def test_source_context() -> None:
+    import subprocess
+
+    with tempfile.TemporaryDirectory() as temp:
+        root = Path(temp)
+        data = root / "data"
+        cache = root / "cache"
+        repo_dir = cache / "acme" / "demo"
+        (repo_dir / "src/main/java").mkdir(parents=True)
+        (repo_dir / "src/main/java/A.java").write_text(
+            "\n".join(f"// line {number}" for number in range(1, 21)) + "\n", encoding="utf-8"
+        )
+        git = ["git", "-C", str(repo_dir), "-c", "user.email=bot@example.invalid",
+               "-c", "user.name=bot"]
+        subprocess.run(["git", "init", "-q", str(repo_dir)], check=True)
+        subprocess.run(git + ["add", "-A"], check=True)
+        subprocess.run(git + ["commit", "-q", "-m", "init"], check=True)
+        sha = subprocess.run(git + ["rev-parse", "HEAD"], check=True,
+                             stdout=subprocess.PIPE).stdout.decode().strip()
+        _write_run(
+            data, "run-src",
+            components={"diff_components": _components()},
+            nodes={"diff_components": _nodes()},
+            diffs=_diffs(),
+            manifest={"input_references": {
+                "source_repository": "acme/demo",
+                "before_sha": sha,
+                "after_sha": sha,
+                "mode": "changed-files",
+                "statistics": {"changed_paths": 2},
+            }},
+        )
+        previous = api_service.CACHE_ROOT
+        api_service.CACHE_ROOT = cache
+        try:
+            api = ApiService(data, _cfg())
+            window = api.get_source_context("run-src", SRC, start_line=3, end_line=5)
+            assert [item["line"] for item in window["lines"]] == [3, 4, 5]
+            assert window["lines"][0]["text"] == "// line 3"
+            assert window["total_lines"] == 20
+            assert window["truncated_before"] is True and window["truncated_after"] is True
+            assert window["revision"] == sha and window["side"] == "after"
+            whole = api.get_source_context("run-src", SRC)
+            assert whole["returned"] == 20 and whole["truncated_after"] is False
+            before = api.get_source_context("run-src", SRC, 1, 2, side="before")
+            assert before["side"] == "before" and before["returned"] == 2
+            for call in (
+                lambda: api.get_source_context("run-src", "../etc/passwd"),
+                lambda: api.get_source_context("run-src", SRC, side="middle"),
+                lambda: api.get_source_context("run-src", "src/missing.java"),
+                lambda: api.get_source_context("nope", SRC),
+            ):
+                try:
+                    call()
+                    raise AssertionError("expected ApiError")
+                except ApiError as exc:
+                    assert exc.code in (400, 404)
+        finally:
+            api_service.CACHE_ROOT = previous
 
 
 def test_missing_artifacts() -> None:
@@ -449,6 +629,10 @@ def main() -> None:
     test_briefing_and_coverage()
     test_component_detail()
     test_likely_source_when_unique()
+    test_label_cleanup()
+    test_ranking_and_import_filter()
+    test_briefing_text_renderer()
+    test_source_context()
     test_missing_artifacts()
     test_empty_analysis_and_mismatched_ids()
     test_service_surface()

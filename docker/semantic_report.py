@@ -20,9 +20,9 @@ from __future__ import annotations
 import json
 import re
 from pathlib import Path
-from typing import Any, Iterable
+from typing import Any, Callable, Iterable
 
-SCHEMA_VERSION = "0.1.0"
+SCHEMA_VERSION = "0.2.0"
 POSITION_RE = re.compile(r"^(\d+):(\d+)-(?:(\d+):)?(\d+)$")
 
 KINDS = ("add", "delete", "rename")
@@ -106,6 +106,33 @@ def relation_family(edge_label: Any) -> str | None:
     token = edge_label.split(":", 1)[0].strip()
     return token or None
 
+
+_DUPLICATE_IN_RE = re.compile(r"(\S+) in \1 in ")
+
+
+def clean_label(value: Any) -> str:
+    """Collapse the producer's repeated enclosing-member name in labels.
+
+    When the renamed symbol *is* its enclosing member the producer writes
+    ``Variable renamed from a to b in b in Foo``; the repeated ``in b`` adds no
+    information, so only adjacent ``in NAME in NAME`` runs are collapsed. Every
+    other character is kept verbatim.
+    """
+    text = _clip(value, MAX_LABEL_CHARS)
+    while True:
+        collapsed = _DUPLICATE_IN_RE.sub(r"\1 in ", text)
+        if collapsed == text:
+            return text
+        text = collapsed
+
+
+def is_import_batch(label: str, kind: str) -> bool:
+    """True for batches that only carry import declarations.
+
+    The producer names them ``Import <fqn> added|removed in <file>``. This is a
+    label heuristic over producer text, not a semantic classification.
+    """
+    return kind in ("add", "delete") and isinstance(label, str) and label.startswith("Import ")
 
 def _diff_entries(precomputed: Any) -> list[dict]:
     if not isinstance(precomputed, dict):
@@ -191,7 +218,7 @@ class Projection:
                     "component_id": component_id,
                     "kind": kind if kind in KINDS else "unknown",
                     "raw_kind": kind,
-                    "label": _clip(item.get("component_name"), MAX_LABEL_CHARS),
+                    "label": clean_label(item.get("component_name")),
                     "changes": [c for c in (item.get("changes") or []) if isinstance(c, dict)],
                 }
             )
@@ -248,11 +275,20 @@ class Projection:
             self._warn("file_not_in_textual_diff", raw_file)
         return None
 
-    def _location(self, side: str, endpoint: dict) -> dict:
+    def _location(
+        self,
+        side: str,
+        endpoint: dict,
+        path_index: Callable[[str | None], int | None] | None = None,
+    ) -> dict:
+        """One endpoint. ``path`` is reported once per payload as a table entry;
+        locations carry ``path_index`` into ``ComponentDetail.files`` (or null
+        when the producer basename is ambiguous or absent from the diff)."""
         parsed = parse_position(endpoint.get("position"))
+        path = self._resolve_path(endpoint.get("file"))
         return {
             "side": side,
-            "path": self._resolve_path(endpoint.get("file")),
+            "path_index": path_index(path) if path_index is not None else None,
             "file": _clip(endpoint.get("file"), MAX_LABEL_CHARS),
             "raw_position": _clip(endpoint.get("position"), 80) or None,
             "node_type": _clip(endpoint.get("type"), 120) or None,
@@ -295,6 +331,7 @@ class Projection:
             "ref": component["ref"],
             "kind": component["kind"],
             "label": component["label"] or None,
+            "import_only": is_import_batch(component["label"], component["kind"]),
             "sides": self._sides(component),
             "files": files,
             "unresolved_files": sorted(unresolved),
@@ -302,7 +339,11 @@ class Projection:
             "node_count": len(nodes),
         }
 
-    def _causality(self, component: dict) -> dict:
+    def _causality(
+        self,
+        component: dict,
+        path_index: Callable[[str | None], int | None] | None = None,
+    ) -> dict:
         nodes = self.nodes_by_component.get(component["component_id"])
         if nodes is None:
             return {
@@ -334,7 +375,7 @@ class Projection:
                     "max_score": best,
                     "tied": len(top) > 1,
                     "top_count": len(top),
-                    "top": [self._node_view(side, n) for n in top[:MAX_NODES_PER_SIDE]],
+                    "top": [self._node_view(side, n, path_index) for n in top[:MAX_NODES_PER_SIDE]],
                 }
             )
         # Claim a single likely source only when exactly one side is scored and
@@ -363,14 +404,19 @@ class Projection:
             ),
         }
 
-    def _node_view(self, side: str, node: dict) -> dict:
+    def _node_view(
+        self,
+        side: str,
+        node: dict,
+        path_index: Callable[[str | None], int | None] | None = None,
+    ) -> dict:
         endpoint = {
             "position": node.get("position"),
             "file": node.get("file"),
             "content": node.get("content"),
             "type": node.get("type"),
         }
-        location = self._location(side, endpoint)
+        location = self._location(side, endpoint, path_index)
         return {
             "score": node.get("reachable_by"),
             "location": location,
@@ -378,6 +424,19 @@ class Projection:
 
     def component_detail(self, ref: str) -> dict:
         component = self._component_by_ref(ref)
+        detail = self.summary(component)
+        files: list[str] = list(detail["files"])
+        positions: dict[str, int] = {path: index for index, path in enumerate(files)}
+
+        def path_index(path: str | None) -> int | None:
+            """Report each resolved path once; locations point here by index."""
+            if path is None:
+                return None
+            if path not in positions:
+                positions[path] = len(files)
+                files.append(path)
+            return positions[path]
+
         members: list[dict] = []
         for index, change in enumerate(component["changes"][:MAX_MEMBERS]):
             side = SIDE_BY_CHANGE_KIND.get(change.get("kind"))
@@ -386,32 +445,39 @@ class Projection:
                 "kind": change.get("kind") if change.get("kind") in SIDE_BY_CHANGE_KIND else None,
                 "side": side,
                 "relation_family": relation_family(change.get("edge_label")),
-                "from": self._location(side, change.get("from") or {}) if isinstance(change.get("from"), dict) else None,
-                "to": self._location(side, change.get("to") or {}) if isinstance(change.get("to"), dict) else None,
+                "from": self._location(side, change.get("from") or {}, path_index)
+                if isinstance(change.get("from"), dict) else None,
+                "to": self._location(side, change.get("to") or {}, path_index)
+                if isinstance(change.get("to"), dict) else None,
                 "evidence": {"edge_label": _clip(change.get("edge_label"), 400) or None},
             }
             members.append(member)
         nodes = self.nodes_by_component.get(component["component_id"], [])
-        detail = self.summary(component)
+        coverage = self.component_coverage(component)
+        for span in coverage["spans"]:
+            span["path_index"] = path_index(span.pop("path", None))
         detail.update(
             {
                 "schema_version": SCHEMA_VERSION,
+                "files": files,
                 "members": members,
                 "members_truncated": len(component["changes"]) > MAX_MEMBERS,
                 "member_count": len(component["changes"]),
                 "nodes": {
                     "available": component["component_id"] in self.nodes_by_component,
                     "count": len(nodes),
-                    "items": [self._node_view(SIDE_BY_NODE_KIND.get(n.get("kind"), "before"), n)
+                    "items": [self._node_view(SIDE_BY_NODE_KIND.get(n.get("kind"), "before"),
+                                              n, path_index)
                               for n in nodes[:MAX_NODES_PER_SIDE]],
                     "truncated": len(nodes) > MAX_NODES_PER_SIDE,
                 },
-                "causality": self._causality(component),
-                "coverage": self.component_coverage(component),
+                "causality": self._causality(component, path_index),
+                "coverage": coverage,
                 "evidence": {
                     "artifact": "outputs",
                     "component_id": component["component_id"],
-                    "files": ["diff_components.json", "diff_nodes.json"],
+                    "artifacts": ["diff_components.json", "diff_nodes.json"],
+                    # locations carry path_index into the top-level `files` table
                 },
             }
         )
@@ -552,12 +618,16 @@ class Projection:
             "manifest_schema_version": self.manifest.get("schema_version") if isinstance(self.manifest, dict) else None,
         }
 
-    def briefing(self, limit: int = 8) -> dict:
+    def briefing(self, limit: int = 8, include_imports: bool = False) -> dict:
         limit = max(1, min(int(limit), MAX_HIGHLIGHTS))
         by_kind: dict[str, int] = {}
         for component in self.components:
             by_kind[component["kind"]] = by_kind.get(component["kind"], 0) + 1
-        highlights = [self.summary(component) for component in self.components[:limit]]
+        summaries = [self.summary(component) for component in self.components]
+        import_batches = sum(1 for item in summaries if item["import_only"])
+        eligible = [item for item in summaries if include_imports or not item["import_only"]]
+        eligible.sort(key=lambda item: (-item["change_count"], -item["node_count"], item["ref"]))
+        highlights = eligible[:limit]
         coverage = self.coverage()
         return {
             "schema_version": SCHEMA_VERSION,
@@ -565,12 +635,21 @@ class Projection:
             "counts": {
                 "components": len(self.components),
                 "components_by_kind": by_kind,
+                "import_batches": import_batches,
                 "changed_files": len(self.diff_entries) if self.diff_entries else None,
                 "files_by_status": _status_counts(self.diff_entries),
                 "semantic_nodes": sum(len(nodes) for nodes in self.nodes_by_component.values()),
+                "highlight_candidates": len(eligible),
             },
             "highlights": highlights,
-            "highlights_truncated": len(self.components) > limit,
+            "highlights_limit": limit,
+            "highlights_truncated": len(eligible) > limit,
+            "imports_included": include_imports,
+            "ranking": (
+                "highlights are ordered by change_count, then node_count, then ref; "
+                "import-only batches are excluded unless include_imports is set. "
+                "This is a size ordering, not an importance score"
+            ),
             "coverage": {key: coverage[key] for key in
                          ("status", "changed_lines", "covered_lines", "unassigned_lines",
                           "unknown_line_numbers", "method", "files_without_components")},
@@ -581,10 +660,17 @@ class Projection:
                 "kind": "producer component_kind (add, delete or rename); there is no modify category",
                 "sides": "before = Removal records, after = Addition records",
                 "score": "reachable_by, per-side reachability; not comparable across sides or components",
+                "import_only": "label heuristic: batch name starts with 'Import' (producer text)",
             },
         }
 
-    def list_components(self, kind: str | None = None, offset: int = 0, limit: int = 20) -> dict:
+    def list_components(
+        self,
+        kind: str | None = None,
+        offset: int = 0,
+        limit: int = 20,
+        include_imports: bool = True,
+    ) -> dict:
         if kind is not None and kind not in KINDS:
             raise ProjectionError(f"kind must be one of {', '.join(KINDS)} (or omitted)")
         try:
@@ -592,7 +678,11 @@ class Projection:
             limit = max(1, min(int(limit), 200))
         except (TypeError, ValueError) as exc:
             raise ProjectionError("offset and limit must be integers") from exc
-        selected = [c for c in self.components if kind is None or c["kind"] == kind]
+        summaries = [self.summary(component) for component in self.components]
+        selected = [
+            item for item in summaries
+            if (kind is None or item["kind"] == kind) and (include_imports or not item["import_only"])
+        ]
         page = selected[offset: offset + limit]
         return {
             "schema_version": SCHEMA_VERSION,
@@ -601,7 +691,8 @@ class Projection:
             "offset": offset,
             "limit": limit,
             "returned": len(page),
-            "items": [self.summary(component) for component in page],
+            "imports_included": include_imports,
+            "items": page,
             "warnings": self.warnings,
         }
 
@@ -622,3 +713,73 @@ def _availability(error: str | None, parsed: Any, list_key: str | None) -> dict:
     elif not isinstance(parsed, dict):
         return {"present": False, "reason": "unexpected shape (not an object)"}
     return {"present": True, "reason": None}
+
+
+def render_briefing_text(briefing: dict, max_highlights: int = 20) -> str:
+    """Render a briefing payload as compact plain text for an LLM context.
+
+    Same facts as the JSON, roughly a fifth of the tokens; refs, paths and line
+    numbers stay verbatim so a caller can still drill down.
+    """
+    run = briefing.get("run") or {}
+    counts = briefing.get("counts") or {}
+    coverage = briefing.get("coverage") or {}
+    kinds = counts.get("components_by_kind") or {}
+    lines: list[str] = [
+        "run {run} {repo} {before}..{after} ({files} files changed)".format(
+            run=run.get("run_id") or "?",
+            repo=run.get("repository") or "?",
+            before=(run.get("before") or "?")[:8],
+            after=(run.get("after") or "?")[:8],
+            files=counts.get("changed_files") if counts.get("changed_files") is not None else "?",
+        ),
+        "components {total} ({kinds}) | semantic nodes {nodes} | import-only batches {imports}".format(
+            total=counts.get("components"),
+            kinds=", ".join(f"{kind} {count}" for kind, count in sorted(kinds.items())) or "none",
+            nodes=counts.get("semantic_nodes"),
+            imports=counts.get("import_batches"),
+        ),
+    ]
+    changed, covered = coverage.get("changed_lines"), coverage.get("covered_lines")
+    if isinstance(changed, int) and changed and isinstance(covered, int):
+        lines.append(
+            f"coverage {covered}/{changed} changed lines covered ({100 * covered // changed}%), "
+            f"{coverage.get('unassigned_lines')} unassigned, "
+            f"{coverage.get('unknown_line_numbers')} without a line number"
+        )
+    else:
+        lines.append("coverage unavailable (no textual diff inventory)")
+    warnings = briefing.get("warnings") or []
+    if warnings:
+        lines.append("warnings: " + ", ".join(str(w.get("code", "?")) for w in warnings))
+    highlights = briefing.get("highlights") or []
+    scope = "imports included" if briefing.get("imports_included") else "import-only excluded"
+    lines.append(
+        "highlights {shown}/{candidates} ({scope}){truncated}".format(
+            shown=len(highlights),
+            candidates=counts.get("highlight_candidates"),
+            scope=scope,
+            truncated=", truncated" if briefing.get("highlights_truncated") else "",
+        )
+    )
+    for index, item in enumerate(highlights[:max_highlights], 1):
+        files = item.get("files") or item.get("unresolved_files") or []
+        lines.append(
+            "{index}. {ref} {kind} {changes} changes / {nodes} nodes  {files}".format(
+                index=index,
+                ref=item.get("ref"),
+                kind=item.get("kind"),
+                changes=item.get("change_count"),
+                nodes=item.get("node_count"),
+                files=", ".join(files) or "?",
+            )
+        )
+        if item.get("label"):
+            lines.append(f"   {item['label']}")
+    if len(highlights) > max_highlights:
+        lines.append(f"... {len(highlights) - max_highlights} more highlights in the JSON payload")
+    lines.append(
+        "drill down: list_components(run_id) / get_component(run_id, ref) / "
+        "get_source(run_id, path, start_line, end_line)"
+    )
+    return "\n".join(lines)

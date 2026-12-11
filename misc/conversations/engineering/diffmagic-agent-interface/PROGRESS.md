@@ -1,6 +1,6 @@
 # Progress
 
-**Status:** DESIGN + PRODUCER/SCHEMA AUDIT COMPLETE; first vertical slice implemented on `feat/agent-interface-semantic-report` (PR pending, stacked on this branch). Offline tests pass; no build, no cloud run, no deploy.
+**Status:** DESIGN + PRODUCER/SCHEMA AUDIT COMPLETE; slice implemented and hardened on `feat/agent-interface-semantic-report` (PR #30, stacked on #29, CI green). Schema 0.2.0 adds `get_source`, a deduped `files` table, size-ranked highlights without import-only batches, a text form and `isError: true` errors. Offline tests pass; no build, no cloud run, no deploy.
 
 ## Verified baseline
 

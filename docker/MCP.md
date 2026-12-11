@@ -12,19 +12,24 @@ Thin [Model Context Protocol](https://modelcontextprotocol.io/) layer over the s
 | `list_runs` | Optional `limit` |
 | `get_results` | Manifest, output summaries, `links` (HTTP + `diffmagic://` URIs) |
 | `get_file` | One `outputs/*` or `manifest.json` (size cap) |
-| `get_briefing` | Semantic briefing for a completed run: counts by real category, bounded highlights, coverage, warnings |
-| `list_components` | Paginated change-batch inventory; `component_kind` is `add`, `delete` or `rename` |
+| `get_briefing` | Semantic briefing for a completed run: counts, size-ranked highlights, coverage, warnings. `max_components`, `include_imports`, `format` (`json`/`text`) |
+| `list_components` | Paginated change-batch inventory; `component_kind` is `add`, `delete` or `rename`, `include_imports` |
 | `get_component` | One batch: members with relation family and before/after locations, per-side scored nodes, semantic line coverage |
+| `get_source` | Numbered source lines for a path at the run's pinned revision: `path`, `start_line`, `end_line`, `side` (`before`/`after`) |
 
 ### Semantic tools (agent path)
 
-After `wait_for_run`, call `get_briefing` first. It returns, from the artifacts the pipeline
-already wrote:
+After `wait_for_run`, call `get_briefing` first (`format="text"` for a compact plain-text version,
+roughly a third of the JSON bytes). It returns, from the artifacts the pipeline already wrote:
 
 - **batches** — one `diff_components.json` record per batch (`add` / `delete` / `rename`; there is
   no `modify` category), with its producer-generated label and participating paths;
+- **highlights** — a bounded, size-ranked selection (`change_count`, then `node_count`, then ref);
+  import-only batches are excluded by default and still counted in `counts.import_batches`.
+  The order is a size ordering, not an importance score;
 - **locations** — every change endpoint with `side` (`before` = `Removal`, `after` = `Addition`),
-  repo-relative path when resolvable, node type, content and a structured `range`
+  `path_index` into the payload's `files` table (the repo-relative path is sent once per payload,
+  `null` when unresolved), the producer basename, node type, content and a structured `range`
   (1-based line, 0-based column, exclusive end column);
 - **relations** — each member is a retained causality edge with a `relation_family` token taken
   verbatim from the producer edge label (`NameRes`, `ArgToParam`, `TypeToDecl`, …); direction is
@@ -37,10 +42,19 @@ already wrote:
   line overlap with semantic spans, plus files without any component. Unbatched changes are a
   coverage fact, never an empty component list.
 
+`get_source` closes the "what does the code say" gap: the artifacts carry positions only, so the
+tool reads `<DIFFMAGIC_REPO_CACHE>/<owner>/<repo>` at the run's pinned SHA via the same
+`git_show_file` path the viewer uses. Up to 400 lines per call, 404 when the repository or
+revision is not cached (an explicit gap, never a guess).
+
+Errors are structured `{"error", "code"}` **and** carry MCP `isError: true`, so a client sees the
+same failure shape as a validation error.
+
 Deterministic projection: `docker/semantic_report.py` (stdlib only, one shared implementation used
 by the service; it does not alter the pipeline or the source-free Pages report). Nothing is
 inferred beyond persisted data: no cross-component graph, no old/new symbol pairing, no impact
-claims. Refs (`cmp-000001`) are report-local and derived from artifact order.
+claims. Refs (`cmp-000001`) are report-local and derived from artifact order. Schema `0.2.0`
+(deduped `files` table, `import_only`, ranked highlights).
 
 ## Resources
 

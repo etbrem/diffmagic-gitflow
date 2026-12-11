@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import argparse
 import asyncio
+import json
 import os
 import sys
 import threading
@@ -15,18 +16,22 @@ if str(DOCKER_DIR) not in sys.path:
     sys.path.insert(0, str(DOCKER_DIR))
 
 from api_service import ApiError, ApiService  # noqa: E402
+from semantic_report import render_briefing_text  # noqa: E402
 from server_config import ServerConfig  # noqa: E402
 
 try:
     from mcp.server.fastmcp import FastMCP
+    from mcp.server.fastmcp.exceptions import ToolError
 except ImportError as exc:  # pragma: no cover
     raise SystemExit("mcp package required; pip install 'mcp==1.30.0'") from exc
 
 
-def _tool_error(exc: Exception) -> dict[str, Any]:
-    if isinstance(exc, ApiError):
-        return {"error": exc.message, "code": exc.code}
-    return {"error": str(exc), "code": 500}
+def _tool_error(exc: Exception) -> "ToolError":
+    """Structured error payload with MCP ``isError: true`` (as validation errors do)."""
+    payload = {"error": exc.message, "code": exc.code} if isinstance(exc, ApiError) else {
+        "error": str(exc), "code": 500,
+    }
+    return ToolError(json.dumps(payload))
 
 
 def _http_bearer(mcp: FastMCP) -> tuple[bool, str | None]:
@@ -59,11 +64,13 @@ def build_mcp(service: ApiService, *, host: str = "127.0.0.1", port: int = 8091)
         instructions=(
             "Diffmagic semantic diff runs for public GitHub repositories. "
             "Use start_run then wait_for_run or poll get_run. For a completed run, call "
-            "get_briefing first: it returns change batches (components), per-side source "
-            "ranges and textual-diff coverage without parsing artifacts. Drill down with "
-            "list_components and get_component; keep get_results/get_file for raw artifacts. "
-            "Causality scores are per-side reachability counts, not impact; unbatched "
-            "changes are reported as coverage, not as components."
+            "get_briefing first: it returns the largest change batches (components), "
+            "per-side source ranges and textual-diff coverage without parsing artifacts. "
+            "Drill down with list_components and get_component, then read the actual code "
+            "with get_source (start_line/end_line come from the ranges). Keep "
+            "get_results/get_file for raw artifacts. Causality scores are per-side "
+            "reachability counts, not impact; unbatched changes are reported as coverage, "
+            "not as components. Errors are returned as {error, code} with isError true."
         ),
         host=host,
         port=port,
@@ -86,7 +93,7 @@ def build_mcp(service: ApiService, *, host: str = "127.0.0.1", port: int = 8091)
                 repo_url, before, after, commit=commit, client_key="mcp"
             )
         except Exception as exc:  # noqa: BLE001
-            return _tool_error(exc)
+            raise _tool_error(exc) from exc
 
     @mcp.tool()
     def get_run(run_id: str) -> dict:
@@ -95,7 +102,7 @@ def build_mcp(service: ApiService, *, host: str = "127.0.0.1", port: int = 8091)
             _authorize(mcp, service)
             return service.get_run(run_id)
         except Exception as exc:  # noqa: BLE001
-            return _tool_error(exc)
+            raise _tool_error(exc) from exc
 
     @mcp.tool()
     def wait_for_run(run_id: str, timeout_sec: int = 3600) -> dict:
@@ -104,7 +111,7 @@ def build_mcp(service: ApiService, *, host: str = "127.0.0.1", port: int = 8091)
             _authorize(mcp, service)
             return service.wait_for_run(run_id, timeout_sec=timeout_sec)
         except Exception as exc:  # noqa: BLE001
-            return _tool_error(exc)
+            raise _tool_error(exc) from exc
 
     @mcp.tool()
     def list_runs(limit: int = 20) -> dict:
@@ -113,7 +120,7 @@ def build_mcp(service: ApiService, *, host: str = "127.0.0.1", port: int = 8091)
             _authorize(mcp, service)
             return {"runs": service.list_runs(limit=limit)}
         except Exception as exc:  # noqa: BLE001
-            return _tool_error(exc)
+            raise _tool_error(exc) from exc
 
     @mcp.tool()
     def get_results(run_id: str) -> dict:
@@ -122,7 +129,7 @@ def build_mcp(service: ApiService, *, host: str = "127.0.0.1", port: int = 8091)
             _authorize(mcp, service)
             return service.get_results(run_id)
         except Exception as exc:  # noqa: BLE001
-            return _tool_error(exc)
+            raise _tool_error(exc) from exc
 
     @mcp.tool()
     def get_file(run_id: str, path: str) -> dict:
@@ -131,16 +138,32 @@ def build_mcp(service: ApiService, *, host: str = "127.0.0.1", port: int = 8091)
             _authorize(mcp, service)
             return service.get_output_file(run_id, path)
         except Exception as exc:  # noqa: BLE001
-            return _tool_error(exc)
+            raise _tool_error(exc) from exc
 
     @mcp.tool()
-    def get_briefing(run_id: str, max_components: int = 8) -> dict:
-        """Compact semantic briefing for a completed run: batches, before/after locations, coverage."""
+    def get_briefing(
+        run_id: str,
+        max_components: int = 8,
+        include_imports: bool = False,
+        format: str = "json",
+    ) -> Any:
+        """Start here for a completed run: ranked change batches, before/after ranges, coverage.
+
+        Highlights are ordered by size (change_count, node_count), so a truncated
+        briefing keeps the largest batches. Import-only batches are excluded
+        unless include_imports is true; counts.import_batches still reports them.
+        format="text" returns the same facts as compact plain text (~1/5 the tokens).
+        """
         try:
             _authorize(mcp, service)
-            return service.get_semantic_briefing(run_id, limit=max_components)
+            briefing = service.get_semantic_briefing(
+                run_id, limit=max_components, include_imports=include_imports
+            )
         except Exception as exc:  # noqa: BLE001
-            return _tool_error(exc)
+            raise _tool_error(exc) from exc
+        if format in ("text", "markdown"):
+            return render_briefing_text(briefing)
+        return briefing
 
     @mcp.tool()
     def list_components(
@@ -148,24 +171,52 @@ def build_mcp(service: ApiService, *, host: str = "127.0.0.1", port: int = 8091)
         component_kind: str = "",
         offset: int = 0,
         limit: int = 20,
+        include_imports: bool = True,
     ) -> dict:
         """Paginated change-batch inventory; kind is add, delete or rename (empty = all)."""
         try:
             _authorize(mcp, service)
             return service.list_semantic_components(
-                run_id, kind=component_kind or None, offset=offset, limit=limit
+                run_id, kind=component_kind or None, offset=offset, limit=limit,
+                include_imports=include_imports,
             )
         except Exception as exc:  # noqa: BLE001
-            return _tool_error(exc)
+            raise _tool_error(exc) from exc
 
     @mcp.tool()
     def get_component(run_id: str, ref: str) -> dict:
-        """One change batch: members, relations, per-side scored nodes, location coverage."""
+        """One change batch: members, relations, per-side scored nodes, location coverage.
+
+        Locations carry path_index into the payload's `files` table (each path is
+        sent once), plus the producer basename, raw position and parsed range.
+        """
         try:
             _authorize(mcp, service)
             return service.get_semantic_component(run_id, ref)
         except Exception as exc:  # noqa: BLE001
-            return _tool_error(exc)
+            raise _tool_error(exc) from exc
+
+    @mcp.tool()
+    def get_source(
+        run_id: str,
+        path: str,
+        start_line: int = 0,
+        end_line: int = 0,
+        side: str = "after",
+    ) -> dict:
+        """Numbered source lines for one file of a run, at its pinned revision.
+
+        Use the path and range from get_component. side="before" reads the old
+        revision, "after" (default) the new one. Returns up to 400 lines; 404
+        means the repository/revision is not in the server's repository cache.
+        """
+        try:
+            _authorize(mcp, service)
+            return service.get_source_context(
+                run_id, path, start_line=start_line, end_line=end_line, side=side
+            )
+        except Exception as exc:  # noqa: BLE001
+            raise _tool_error(exc) from exc
 
     @mcp.resource("diffmagic://runs/{run_id}/manifest")
     def run_manifest(run_id: str) -> str:

@@ -35,6 +35,7 @@ async def run_integration(data: Path) -> None:
                 "get_briefing",
                 "list_components",
                 "get_component",
+                "get_source",
             ):
                 assert expected in names, names
             result = await session.call_tool("get_run", {"run_id": "fixture-run"})

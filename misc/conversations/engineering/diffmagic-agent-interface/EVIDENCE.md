@@ -217,3 +217,45 @@ Deployed locally (`python mcp_server.py --http --port 8099`, `PYTHONPATH=docker`
 - **Security defect found and fixed (commit `6ecdd30`)**: `DIFFMAGIC_API_KEY` / `DIFFMAGIC_GET_REQUIRES_API_KEY` were ignored on the MCP transport — `tools/list` and `get_briefing` answered 200 with no token and with a wrong token, while `docker/MCP.md` already documented a Bearer requirement. Tools now call `ApiService.check_auth` with the request's `Authorization` header (`mcp_server._authorize`); stdio stays a local trust boundary. Re-tested: no token and `Bearer nope` → `{"error": "Unauthorized", "code": 401}`, correct token → data. `scripts/test-mcp-api.py` covers missing/wrong/valid token and stdio.
 - Not verified here: container deployment (no image on the box; CI `docker-build-smoke` covers build + stdio smoke) and `start_run` (pipeline needs the image; locally `DIFFMAGIC_ALLOW_POST_RUNS=0` returns 403, and with the flag on it would only enqueue).
 - Remaining gap for agents: there is no MCP source-context tool. `get_component` gives paths and 1-based line ranges but no code, and `ApiService.git_show_file` (REST `/api/git/show`, `serve.py:260`) is not exposed over MCP; the alternative is `get_file('outputs/precomputed_diffs.json')` (106–553 KB) which carries the whole after-side text plus hunks.
+
+## §18 Usability pass over the MCP path (schema 0.2.0)
+
+Findings 2–5 of §17 are now implemented on `feat/agent-interface-semantic-report`; the projection
+stays deterministic and artifact-only, and the pipeline, viewer and REST routes are untouched.
+
+1. **Source context — new `get_source` tool.** `ApiService.get_source_context(run_id, path,
+   start_line=0, end_line=0, side="after", max_lines=400)` reads the file from
+   `<DIFFMAGIC_REPO_CACHE>/<owner>/<repo>` at the run's pinned `before_sha`/`after_sha` through the
+   existing `git_show_file` (the same git cache the viewer uses), not from `lhs.json`/`rhs.json`.
+   Returns `{run_id, repository, revision, side, path, total_lines, start_line, end_line,
+   returned, truncated_before, truncated_after, lines:[{line,text}]}`; 404 when the repository or
+   revision is not cached, 400 for a bad path/side/range. Verified on kafka `9e9dc4282433`
+   `cmp-000001`: `get_source(path, 137, 145)` → 1306 bytes, 9 numbered lines from
+   `AbstractStickyAssignor.java` (`if (subscriptions.isEmpty()) {` …), `total_lines` 1508.
+2. **Dedup.** `get_component` now sends each resolved path once as a `files` table; every location
+   carries `path_index` (+ the producer basename `file`) instead of the full `path`, and coverage
+   spans use `path_index` too. Measured over all 234 batches in the 17 archived runs: details
+   total 1.53 MB (was 2.31 MB, −34 %), max 34.8 KB (was 41.6 KB), mean 9.0 KB (was 10 KB).
+   Kafka `cmp-000001`: 17.1 KB → 13.3 KB.
+3. **Ranking + import noise.** Highlights are ordered by `change_count`, then `node_count`, then
+   ref, and import-only batches (producer label starts with `Import `) are excluded unless
+   `include_imports=true`; `counts.import_batches` and `counts.highlight_candidates` still report
+   the truth, and `highlights_limit` shows the clamp (0 → 1). Corpus: 64/234 import-only batches
+   are now hidden by default (e.g. ozone 15 of 28, langchain4j 17 of 26).
+4. **Text form.** `get_briefing(format="text")` renders the same facts as compact plain text
+   (`render_briefing_text`): over the 17 runs, JSON is 111.6 KB total / mean 6.6 KB, text 42.8 KB
+   total / mean 2.5 KB (≈38 %), with refs, paths and line numbers verbatim so drill-down still
+   works. Kafka: 3026 B JSON → 872 B text, same 2 highlights.
+5. **Consistency.** Tool errors are now raised as `ToolError(json.dumps({"error","code"}))`, so
+   `isError: true` matches pydantic validation failures (verified for 400 unknown ref, 400 bad
+   kind/path, 404 unknown run; the SDK prefixes the message with `Error executing tool <name>:`).
+   `clean_label()` collapses the producer's repeated enclosing-member name
+   (`… to allSubscriptionsEqual in allSubscriptionsEqual in AbstractStickyAssignor` → `… to
+   allSubscriptionsEqual in AbstractStickyAssignor`); only adjacent duplicate `in NAME in NAME`
+   runs are touched.
+6. Schema is now `0.2.0` (breaking for `get_component`: `path` → `path_index` into `files`;
+   `evidence.files` → `evidence.artifacts`). Tests: `scripts/test-semantic-report.py` gained
+   label cleanup, ranking/import filter/clamping, text renderer and `get_source` cases (temp git
+   repo, cache root monkeypatched), plus the real-run invariants; `scripts/test-mcp-integration.py`
+   asserts `get_source` is registered. All offline suites pass locally (no Docker build, no cloud
+   run, no deploy).

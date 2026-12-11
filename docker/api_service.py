@@ -25,6 +25,8 @@ from server_config import ServerConfig
 
 CACHE_ROOT = Path(os.environ.get("DIFFMAGIC_REPO_CACHE", "/cache/repos"))
 PIPELINE_LOG_TAIL_BYTES = 262_144
+MAX_SOURCE_LINES = 400
+MAX_SOURCE_LINE_CHARS = 400
 OUTPUT_NAMES = (
     "lhs.json",
     "rhs.json",
@@ -318,19 +320,105 @@ class ApiService:
             raise ApiError(404, "Manifest missing")
         return Projection(artifact_dir, manifest, run_id)
 
-    def get_semantic_briefing(self, run_id: str, limit: int = 8) -> dict:
-        """Compact semantics + coverage briefing for one completed run."""
-        return self._semantic_projection(run_id).briefing(limit=limit)
+    def get_semantic_briefing(
+        self, run_id: str, limit: int = 8, include_imports: bool = False
+    ) -> dict:
+        """Compact semantics + coverage briefing for one completed run.
+
+        Highlights are ranked by batch size; import-only batches are left out
+        unless ``include_imports`` is set, and ``counts.import_batches`` still
+        reports how many were skipped.
+        """
+        return self._semantic_projection(run_id).briefing(
+            limit=limit, include_imports=include_imports
+        )
 
     def list_semantic_components(
-        self, run_id: str, kind: str | None = None, offset: int = 0, limit: int = 20
+        self,
+        run_id: str,
+        kind: str | None = None,
+        offset: int = 0,
+        limit: int = 20,
+        include_imports: bool = True,
     ) -> dict:
         """Paginated change-batch inventory (report-local refs)."""
         projection = self._semantic_projection(run_id)
         try:
-            return projection.list_components(kind=kind, offset=offset, limit=limit)
+            return projection.list_components(
+                kind=kind, offset=offset, limit=limit, include_imports=include_imports
+            )
         except ProjectionError as exc:
             raise ApiError(400, str(exc)) from exc
+
+    def get_source_context(
+        self,
+        run_id: str,
+        path: str,
+        start_line: int = 0,
+        end_line: int = 0,
+        side: str = "after",
+        max_lines: int = MAX_SOURCE_LINES,
+    ) -> dict:
+        """Source text for one file of a run, from the cached repository checkout.
+
+        The artifacts carry positions only; the code itself comes from
+        ``<repo cache>/<owner>/<repo>`` at the run's pinned revision, so nothing
+        is re-derived from lhs.json/rhs.json (6-25 MB each). Returns 404 when the
+        repository or revision is not cached: the caller gets an explicit gap
+        instead of a guess.
+        """
+        if side not in ("before", "after"):
+            raise ApiError(400, "side must be 'before' or 'after'")
+        try:
+            rel_path = safe_repo_relative_path(path)
+        except ValueError as exc:
+            raise ApiError(400, str(exc)) from exc
+        try:
+            max_lines = max(1, min(int(max_lines), MAX_SOURCE_LINES))
+            start_line = max(0, int(start_line))
+            end_line = max(0, int(end_line))
+        except (TypeError, ValueError) as exc:
+            raise ApiError(400, "start_line and end_line must be integers") from exc
+
+        identity = self._semantic_projection(run_id).run_identity()
+        repository = identity.get("repository")
+        revision = identity.get(side)
+        if not repository or not revision:
+            raise ApiError(409, f"run has no {side} revision in its manifest")
+        data = self.git_show_file(repository, revision, rel_path)
+        if data is None:
+            raise ApiError(
+                404,
+                f"source unavailable: {repository}@{revision[:12]}:{rel_path} is not in the "
+                "repository cache (DIFFMAGIC_REPO_CACHE); the artifact keeps positions only",
+            )
+        text = data.decode("utf-8", errors="replace")
+        all_lines = text.splitlines()
+        total = len(all_lines)
+        first = start_line if start_line > 0 else 1
+        last = end_line if end_line > 0 else min(total, first + max_lines - 1)
+        first = min(first, total + 1) if total else 1
+        last = min(max(last, first - 1), total)
+        window = all_lines[first - 1: last] if last >= first else []
+        return {
+            "run_id": run_id,
+            "repository": repository,
+            "revision": revision,
+            "side": side,
+            "path": rel_path,
+            "total_lines": total,
+            "start_line": first,
+            "end_line": last,
+            "returned": len(window),
+            "truncated_before": first > 1,
+            "truncated_after": last < total,
+            "lines": [{"line": first + index, "text": line[:MAX_SOURCE_LINE_CHARS]}
+                      for index, line in enumerate(window)],
+            "source": (
+                "repository checkout in the cache at the run's pinned revision; "
+                "the artifact stores positions, not text"
+            ),
+        }
 
     def get_semantic_component(self, run_id: str, ref: str) -> dict:
         """Detail and evidence for one change batch."""
