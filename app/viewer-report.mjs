@@ -61,6 +61,7 @@ function statCard(value, label) {
 }
 
 const PANEL_STORAGE_KEY = 'diffmagic-report-panels-v1';
+const TIP_STORAGE_KEY = 'diffmagic-report-tip-v1';
 
 function readPanelPrefs() {
   try {
@@ -84,9 +85,24 @@ function writePanelPrefs(panels) {
   }
 }
 
+/** panels URL: left / right / none / left,right — which panes stay open (others collapsed). */
+export function panelsFromUrlParam(value) {
+  if (typeof value !== 'string' || !value.trim()) return null;
+  const v = value.trim().toLowerCase();
+  if (v === 'none') return { left: true, right: true };
+  const tokens = new Set(v.split(/[,+]/).map(part => part.trim()).filter(Boolean));
+  if (tokens.has('both') || (tokens.has('left') && tokens.has('right'))) {
+    return { left: false, right: false };
+  }
+  return {
+    left: !tokens.has('left'),
+    right: !tokens.has('right')
+  };
+}
+
 function parseUrlState() {
   if (typeof location === 'undefined') {
-    return { component: 'all', file: '', line: null, view: 'unified', q: '' };
+    return { component: 'all', file: '', line: null, view: 'unified', q: '', panels: null };
   }
   const params = new URLSearchParams(location.search);
   return {
@@ -94,7 +110,8 @@ function parseUrlState() {
     file: params.get('file') || '',
     line: params.get('line') ? Number(params.get('line')) : null,
     view: params.get('view') === 'split' ? 'split' : 'unified',
-    q: params.get('q') || ''
+    q: params.get('q') || '',
+    panels: panelsFromUrlParam(params.get('panels') || '')
   };
 }
 
@@ -129,6 +146,10 @@ export function createReportRenderer({ reportEl, getContext, sourceCache, client
   let componentRefs = [];
   let wrapLines = false;
   let panels = readPanelPrefs();
+  let focusOnDiff = false;
+  /** Snapshot taken when entering focus-on-diff; restored when focus toggles off. */
+  let panelSnapshot = null;
+  let tipDismissed = false;
 
   function setShellWide(on) {
     const shell = reportEl.closest?.('.viewer-shell');
@@ -139,11 +160,73 @@ export function createReportRenderer({ reportEl, getContext, sourceCache, client
     writePanelPrefs(panels);
   }
 
+  function readTipDismissed() {
+    try {
+      return localStorage?.getItem(TIP_STORAGE_KEY) === '1';
+    } catch {
+      return false;
+    }
+  }
+
+  function dismissTip() {
+    tipDismissed = true;
+    try {
+      localStorage?.setItem(TIP_STORAGE_KEY, '1');
+    } catch {
+      /* ignore */
+    }
+    paintReport();
+  }
+
   function togglePanel(side) {
+    if (focusOnDiff) {
+      focusOnDiff = false;
+      panelSnapshot = null;
+    }
     if (side === 'left') panels.left = !panels.left;
     if (side === 'right') panels.right = !panels.right;
     persistPanels();
     paintReport();
+  }
+
+  function toggleFocusOnDiff() {
+    if (!focusOnDiff) {
+      panelSnapshot = { left: panels.left, right: panels.right };
+      panels.left = true;
+      panels.right = true;
+      focusOnDiff = true;
+    } else if (panelSnapshot) {
+      panels.left = panelSnapshot.left;
+      panels.right = panelSnapshot.right;
+      focusOnDiff = false;
+      panelSnapshot = null;
+    } else {
+      focusOnDiff = false;
+    }
+    persistPanels();
+    paintReport();
+  }
+
+  function makePanelRail({ side, expand, collapsed }) {
+    const isLeft = side === 'left';
+    const label = expand
+      ? isLeft
+        ? 'Show components ( [ )'
+        : 'Show details ( ] )'
+      : isLeft
+        ? 'Hide components ( [ )'
+        : 'Hide details ( ] )';
+    const classes = [
+      'panel-edge-rail',
+      expand ? 'panel-expand-strip' : 'panel-collapse-rail',
+      isLeft ? 'panel-edge-rail-left' : 'panel-edge-rail-right'
+    ].join(' ');
+    const glyph = expand ? (isLeft ? '›' : '‹') : isLeft ? '‹' : '›';
+    const node = button(glyph, classes, () => togglePanel(side));
+    node.setAttribute('aria-label', label);
+    node.title = label;
+    node.setAttribute('aria-expanded', collapsed ? 'false' : 'true');
+    return node;
   }
 
   function syncFromUrl() {
@@ -153,6 +236,11 @@ export function createReportRenderer({ reportEl, getContext, sourceCache, client
     viewMode = url.view;
     filterQuery = url.q;
     jumpLine = Number.isFinite(url.line) ? url.line : null;
+    if (url.panels) panels = { ...url.panels };
+    else panels = readPanelPrefs();
+    tipDismissed = readTipDismissed();
+    focusOnDiff = false;
+    panelSnapshot = null;
   }
 
   function currentState() {
@@ -287,7 +375,10 @@ export function createReportRenderer({ reportEl, getContext, sourceCache, client
     const { current } = getContext();
     const data = current.report;
     const component = data.components.find(item => item.ref === selected);
-    const rightCollapsed = component ? panels.right : true;
+    const leftCollapsed = focusOnDiff || panels.left;
+    const rightCollapsed = focusOnDiff || (component ? panels.right : true);
+    const showFileFilter =
+      Boolean(selectedFile) && (selected === 'all' || selected === 'misc');
     reportEl.replaceChildren();
     reportEl.classList.remove('hidden');
     attachKeyboard();
@@ -298,10 +389,10 @@ export function createReportRenderer({ reportEl, getContext, sourceCache, client
     const headerActions = el('div', 'report-header-actions');
     headerActions.append(
       button(
-        panels.left ? 'Hide components ([)' : 'Show components ([)',
+        leftCollapsed ? 'Show components ([)' : 'Hide components ([)',
         'button secondary button-toggle',
         () => togglePanel('left'),
-        { toggle: true, pressed: !panels.left }
+        { toggle: true, pressed: !leftCollapsed }
       ),
       button(
         rightCollapsed ? 'Show details (])' : 'Hide details (])',
@@ -357,40 +448,27 @@ export function createReportRenderer({ reportEl, getContext, sourceCache, client
     const health = analysisHealthBanner(data);
     if (health) summary.append(health);
 
-    const toolbar = el('div', 'report-toolbar');
-    const searchInput = el('input', 'report-search', '');
-    searchInput.type = 'search';
-    searchInput.placeholder = 'Filter components…';
-    searchInput.value = filterQuery;
-    searchInput.addEventListener('input', () => {
-      filterQuery = searchInput.value.trim().toLowerCase();
+    const sidebarSearch = el('input', 'report-search', '');
+    sidebarSearch.type = 'search';
+    sidebarSearch.placeholder = 'Filter components…';
+    sidebarSearch.value = filterQuery;
+    sidebarSearch.addEventListener('input', () => {
+      filterQuery = sidebarSearch.value.trim().toLowerCase();
       paintReport();
     });
-    const viewToggle = button(
-      viewMode === 'split' ? 'Unified view (u)' : 'Side-by-side (u)',
-      'button secondary',
-      () => {
-        viewMode = viewMode === 'unified' ? 'split' : 'unified';
-        paintReport();
-      },
-      { toggle: true, pressed: viewMode === 'split' }
-    );
-    const wrapToggle = button(
-      wrapLines ? 'Disable line wrap' : 'Wrap long lines',
-      'button secondary',
-      () => {
-        wrapLines = !wrapLines;
-        paintReport();
-      },
-      { toggle: true, pressed: wrapLines }
-    );
-    toolbar.append(searchInput, viewToggle, wrapToggle);
 
     const workspace = el('section', 'report-workspace report-workspace-three');
-    if (panels.left) workspace.classList.add('left-collapsed');
+    if (leftCollapsed) workspace.classList.add('left-collapsed');
     if (rightCollapsed) workspace.classList.add('right-collapsed');
+
+    const leftExpandStrip = makePanelRail({ side: 'left', expand: true, collapsed: leftCollapsed });
+    leftExpandStrip.classList.add('report-panel-left-strip');
+    const rightExpandStrip = makePanelRail({ side: 'right', expand: true, collapsed: rightCollapsed });
+    rightExpandStrip.classList.add('report-panel-right-strip');
+
     const sidebar = el('aside', 'panel component-sidebar report-panel-left');
     sidebar.append(el('h2', '', 'Components & files'));
+    sidebar.append(sidebarSearch);
 
     const counts = fileChangeCounts(data.files);
     componentRefs = ['all'];
@@ -472,6 +550,7 @@ export function createReportRenderer({ reportEl, getContext, sourceCache, client
       );
     }
     sidebar.append(fileTree);
+    if (!leftCollapsed) sidebar.append(makePanelRail({ side: 'left', expand: false, collapsed: false }));
 
     const center = el('div', 'panel component-detail diff-center');
     const mode = component || selected;
@@ -486,7 +565,56 @@ export function createReportRenderer({ reportEl, getContext, sourceCache, client
     } else {
       center.append(el('h2', '', 'All changes'));
     }
-    center.append(toolbar);
+
+    if (!tipDismissed) {
+      const tip = el('div', 'report-tip message');
+      tip.append(
+        el('span', '', 'Panel edges or [ ] to hide sidebars · u split/unified · j/k components'),
+        button('Dismiss', 'button secondary linkish', () => dismissTip())
+      );
+      center.append(tip);
+    }
+
+    const diffToolbar = el('div', 'report-toolbar diff-toolbar-sticky');
+    const viewToggle = button(
+      viewMode === 'split' ? 'Unified view (u)' : 'Side-by-side (u)',
+      'button secondary',
+      () => {
+        viewMode = viewMode === 'unified' ? 'split' : 'unified';
+        paintReport();
+      },
+      { toggle: true, pressed: viewMode === 'split' }
+    );
+    const wrapToggle = button(
+      wrapLines ? 'Disable line wrap' : 'Wrap long lines',
+      'button secondary',
+      () => {
+        wrapLines = !wrapLines;
+        paintReport();
+      },
+      { toggle: true, pressed: wrapLines }
+    );
+    const focusToggle = button(
+      focusOnDiff ? 'Exit focus on diff' : 'Focus on diff',
+      'button secondary',
+      () => toggleFocusOnDiff(),
+      { toggle: true, pressed: focusOnDiff }
+    );
+    diffToolbar.append(viewToggle, wrapToggle, focusToggle);
+    center.append(diffToolbar);
+
+    if (showFileFilter) {
+      const filterBar = el('div', 'diff-file-filter muted');
+      filterBar.append(el('span', '', `Filtered to ${selectedFile} — `));
+      filterBar.append(
+        button('clear', 'button secondary linkish', () => {
+          selectedFile = '';
+          jumpLine = null;
+          paintReport();
+        })
+      );
+      center.append(filterBar);
+    }
 
     const diffPanel = el('div', 'diff-panel');
     const filesToRender = visibleFiles(data, component);
@@ -515,6 +643,7 @@ export function createReportRenderer({ reportEl, getContext, sourceCache, client
     center.append(diffPanel);
 
     const right = el('aside', 'panel component-detail node-detail-panel report-panel-right');
+    if (!rightCollapsed) right.append(makePanelRail({ side: 'right', expand: false, collapsed: false }));
     if (component) {
       right.append(el('h2', '', 'Component detail'));
       const nodes = component.nodes || [];
@@ -550,7 +679,7 @@ export function createReportRenderer({ reportEl, getContext, sourceCache, client
       right.append(el('p', 'muted', 'Select a semantic component for node metadata and source excerpts.'));
     }
 
-    workspace.append(sidebar, center, right);
+    workspace.append(leftExpandStrip, sidebar, center, right, rightExpandStrip);
 
     const raw = el('details', 'panel raw-details');
     raw.append(el('summary', '', 'Underlying details'));
@@ -594,6 +723,9 @@ export function createReportRenderer({ reportEl, getContext, sourceCache, client
       jumpLine = null;
       collapsedFiles = new Set();
       panels = readPanelPrefs();
+      focusOnDiff = false;
+      panelSnapshot = null;
+      tipDismissed = readTipDismissed();
     }
   };
 }
