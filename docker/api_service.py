@@ -279,7 +279,8 @@ class ApiService:
                     if job and job.status != "done":
                         continue
                 continue
-            source = payload.get("input_references", {}).get("source_repository")
+            refs = payload.get("input_references", {}) or {}
+            source = refs.get("source_repository")
             runs.append(
                 {
                     "id": ref.run_id,
@@ -287,6 +288,8 @@ class ApiService:
                     "artifact_name": payload.get("artifact_name", ref.run_id),
                     "identity": payload.get("identity", {}),
                     "source_repository": source,
+                    "before": refs.get("before_sha"),
+                    "after": refs.get("after_sha"),
                 }
             )
         return runs
