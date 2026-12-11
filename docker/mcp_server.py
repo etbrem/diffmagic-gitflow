@@ -132,11 +132,35 @@ def build_mcp(service: ApiService, *, host: str = "127.0.0.1", port: int = 8091)
             raise _tool_error(exc) from exc
 
     @mcp.tool()
-    def get_file(run_id: str, path: str) -> dict:
-        """Read one artifact output (outputs/*, manifest.json) with size cap."""
+    def get_file(
+        run_id: str,
+        path: str,
+        offset: int = 0,
+        max_bytes: int = 0,
+    ) -> dict:
+        """Read one artifact file: outputs/* or run-level manifest/log/timings.
+
+        Large files (logs, result.txt of big diffs) are read in slices with
+        offset (byte offset) and max_bytes (default 1 MiB cap, never more);
+        the reply reports bytes, returned_bytes and truncated. A whole-file
+        read over the cap returns 413, so slice instead.
+        """
         try:
             _authorize(mcp, service)
-            return service.get_output_file(run_id, path)
+            return service.get_output_file(run_id, path, offset=offset, max_bytes=max_bytes)
+        except Exception as exc:  # noqa: BLE001
+            raise _tool_error(exc) from exc
+
+    @mcp.tool()
+    def get_pipeline(run_id: str, tail_bytes: int = 8192) -> dict:
+        """Per-step timings and log tails (job + pipeline log) for one run.
+
+        Returns started/finished timings, total_ms, steps[{name,duration_ms,status}]
+        and bounded log tails; tail_bytes is clamped to 1024..4 MiB.
+        """
+        try:
+            _authorize(mcp, service)
+            return service.get_pipeline(run_id, tail_bytes=tail_bytes)
         except Exception as exc:  # noqa: BLE001
             raise _tool_error(exc) from exc
 

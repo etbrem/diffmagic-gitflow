@@ -111,6 +111,82 @@ def test_mcp_server_http_auth() -> None:
         mcp_server._authorize(_FakeMCP(None), api)  # stdio
 
 
+def test_file_ranges_and_timing() -> None:
+    with tempfile.TemporaryDirectory() as temp:
+        data = Path(temp)
+        run_id = "run-timing"
+        artifact = data / run_id / "diffmagic-demo"
+        (artifact / "outputs").mkdir(parents=True)
+        (artifact / "manifest.json").write_text(
+            json.dumps({"artifact_name": "diffmagic-demo", "input_references": {}}),
+            encoding="utf-8",
+        )
+        (artifact / "outputs" / "log.txt").write_text("0123456789", encoding="utf-8")
+        (artifact / "outputs" / "result.txt").write_text("x" * 4096, encoding="utf-8")
+        (artifact / "timings.json").write_text(
+            json.dumps(
+                {
+                    "total_ms": 1500,
+                    "steps": [{"name": "java", "duration_ms": 1100, "status": "ok"}],
+                }
+            ),
+            encoding="utf-8",
+        )
+        (data / ".jobs").mkdir()
+        (data / ".jobs" / f"{run_id}.json").write_text(
+            json.dumps(
+                {
+                    "status": "done",
+                    "created_at": 1797002784.8,
+                    "started_at": 1797002784.83,
+                    "finished_at": 1797002786.33,
+                }
+            ),
+            encoding="utf-8",
+        )
+        api = ApiService(data, _cfg(), max_output_bytes=1024)
+
+        sliced = api.get_output_file(run_id, "outputs/result.txt", offset=100, max_bytes=10)
+        assert sliced["content"] == "x" * 10
+        assert sliced["returned_bytes"] == 10 and sliced["truncated"] is True
+        assert sliced["bytes"] == 4096
+
+        try:
+            api.get_output_file(run_id, "outputs/result.txt")
+            raise AssertionError("expected 413 for whole file over cap")
+        except ApiError as exc:
+            assert exc.code == 413
+
+        try:
+            api.get_output_file(run_id, "outputs/result.txt", max_bytes=2048)
+            raise AssertionError("expected 400 for max_bytes over cap")
+        except ApiError as exc:
+            assert exc.code == 400
+
+        try:
+            api.get_output_file(run_id, "../manifest.json")
+            raise AssertionError("expected 400 for traversal")
+        except ApiError as exc:
+            assert exc.code == 400
+
+        try:
+            api.get_output_file(run_id, "outputs/unknown.json")
+            raise AssertionError("expected 400 for non-allowlisted output")
+        except ApiError as exc:
+            assert exc.code == 400
+
+        assert api.get_output_file(run_id, "timings.json")["bytes"] > 0
+
+        run = api.get_run(run_id)
+        assert run["duration_ms"] == 1500, run
+        assert run["finished_at"] == "2026-12-11T16:46:26Z", run
+        assert run["timings"] == [{"name": "java", "duration_ms": 1100, "status": "ok"}]
+        assert run["timings_available"] is True
+        pipeline = api.get_pipeline(run_id)
+        assert pipeline["timings_available"] is True
+        assert pipeline["total_ms"] == 1500
+
+
 def test_list_runs_limit() -> None:
     with tempfile.TemporaryDirectory() as temp:
         data = Path(temp)
