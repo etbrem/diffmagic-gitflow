@@ -1,3 +1,7 @@
+import { sha256Hex } from './sha256.mjs';
+
+export { sha256Hex } from './sha256.mjs';
+
 const SHA = /^[0-9a-f]{40}$/;
 const HASH = /^[0-9a-f]{64}$/;
 const LABELS = { add: 'Addition', delete: 'Deletion', rename: 'Rename', modify: 'Modification' };
@@ -14,11 +18,6 @@ export function parsePosition(value) {
   const startLine = Number(m[1]), startColumn = Number(m[2]), endLine = m[3] ? Number(m[3]) : Number(m[1]), endColumn = Number(m[4]);
   if (![startLine, startColumn, endLine, endColumn].every(Number.isSafeInteger) || startLine < 1 || endLine < startLine || startColumn < 0 || endColumn < 0 || (endLine === startLine && endColumn <= startColumn)) return null;
   return { startLine, startColumn, endLine, endColumn };
-}
-
-export async function sha256Hex(bytes) {
-  const digest = await crypto.subtle.digest('SHA-256', bytes instanceof Uint8Array ? bytes : new Uint8Array(bytes));
-  return [...new Uint8Array(digest)].map(b => b.toString(16).padStart(2, '0')).join('');
 }
 
 function json(entries, name) {
