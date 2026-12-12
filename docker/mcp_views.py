@@ -103,7 +103,7 @@ def _location_text(value: Any, files: list[str]) -> str:
     index = value.get("path_index")
     path = files[index] if isinstance(index, int) and 0 <= index < len(files) else value.get("file") or "?"
     node_type = value.get("node_type") or ""
-    content = str(value.get("content") or "").replace("\\n", " ")
+    content = str(value.get("content") or "").replace("\n", " ")
     if len(content) > 80:
         content = content[:77] + "..."
     return f"{path}:{_range_text(value.get('range'))} {node_type} {content}".rstrip()
@@ -125,7 +125,7 @@ def render_components_text(listing: dict) -> str:
     lines.extend(_summary_line(item) for item in listing.get("items") or [] if isinstance(item, dict))
     if listing.get("next_offset") is not None:
         lines.append(f"next_offset={listing['next_offset']}")
-    return "\\n".join(lines)
+    return "\n".join(lines)
 
 
 def render_component_text(detail: dict) -> str:

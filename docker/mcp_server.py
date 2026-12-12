@@ -194,8 +194,6 @@ def build_mcp(service: ApiService, *, host: str = "127.0.0.1", port: int = 8091)
             raise _tool_error(exc) from exc
         if format in ("text", "markdown"):
             return render_briefing_text(briefing)
-        if format in ("text", "markdown"):
-            return render_briefing_text(briefing)
         return slim_briefing(briefing, verbose=verbose)
 
     @mcp.tool()

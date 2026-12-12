@@ -646,11 +646,14 @@ def test_mcp_views_and_pagination() -> None:
 
         listing = projection.list_components(query="foo")
         assert listing["total"] >= 1
+        assert projection.list_components(path=SRC)["total"] >= 1
+        assert projection.list_components(path="src/*/java/A.java")["total"] >= 2
         assert "components " in render_components_text(listing)
         assert "members " in render_component_text(compact)
 
         files = projection.list_files()
         assert files["total"] == 3
+        assert projection.list_files(path="src/misc/*.java")["total"] == 1
         assert any(item["path"] == "src/misc/Orphan.java" for item in files["files"])
         orphan = projection.get_coverage(path="src/misc/", only_unassigned=True)
         assert orphan["total"] == 1

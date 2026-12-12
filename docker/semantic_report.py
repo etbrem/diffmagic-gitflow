@@ -594,7 +594,8 @@ class Projection:
             limit = max(1, min(int(limit), 500))
         except (TypeError, ValueError) as exc:
             raise ProjectionError("offset and limit must be integers") from exc
-        files = self.coverage()["files"]
+        coverage = self.coverage()
+        files = coverage["files"]
         has_glob = any(char in path for char in "*?[")
         if path:
             if has_glob:
@@ -605,7 +606,7 @@ class Projection:
         next_offset = offset + len(page)
         return {
             "run_id": self.run_id,
-            "status": self.coverage()["status"],
+            "status": coverage["status"],
             "total": len(files),
             "offset": offset,
             "limit": limit,
