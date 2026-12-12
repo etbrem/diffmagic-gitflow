@@ -41,4 +41,4 @@ Build a deterministic semantic-report projection over existing pipeline outputs 
 
 ## Status
 
-Design and source inspection only. No implementation changes have been made in this workspace. See [PROGRESS.md](PROGRESS.md), [DESIGN.md](DESIGN.md), [PAPER_REVIEW.md](PAPER_REVIEW.md), and [EVIDENCE.md](EVIDENCE.md).
+Semantic MCP tools (`get_briefing`, `list_components`, `get_component`, `get_source`) and projection schema **0.2.0** are on `main` (merged via PRs #29–#31; baseline `3dfcd89f`). This workspace now tracks **token-efficiency gaps** and a prioritized MCP roadmap — see [MCP_TOKEN_AUDIT.md](MCP_TOKEN_AUDIT.md) and [MCP_IMPROVEMENT_ROADMAP.md](MCP_IMPROVEMENT_ROADMAP.md). Design history: [DESIGN.md](DESIGN.md), [PAPER_REVIEW.md](PAPER_REVIEW.md), [EVIDENCE.md](EVIDENCE.md), [PROGRESS.md](PROGRESS.md).

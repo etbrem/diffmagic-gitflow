@@ -1,18 +1,15 @@
 # Implementation evidence and source audit
 
-**Inspection baseline:** repository etbrem/diffmagic-gitflow at `3473853` (gitflow `main`) and docs branch `0bc8d98`; producer repositories `personal34/diffmagic2` at main (Java producer + `novel_components.py`, `precompute_diffs.py`) and `personal34/difftastic_for_diffmagic`. Sections 1–7 were written from design-time inspection; section 8 onward is the producer/schema audit requested by the continuation prompt and was verified on 2026-12-11 against the producer code and 17 real archived runs. Re-check all files and tests at current HEAD before implementation; these observations are not a guarantee that later commits have not changed them.
+**Inspection baseline:** repository etbrem/diffmagic-gitflow at `3473853` (gitflow `main`) and docs branch `0bc8d98`; producer repositories `personal34/diffmagic2` at main (Java producer + `novel_components.py`, `precompute_diffs.py`) and `personal34/difftastic_for_diffmagic`. Sections 1–7 were written from design-time inspection; section 8 onward is the producer/schema audit requested by the continuation prompt and was verified on 2026-12-11 against the producer code and 17 real archived runs. **§17–19** were verified at **`3dfcd89f`** on `main` (post PRs #28–#31). Re-check all files and tests at current HEAD before implementation; these observations are not a guarantee that later commits have not changed them.
 
 ## 1. MCP server
 
 Source: [docker/mcp_server.py](../../../../docker/mcp_server.py).
 
-Observed tools:
-- start_run
-- get_run
-- wait_for_run
-- list_runs
-- get_results
-- get_file
+Observed tools (at **`3dfcd89f`**):
+- start_run, get_run, wait_for_run, list_runs, get_results, get_file
+- get_pipeline
+- get_briefing, list_components, get_component, get_source
 
 Observed resources:
 - diffmagic://runs/{run_id}/manifest
@@ -259,3 +256,19 @@ stays deterministic and artifact-only, and the pipeline, viewer and REST routes 
    repo, cache root monkeypatched), plus the real-run invariants; `scripts/test-mcp-integration.py`
    asserts `get_source` is registered. All offline suites pass locally (no Docker build, no cloud
    run, no deploy).
+
+## 19. MCP token-efficiency audit ledger (2026-12-12, `3dfcd89f`)
+
+**Method:** Re-read `docker/mcp_server.py`, `docker/semantic_report.py`, `docker/api_service.py`, `docker/MCP.md`, and `repo_git.py` / `run_queue.py` input rules at `main`; reconcile corpus byte tables from §17–18; structured gap analysis in workspace [MCP_TOKEN_AUDIT.md](MCP_TOKEN_AUDIT.md) and [MCP_IMPROVEMENT_ROADMAP.md](MCP_IMPROVEMENT_ROADMAP.md). **Not re-run:** live MCP `tools/call` on vps-1 for this entry (§17–18 measurements reused).
+
+**Verified tool count:** 11 MCP tools + 2 resources (`mcp_server.build_mcp`).
+
+**Verified semantic defaults:**
+- `get_briefing`: `include_imports=False`, `format` json|text|markdown.
+- `list_components`: `include_imports=True` (misaligned with briefing).
+- `get_component`: no format/detail/pagination params.
+- `get_source`: `side` before|after only; `MAX_SOURCE_LINES=400`; 404 on cache miss without `precomputed_diffs` fallback.
+
+**Verified coverage projection:** `Projection.coverage()` builds `files[]` per-path stats; `briefing()` omits `files` from the returned `coverage` object (keys only: status, changed/covered/unassigned lines, method, files_without_components).
+
+**Status:** Gaps documented; improvements are **PROPOSAL** until implemented and re-measured here.

@@ -16,6 +16,9 @@
 | Implement the first increment | DESIGN.md sections 3–9, EVIDENCE.md, then current source/tests |
 | Review security/privacy boundaries | DESIGN.md section 8 and parent workspace REPORT_SCHEMA.md |
 | Validate semantics and source mapping | EVIDENCE.md and the real fixtures; inspect the full pipeline output shape |
+| MCP token-efficiency audit (current gaps) | MCP_TOKEN_AUDIT.md |
+| Plan MCP payload and tool improvements | MCP_IMPROVEMENT_ROADMAP.md; then MCP_TOKEN_AUDIT.md §2 |
+| Implement Tier 1–2 roadmap items | MCP_IMPROVEMENT_ROADMAP.md, DESIGN.md, EVIDENCE.md §19+, current `docker/mcp_server.py` / `semantic_report.py` |
 
 ## Canonical ownership
 
@@ -23,6 +26,8 @@
 - Feature/API design and priorities: [DESIGN.md](DESIGN.md)
 - Paper concepts and design implications: [PAPER_REVIEW.md](PAPER_REVIEW.md)
 - Verified implementation facts and open questions: [EVIDENCE.md](EVIDENCE.md)
+- MCP token audit and measurements: [MCP_TOKEN_AUDIT.md](MCP_TOKEN_AUDIT.md)
+- Prioritized MCP improvements (proposal): [MCP_IMPROVEMENT_ROADMAP.md](MCP_IMPROVEMENT_ROADMAP.md)
 - Current task/gates: [PROGRESS.md](PROGRESS.md)
 - Session handoff: [NEXT_PROMPT](NEXT_PROMPT)
 
