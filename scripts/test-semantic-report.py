@@ -648,8 +648,11 @@ def test_mcp_views_and_pagination() -> None:
         assert listing["total"] >= 1
         assert projection.list_components(path=SRC)["total"] >= 1
         assert projection.list_components(path="src/*/java/A.java")["total"] >= 2
-        assert "components " in render_components_text(listing)
-        assert "members " in render_component_text(compact)
+        listing_text = render_components_text(listing)
+        component_text = render_component_text(compact)
+        assert "components " in listing_text and "\n" in listing_text
+        assert "members " in component_text and component_text.count("\n") >= 2
+        assert "items" in first["nodes"]  # compact copy must not mutate the service payload
 
         files = projection.list_files()
         assert files["total"] == 3

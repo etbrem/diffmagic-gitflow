@@ -157,4 +157,4 @@ def render_component_text(detail: dict) -> str:
         lines.append(
             f"likely_source: {_location_text(likely.get('location'), files)} score={likely.get('score')}"
         )
-    return "\\n".join(lines)
+    return "\n".join(lines)
