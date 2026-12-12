@@ -29,6 +29,7 @@ from semantic_report import (  # noqa: E402
     parse_position,
     render_briefing_text,
 )
+from mcp_views import render_component_text, render_components_text, slim_briefing, slim_component  # noqa: E402
 from server_config import ServerConfig  # noqa: E402
 
 
@@ -588,6 +589,106 @@ def test_service_surface() -> None:
                 assert exc.code in (400, 404)
 
 
+
+def test_mcp_views_and_pagination() -> None:
+    with tempfile.TemporaryDirectory() as temp:
+        data = Path(temp)
+        components = _components()
+        components[0]["changes"] = components[0]["changes"] * 3
+        extra = {
+            "Modified+src/misc/Orphan.java": {
+                "kind": "Text",
+                "hunks": [{"lines": [
+                    {"type": "Add", "newLineNumber": 88, "oldLineNumber": None, "text": "+orphan edit"},
+                    {"type": "Delete", "oldLineNumber": None, "newLineNumber": None, "text": "-unknown line"},
+                ]}],
+            }
+        }
+        artifact = _write_run(
+            data, "run-mcp-views",
+            components={"diff_components": components},
+            nodes={"diff_components": _nodes()},
+            diffs=_diffs(extra_files=extra),
+        )
+        projection = Projection(artifact, None, "run-mcp-views")
+
+        first = projection.component_detail("cmp-000001", member_offset=0, member_limit=1)
+        second = projection.component_detail("cmp-000001", member_offset=1, member_limit=1)
+        assert first["member_count"] == 6
+        assert first["member_offset"] == 0 and first["next_member_offset"] == 1
+        assert second["members"][0]["index"] == 1
+        assert second["next_member_offset"] == 2
+
+        compact = slim_component(first)
+        assert "members" in compact
+        assert "items" not in compact["nodes"]
+        assert "evidence" not in compact
+        endpoint = compact["members"][0]["from"]
+        assert "path_index" in endpoint and "range" in endpoint
+        assert not ({"file", "raw_position", "position_parsed"} & set(endpoint))
+        full = slim_component(first, detail_level="full")
+        assert "items" in full["nodes"]
+        assert "raw_position" in full["members"][0]["from"]
+        assert "edge_label" in full["members"][0]["evidence"]
+        summary = slim_component(first, detail_level="summary")
+        assert "members" not in summary
+        try:
+            slim_component(first, detail_level="bogus")
+            raise AssertionError("expected ValueError")
+        except ValueError:
+            pass
+
+        briefing = projection.briefing()
+        compact_briefing = slim_briefing(briefing)
+        assert "ranking" not in compact_briefing and "terminology" not in compact_briefing
+        assert "method" not in compact_briefing["coverage"]
+        assert "ranking" in slim_briefing(briefing, verbose=True)
+
+        listing = projection.list_components(query="foo")
+        assert listing["total"] >= 1
+        assert "components " in render_components_text(listing)
+        assert "members " in render_component_text(compact)
+
+        files = projection.list_files()
+        assert files["total"] == 3
+        assert any(item["path"] == "src/misc/Orphan.java" for item in files["files"])
+        orphan = projection.get_coverage(path="src/misc/", only_unassigned=True)
+        assert orphan["total"] == 1
+        assert orphan["lines"][0]["coverage"] == "unassigned"
+        assert orphan["lines"][0]["text"] == "+orphan edit"
+        all_changes = projection.get_coverage(path="src/misc/", only_unassigned=False)
+        assert all_changes["total"] == 2
+        assert all_changes["unknown_line_excerpts"] == 1
+        assert all_changes["lines"][1]["coverage"] == "unknown"
+        paged = projection.get_coverage(path="src/misc/", only_unassigned=False, offset=1, limit=1)
+        assert paged["returned"] == 1 and paged["next_offset"] is None
+
+
+def test_service_coverage_surface() -> None:
+    with tempfile.TemporaryDirectory() as temp:
+        data = Path(temp)
+        extra = {
+            "Modified+src/misc/Loose.java": {
+                "kind": "Text",
+                "hunks": [{"lines": [
+                    {"type": "Add", "newLineNumber": 50, "oldLineNumber": None, "text": "+loose"},
+                ]}],
+            }
+        }
+        _write_run(
+            data, "run-service-coverage",
+            components={"diff_components": _components()},
+            nodes={"diff_components": _nodes()},
+            diffs=_diffs(extra_files=extra),
+        )
+        api = ApiService(data, _cfg())
+        assert api.list_semantic_files("run-service-coverage")["total"] == 3
+        coverage = api.get_semantic_coverage("run-service-coverage", path="src/misc/")
+        assert coverage["total"] == 1
+        filtered = api.list_semantic_components("run-service-coverage", query="foo")
+        assert filtered["total"] >= 1
+
+
 def test_real_run_invariants() -> None:
     data_root = os.environ.get("DIFFMAGIC_DATA")
     if not data_root:
@@ -636,6 +737,8 @@ def main() -> None:
     test_missing_artifacts()
     test_empty_analysis_and_mismatched_ids()
     test_service_surface()
+    test_mcp_views_and_pagination()
+    test_service_coverage_surface()
     test_real_run_invariants()
     print("semantic report tests passed")
 

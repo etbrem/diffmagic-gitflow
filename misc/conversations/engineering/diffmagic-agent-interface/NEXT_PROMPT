@@ -1,5 +1,11 @@
-Continue Diffmagic Agent Interface MCP **token-efficiency** work in this workspace (`misc/conversations/engineering/diffmagic-agent-interface/`). Bootstrap: README.md, PROGRESS.md, this file. Baseline code: `main` at `3dfcd89f`.
+Continue the Diffmagic Agent Interface MCP token-efficiency implementation in PR #32.
 
-Read [MCP_IMPROVEMENT_ROADMAP.md](MCP_IMPROVEMENT_ROADMAP.md) Tier 1 and implement on a new `feat/` branch (not docs-only): slim default `get_component` payloads, `format="text"` for `list_components`/`get_component`, align `include_imports=False`, optional briefing `verbose=False`, then `start_run(wait=True)` and `viewer_url` when `DIFFMAGIC_PUBLIC_BASE_URL` is set. Follow [MCP_TOKEN_AUDIT.md](MCP_TOKEN_AUDIT.md) for exact gaps. Producer/schema rules remain [EVIDENCE.md](EVIDENCE.md) §8–15 — do not invent cross-component causality or symbol pairing.
+Repository: etbrem/diffmagic-gitflow
+PR: https://github.com/etbrem/diffmagic-gitflow/pull/32
+Branch: cursor/mcp-token-audit-docs-06eb
 
-Tests: extend `scripts/test-semantic-report.py` / `scripts/test-mcp-integration.py`; record before/after byte counts on the 17-run corpus in EVIDENCE.md §19+. Update `docker/MCP.md` for any contract change. Single shared `ApiService` + `semantic_report.py` only; no pipeline/viewer algorithm changes unless required for `get_coverage` in a follow-up slice. Commit, push, open PR; no merge unless asked.
+Current implementation baseline is the latest verified PR head. Read PROGRESS.md and EVIDENCE.md §20 first. Do not create another PR or branch. Verify the live head before editing, preserve all existing commits, and use a compare-and-swap ref update if pushing through GitHub's Git Data API.
+
+The implementation in this PR adds compact get_component defaults, detail tiers, member pagination, text formats, briefing verbosity, list_components path/query filters, list_files, and get_coverage. list_components must retain include_imports=true by default. Unknown changed-line numbers must never be silently labelled unassigned.
+
+Next: verify Docker CI on the exact final SHA; run any tests available in the current environment; inspect failures; then, if accessible, run the 17-run archive and add measured before/after byte counts. Do not claim unrun tests or unavailable corpus results. Keep PR #32 open/unmerged. No deployment, producer changes, viewer/REST changes, or semantic algorithm rewrite.

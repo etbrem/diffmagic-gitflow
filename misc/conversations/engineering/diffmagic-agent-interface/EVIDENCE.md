@@ -272,3 +272,24 @@ stays deterministic and artifact-only, and the pipeline, viewer and REST routes 
 **Verified coverage projection:** `Projection.coverage()` builds `files[]` per-path stats; `briefing()` omits `files` from the returned `coverage` object (keys only: status, changed/covered/unassigned lines, method, files_without_components).
 
 **Status:** Gaps documented; improvements are **PROPOSAL** until implemented and re-measured here.
+
+
+## 20. MCP token-efficiency implementation pass (2026-12-12; PR #32)
+
+**Starting code baseline:** `main` at `3dfcd89f2919ad4f3ce5c60c81e7668b9716f129`. **Implementation branch:** `cursor/mcp-token-audit-docs-06eb`; the interrupted helper commit `8232b136` was reintroduced at PR head `9b88e3d2` after a revert, then completed and wired in this pass.
+
+**Implemented surface (code and tests added; CI pending at time of writing):**
+
+- `docker/mcp_views.py`: compact copies of component/briefing payloads and deterministic text renderers. Default component views remove repeated location metadata, member evidence, explanatory boilerplate, and `nodes.items`; explicit options restore them.
+- `docker/semantic_report.py`: real member pagination over the source change list (bounded to 250 per page), path-prefix/glob and label/member-content filters applied before pagination, `list_files`, and bounded changed-line excerpts in `get_coverage`.
+- `docker/api_service.py`: exposes the projection operations through the existing service boundary; no MCP-only semantic algorithm.
+- `docker/mcp_server.py`: wires compact detail/briefing options, text formats, `list_files`, and `get_coverage` as thin wrappers.
+- `scripts/test-semantic-report.py`: tests member paging, compact/full/summary views, briefing verbosity, file inventory, unassigned and unknown-line excerpts, and service wrappers.
+- `scripts/test-mcp-integration.py`: exercises registration and calls for compact briefing/component, list/files/coverage, and text listing.
+- `docker/MCP.md`: documents the resulting public tool contract.
+
+**Preserved decisions:** `list_components(include_imports=true)` remains the inventory default. Import-only batches are not silently hidden. `get_coverage` defaults to unassigned Add/Delete lines; unknown line numbers are not reclassified as unassigned and appear as `coverage="unknown"` only when `only_unassigned=false`. Pagination is deterministic over sorted diff entries and hunk order. No producer, matching, batching, viewer, or REST route changes.
+
+**Not measured yet:** the 17-run corpus is not accessible through the GitHub connector session, and no before/after serialized-byte measurements are claimed. CI must be checked against the final pushed SHA; local test execution was unavailable in this chat environment. Record the exact CI run and any corpus measurements here after verification.
+
+**Deferred:** `start_run(wait=true)`, semantic `viewer_url`, `get_source` artifact fallback/batch mode, and generic semantic `max_bytes` are not part of this implementation pass.

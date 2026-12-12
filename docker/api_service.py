@@ -441,12 +441,36 @@ class ApiService:
         offset: int = 0,
         limit: int = 20,
         include_imports: bool = True,
+        path: str = "",
+        query: str = "",
     ) -> dict:
         """Paginated change-batch inventory (report-local refs)."""
         projection = self._semantic_projection(run_id)
         try:
             return projection.list_components(
-                kind=kind, offset=offset, limit=limit, include_imports=include_imports
+                kind=kind, offset=offset, limit=limit, include_imports=include_imports,
+                path=path, query=query,
+            )
+        except ProjectionError as exc:
+            raise ApiError(400, str(exc)) from exc
+
+    def list_semantic_files(self, run_id: str, path: str = "", offset: int = 0, limit: int = 100) -> dict:
+        """Paginated changed-file inventory with semantic coverage counts."""
+        projection = self._semantic_projection(run_id)
+        try:
+            return projection.list_files(path=path, offset=offset, limit=limit)
+        except ProjectionError as exc:
+            raise ApiError(400, str(exc)) from exc
+
+    def get_semantic_coverage(
+        self, run_id: str, path: str = "", offset: int = 0, limit: int = 100,
+        only_unassigned: bool = True,
+    ) -> dict:
+        """Coverage aggregates and a bounded page of changed-line excerpts."""
+        projection = self._semantic_projection(run_id)
+        try:
+            return projection.get_coverage(
+                path=path, offset=offset, limit=limit, only_unassigned=only_unassigned
             )
         except ProjectionError as exc:
             raise ApiError(400, str(exc)) from exc
@@ -521,11 +545,15 @@ class ApiService:
             ),
         }
 
-    def get_semantic_component(self, run_id: str, ref: str) -> dict:
-        """Detail and evidence for one change batch."""
+    def get_semantic_component(
+        self, run_id: str, ref: str, member_offset: int = 0, member_limit: int = 250
+    ) -> dict:
+        """Detail and evidence for one change batch, with bounded member pagination."""
         projection = self._semantic_projection(run_id)
         try:
-            return projection.component_detail(ref)
+            return projection.component_detail(
+                ref, member_offset=member_offset, member_limit=member_limit
+            )
         except ProjectionError as exc:
             raise ApiError(400, str(exc)) from exc
 

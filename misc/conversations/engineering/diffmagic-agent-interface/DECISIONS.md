@@ -29,3 +29,11 @@ See [MCP_IMPROVEMENT_ROADMAP.md](MCP_IMPROVEMENT_ROADMAP.md) (audit: [MCP_TOKEN_
 - Reuse viewer projection logic by moving it to a shared backend implementation (partially superseded by `semantic_report.py`).
 
 Each proposal requires source/schema review, tests and EVIDENCE measurements before implementation.
+
+
+## MCP token-efficiency implementation decisions (PR #32)
+
+- `list_components` retains `include_imports=true`: it is a complete inventory, unlike size-ranked briefing highlights. Import-only batches remain discoverable unless the caller explicitly filters them.
+- `get_coverage` defaults to unassigned Add/Delete hunk excerpts, but unknown line numbers are not treated as unassigned. Callers can request all changed-line excerpts with `only_unassigned=false`, where unknown numbers are explicit.
+- `get_component` member pagination is over the underlying ordered change list, not the previously truncated first 250 members. Each page is bounded to 250.
+- Compact MCP serializers are a response view over the shared `ApiService`/Projection payload; they do not replace or fork the semantic projection.

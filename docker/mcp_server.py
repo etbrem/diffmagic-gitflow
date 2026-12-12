@@ -17,6 +17,9 @@ if str(DOCKER_DIR) not in sys.path:
 
 from api_service import ApiError, ApiService  # noqa: E402
 from semantic_report import render_briefing_text  # noqa: E402
+from mcp_views import (  # noqa: E402
+    render_component_text, render_components_text, slim_briefing, slim_component,
+)
 from server_config import ServerConfig  # noqa: E402
 
 try:
@@ -68,9 +71,10 @@ def build_mcp(service: ApiService, *, host: str = "127.0.0.1", port: int = 8091)
             "per-side source ranges and textual-diff coverage without parsing artifacts. "
             "Drill down with list_components and get_component, then read the actual code "
             "with get_source (start_line/end_line come from the ranges). Keep "
-            "get_results/get_file for raw artifacts. Causality scores are per-side "
-            "reachability counts, not impact; unbatched changes are reported as coverage, "
-            "not as components. Errors are returned as {error, code} with isError true."
+            "get_results/get_file for raw artifacts. Use list_files for file-centric inventory "
+            "and get_coverage for bounded unassigned Add/Delete excerpts; miscellaneous changes "
+            "must not be inferred from an empty component list. Causality scores are per-side "
+            "reachability counts, not impact. Errors are returned as {error, code} with isError true."
         ),
         host=host,
         port=port,
@@ -170,6 +174,7 @@ def build_mcp(service: ApiService, *, host: str = "127.0.0.1", port: int = 8091)
         max_components: int = 8,
         include_imports: bool = False,
         format: str = "json",
+        verbose: bool = False,
     ) -> Any:
         """Start here for a completed run: ranked change batches, before/after ranges, coverage.
 
@@ -180,6 +185,8 @@ def build_mcp(service: ApiService, *, host: str = "127.0.0.1", port: int = 8091)
         """
         try:
             _authorize(mcp, service)
+            if format not in ("json", "text", "markdown"):
+                raise ApiError(400, "format must be 'json', 'text' or 'markdown'")
             briefing = service.get_semantic_briefing(
                 run_id, limit=max_components, include_imports=include_imports
             )
@@ -187,7 +194,9 @@ def build_mcp(service: ApiService, *, host: str = "127.0.0.1", port: int = 8091)
             raise _tool_error(exc) from exc
         if format in ("text", "markdown"):
             return render_briefing_text(briefing)
-        return briefing
+        if format in ("text", "markdown"):
+            return render_briefing_text(briefing)
+        return slim_briefing(briefing, verbose=verbose)
 
     @mcp.tool()
     def list_components(
@@ -196,27 +205,85 @@ def build_mcp(service: ApiService, *, host: str = "127.0.0.1", port: int = 8091)
         offset: int = 0,
         limit: int = 20,
         include_imports: bool = True,
-    ) -> dict:
-        """Paginated change-batch inventory; kind is add, delete or rename (empty = all)."""
+        path: str = "",
+        query: str = "",
+        format: str = "json",
+    ) -> Any:
+        """Paginated batch inventory; optional path-prefix/glob and label/member-content filters."""
         try:
             _authorize(mcp, service)
-            return service.list_semantic_components(
+            if format not in ("json", "text"):
+                raise ApiError(400, "format must be 'json' or 'text'")
+            listing = service.list_semantic_components(
                 run_id, kind=component_kind or None, offset=offset, limit=limit,
-                include_imports=include_imports,
+                include_imports=include_imports, path=path, query=query,
             )
+            return render_components_text(listing) if format == "text" else listing
         except Exception as exc:  # noqa: BLE001
             raise _tool_error(exc) from exc
 
     @mcp.tool()
-    def get_component(run_id: str, ref: str) -> dict:
-        """One change batch: members, relations, per-side scored nodes, location coverage.
+    def get_component(
+        run_id: str,
+        ref: str,
+        detail: str = "members",
+        member_offset: int = 0,
+        member_limit: int = 50,
+        include_evidence: bool = False,
+        include_nodes: bool = False,
+        verbose: bool = False,
+        format: str = "json",
+    ) -> Any:
+        """One batch. Defaults omit repeated location metadata, edge labels and full node lists.
 
-        Locations carry path_index into the payload's `files` table (each path is
-        sent once), plus the producer basename, raw position and parsed range.
+        detail is summary, members (default) or full. Members are paginated; full opts
+        into verbose locations, evidence and node items. Use format=text for a compact view.
         """
         try:
             _authorize(mcp, service)
-            return service.get_semantic_component(run_id, ref)
+            if detail not in ("summary", "members", "full"):
+                raise ApiError(400, "detail must be 'summary', 'members' or 'full'")
+            if format not in ("json", "text"):
+                raise ApiError(400, "format must be 'json' or 'text'")
+            payload = service.get_semantic_component(
+                run_id, ref, member_offset=member_offset, member_limit=member_limit
+            )
+            compact = slim_component(
+                payload, detail_level=detail, include_evidence=include_evidence,
+                include_nodes=include_nodes, verbose=verbose,
+            )
+            return render_component_text(compact) if format == "text" else compact
+        except Exception as exc:  # noqa: BLE001
+            raise _tool_error(exc) from exc
+
+    @mcp.tool()
+    def list_files(
+        run_id: str,
+        path: str = "",
+        offset: int = 0,
+        limit: int = 100,
+    ) -> dict:
+        """Paginated changed-file inventory with changed/covered/unassigned line counts."""
+        try:
+            _authorize(mcp, service)
+            return service.list_semantic_files(run_id, path=path, offset=offset, limit=limit)
+        except Exception as exc:  # noqa: BLE001
+            raise _tool_error(exc) from exc
+
+    @mcp.tool()
+    def get_coverage(
+        run_id: str,
+        path: str = "",
+        offset: int = 0,
+        limit: int = 100,
+        only_unassigned: bool = True,
+    ) -> dict:
+        """Coverage aggregates plus bounded Add/Delete excerpts; unknown line numbers stay explicit."""
+        try:
+            _authorize(mcp, service)
+            return service.get_semantic_coverage(
+                run_id, path=path, offset=offset, limit=limit, only_unassigned=only_unassigned
+            )
         except Exception as exc:  # noqa: BLE001
             raise _tool_error(exc) from exc
 

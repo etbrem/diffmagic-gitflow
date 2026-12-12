@@ -17,6 +17,7 @@ that established this.
 """
 from __future__ import annotations
 
+import fnmatch
 import json
 import re
 from pathlib import Path
@@ -422,8 +423,13 @@ class Projection:
             "location": location,
         }
 
-    def component_detail(self, ref: str) -> dict:
+    def component_detail(self, ref: str, member_offset: int = 0, member_limit: int = MAX_MEMBERS) -> dict:
         component = self._component_by_ref(ref)
+        try:
+            member_offset = max(0, int(member_offset))
+            member_limit = max(1, min(int(member_limit), MAX_MEMBERS))
+        except (TypeError, ValueError) as exc:
+            raise ProjectionError("member_offset and member_limit must be integers") from exc
         detail = self.summary(component)
         files: list[str] = list(detail["files"])
         positions: dict[str, int] = {path: index for index, path in enumerate(files)}
@@ -438,7 +444,9 @@ class Projection:
             return positions[path]
 
         members: list[dict] = []
-        for index, change in enumerate(component["changes"][:MAX_MEMBERS]):
+        changes = component["changes"]
+        page = changes[member_offset:member_offset + member_limit]
+        for index, change in enumerate(page, start=member_offset):
             side = SIDE_BY_CHANGE_KIND.get(change.get("kind"))
             member: dict[str, Any] = {
                 "index": index,
@@ -461,8 +469,11 @@ class Projection:
                 "schema_version": SCHEMA_VERSION,
                 "files": files,
                 "members": members,
-                "members_truncated": len(component["changes"]) > MAX_MEMBERS,
-                "member_count": len(component["changes"]),
+                "members_truncated": member_offset + len(members) < len(changes),
+                "member_count": len(changes),
+                "member_offset": member_offset,
+                "member_limit": member_limit,
+                "next_member_offset": member_offset + len(members) if member_offset + len(members) < len(changes) else None,
                 "nodes": {
                     "available": component["component_id"] in self.nodes_by_component,
                     "count": len(nodes),
@@ -574,6 +585,115 @@ class Projection:
             "files_without_components": [f["path"] for f in per_file if not f["has_semantic_component"]],
         }
 
+    def list_files(self, path: str = "", offset: int = 0, limit: int = 100) -> dict:
+        """Paginated changed-file inventory derived from the textual diff coverage table."""
+        if not isinstance(path, str):
+            raise ProjectionError("path filter must be a string")
+        try:
+            offset = max(0, int(offset))
+            limit = max(1, min(int(limit), 500))
+        except (TypeError, ValueError) as exc:
+            raise ProjectionError("offset and limit must be integers") from exc
+        files = self.coverage()["files"]
+        has_glob = any(char in path for char in "*?[")
+        if path:
+            if has_glob:
+                files = [item for item in files if fnmatch.fnmatchcase(item["path"], path)]
+            else:
+                files = [item for item in files if item["path"].startswith(path)]
+        page = files[offset:offset + limit]
+        next_offset = offset + len(page)
+        return {
+            "run_id": self.run_id,
+            "status": self.coverage()["status"],
+            "total": len(files),
+            "offset": offset,
+            "limit": limit,
+            "returned": len(page),
+            "next_offset": next_offset if next_offset < len(files) else None,
+            "files": page,
+            "warnings": self.warnings,
+        }
+
+    def get_coverage(
+        self,
+        path: str = "",
+        offset: int = 0,
+        limit: int = 100,
+        only_unassigned: bool = True,
+    ) -> dict:
+        """Return coverage aggregates and a bounded page of changed-line excerpts.
+
+        Unknown line numbers are counted separately and are not silently labelled
+        unassigned. With only_unassigned=False, they appear with line_number=null.
+        """
+        if not isinstance(path, str):
+            raise ProjectionError("path filter must be a string")
+        try:
+            offset = max(0, int(offset))
+            limit = max(1, min(int(limit), 500))
+        except (TypeError, ValueError) as exc:
+            raise ProjectionError("offset and limit must be integers") from exc
+        aggregate = self.coverage()
+        semantic = self.semantic_lines()
+        has_glob = any(char in path for char in "*?[")
+        page: list[dict] = []
+        total = 0
+        unknown = 0
+        for entry in self.diff_entries:
+            file_path = entry["path"]
+            if path and not (fnmatch.fnmatchcase(file_path, path) if has_glob else file_path.startswith(path)):
+                continue
+            hunks = entry["diff"].get("hunks")
+            for hunk in hunks if isinstance(hunks, list) else []:
+                hunk_lines = hunk.get("lines") if isinstance(hunk, dict) else None
+                for line in hunk_lines if isinstance(hunk_lines, list) else []:
+                    if not isinstance(line, dict) or line.get("type") not in ("Add", "Delete"):
+                        continue
+                    side = "before" if line["type"] == "Delete" else "after"
+                    number = line.get("oldLineNumber") if side == "before" else line.get("newLineNumber")
+                    valid_number = isinstance(number, int) and not isinstance(number, bool)
+                    if not valid_number:
+                        unknown += 1
+                        if only_unassigned:
+                            continue
+                        covered = None
+                    else:
+                        covered = number in semantic.get((file_path, side), ())
+                        if only_unassigned and covered:
+                            continue
+                    if offset <= total < offset + limit:
+                        page.append({
+                            "path": file_path,
+                            "status": entry["status"],
+                            "side": side,
+                            "type": line["type"],
+                            "line_number": number if valid_number else None,
+                            "coverage": "covered" if covered is True else "unassigned" if covered is False else "unknown",
+                            "text": _clip(line.get("text"), 500),
+                        })
+                    total += 1
+        return {
+            "run_id": self.run_id,
+            "status": aggregate["status"],
+            "coverage": {
+                "changed_lines": aggregate["changed_lines"],
+                "covered_lines": aggregate["covered_lines"],
+                "unassigned_lines": aggregate["unassigned_lines"],
+                "unknown_line_numbers": aggregate["unknown_line_numbers"],
+            },
+            "path_filter": path or None,
+            "only_unassigned": only_unassigned,
+            "total": total,
+            "offset": offset,
+            "limit": limit,
+            "returned": len(page),
+            "next_offset": offset + len(page) if offset + len(page) < total else None,
+            "unknown_line_excerpts": unknown if not only_unassigned else 0,
+            "lines": page,
+            "warnings": self.warnings,
+        }
+
     def component_coverage(self, component: dict) -> dict:
         # Local coverage for one component only: its semantic spans by side.
         lines: dict[tuple[str, str], set[int]] = {}
@@ -670,19 +790,42 @@ class Projection:
         offset: int = 0,
         limit: int = 20,
         include_imports: bool = True,
+        path: str = "",
+        query: str = "",
     ) -> dict:
         if kind is not None and kind not in KINDS:
             raise ProjectionError(f"kind must be one of {', '.join(KINDS)} (or omitted)")
+        if not isinstance(path, str) or not isinstance(query, str):
+            raise ProjectionError("path and query filters must be strings")
         try:
             offset = max(0, int(offset))
             limit = max(1, min(int(limit), 200))
         except (TypeError, ValueError) as exc:
             raise ProjectionError("offset and limit must be integers") from exc
-        summaries = [self.summary(component) for component in self.components]
-        selected = [
-            item for item in summaries
-            if (kind is None or item["kind"] == kind) and (include_imports or not item["import_only"])
-        ]
+        selected = []
+        needle = query.casefold()
+        has_glob = any(char in path for char in "*?[")
+        for component in self.components:
+            if kind is not None and component["kind"] != kind:
+                continue
+            summary = self.summary(component)
+            if not include_imports and summary["import_only"]:
+                continue
+            if path and not any(
+                fnmatch.fnmatchcase(file_path, path) if has_glob else file_path.startswith(path)
+                for file_path in summary["files"]
+            ):
+                continue
+            if needle:
+                searchable = [component["label"]]
+                for change in component["changes"]:
+                    for endpoint_key in ("from", "to"):
+                        endpoint = change.get(endpoint_key)
+                        if isinstance(endpoint, dict):
+                            searchable.append(str(endpoint.get("content") or ""))
+                if not any(needle in value.casefold() for value in searchable):
+                    continue
+            selected.append(summary)
         page = selected[offset: offset + limit]
         return {
             "schema_version": SCHEMA_VERSION,
