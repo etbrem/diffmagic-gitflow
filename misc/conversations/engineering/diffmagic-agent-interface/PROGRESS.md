@@ -1,6 +1,6 @@
 # Progress
 
-**Status:** IMPLEMENTATION ADDED TO PR #32 (2026-12-12); CI and corpus measurements pending. The branch now wires compact MCP views, member pagination, file inventory, path/query filters, and bounded coverage excerpts through the existing `ApiService` + `Projection` path. PR remains open/unmerged.
+**Status:** IMPLEMENTATION ADDED TO PR #32 (2026-12-12); Docker CI **passed** on implementation head `39552afc` (run #37). The branch wires compact MCP views, member pagination, file inventory, path/query filters, and bounded coverage excerpts through the existing `ApiService` + `Projection` path. Post-change 17-run corpus measurements remain pending. PR remains open/unmerged.
 
 ## Verified baseline (`3dfcd89f` on `main`)
 
@@ -38,9 +38,8 @@ Roadmap: [MCP_IMPROVEMENT_ROADMAP.md](MCP_IMPROVEMENT_ROADMAP.md) (Tiers 1–3).
 
 ## Next actions
 
-1. Verify the PR head and wait for Docker CI; correct any failures and rerun the affected suites.
-2. Run the implementation against the 17-run archive if it can be accessed, measure JSON/text bytes and coverage excerpts, and append exact results to [EVIDENCE.md](EVIDENCE.md). Do not reuse baseline numbers as post-change measurements.
-3. Keep `start_run(wait=True)`, `viewer_url`, `get_source` fallbacks, and generic `max_bytes` deferred pending separate design/tests.
+1. Run the implementation against the 17-run archive if it becomes accessible, measure JSON/text bytes and coverage excerpts, and append exact results to [EVIDENCE.md](EVIDENCE.md). Do not reuse baseline numbers as post-change measurements.
+2. Review the new MCP tool contracts and any remaining UX gaps; keep `start_run(wait=True)`, `viewer_url`, `get_source` fallbacks, and generic `max_bytes` deferred pending separate design/tests.
 
 ## Acceptance gates (unchanged)
 
