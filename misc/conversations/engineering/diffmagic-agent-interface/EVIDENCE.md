@@ -293,3 +293,6 @@ stays deterministic and artifact-only, and the pipeline, viewer and REST routes 
 **Not measured yet:** the 17-run corpus is not accessible through the GitHub connector session, and no before/after serialized-byte measurements are claimed. CI must be checked against the final pushed SHA; local test execution was unavailable in this chat environment. Record the exact CI run and any corpus measurements here after verification.
 
 **Deferred:** `start_run(wait=true)`, semantic `viewer_url`, `get_source` artifact fallback/batch mode, and generic semantic `max_bytes` are not part of this implementation pass.
+
+
+**Final implementation commit before this evidence update:** `c9ee8f284ec063dc82d5c63ced4c197a3572dc20`. The GitHub connector reports no Actions runs or check-runs for that SHA yet; local execution is unavailable in this session. Do not treat test additions as test passes. The PR remains open and unmerged.
