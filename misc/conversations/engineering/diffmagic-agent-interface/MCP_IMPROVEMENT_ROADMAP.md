@@ -1,6 +1,6 @@
 # MCP improvement roadmap (token efficiency)
 
-**Status:** PARTIALLY IMPLEMENTED IN PR #32 (2026-12-12); see [PROGRESS.md](PROGRESS.md) and [EVIDENCE.md](EVIDENCE.md) §20  
+**Status:** PARTIALLY IMPLEMENTED IN PR #32; Docker CI run #37 passed on implementation head `39552afc`; corpus measurements remain pending. See [PROGRESS.md](PROGRESS.md) and [EVIDENCE.md](EVIDENCE.md) §20  
 **Targets:** [`docker/mcp_server.py`](../../../../docker/mcp_server.py), [`docker/semantic_report.py`](../../../../docker/semantic_report.py), [`docker/api_service.py`](../../../../docker/api_service.py), [`docker/MCP.md`](../../../../docker/MCP.md)  
 **Audit:** [MCP_TOKEN_AUDIT.md](MCP_TOKEN_AUDIT.md) at baseline `3dfcd89f`  
 **Constraints:** [DECISIONS.md](DECISIONS.md) — same `ApiService` for MCP/REST, evidence-backed fields, miscellaneous changes must stay visible, no semantic-algorithm rewrite.
