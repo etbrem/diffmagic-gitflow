@@ -1,0 +1,5 @@
+Continue the Diffmagic hosted-service architecture.
+
+Read this workspace's README.md, PROGRESS.md and NEXT_PROMPT, then use INDEX.md to load ARCHITECTURE.md and DECISIONS.md. The central requirement is that public GitHub repositories remain usable anonymously; GitHub sign-in is optional and private-repository access is the gated capability.
+
+Next task: inspect the current Docker/API/viewer/MCP implementation on the active branch and reconcile the proposed flows with actual routes, storage and source-fetch paths. Do not implement yet. Separate verified code facts from proposals, identify security gaps and propose a minimal phased implementation. Preserve local/single-operator modes and the serialized queue unless source evidence requires otherwise.
