@@ -1,0 +1,63 @@
+# Decisions and proposals
+
+Status vocabulary: ACCEPTED REQUIREMENT, PROPOSED, OPEN. A proposal is not an accepted implementation decision.
+
+## D-001 — Public repositories work without authentication
+**Status:** ACCEPTED REQUIREMENT.
+
+Anyone can use Diffmagic against a public GitHub repository without an account, sign-in, App installation or supplied token. Authentication is optional and is required only for private repositories and account-scoped features.
+
+## D-002 — Separate public and private access paths
+**Status:** PROPOSED.
+
+Public repositories use unauthenticated GitHub API and HTTPS Git access. Private repositories require a verified user session and App-backed repository authorization. Determine visibility server-side; never trust a client-provided visibility flag.
+
+## D-003 — Anonymous runs have an anonymous principal
+**Status:** PROPOSED.
+
+Issue an opaque server-managed anonymous session identifier and associate public runs with it. Anonymous users can access their own run data only. Run IDs alone are not authorization.
+
+## D-004 — Anonymous use is quota-limited, not login-gated
+**Status:** PROPOSED.
+
+Use layered per-IP and per-session rate limits, queue caps, repository/input/output bounds, execution timeouts, retention and abuse monitoring. Authenticated users also need quotas. Sign-in must not be the sole abuse control.
+
+## D-005 — Sign-in and App installation are distinct
+**Status:** PROPOSED.
+
+Sign-in establishes GitHub user identity. App installation grants the App access to selected repositories. Neither alone proves both that the App can fetch a repository and that the human user may access it.
+
+## D-006 — Private access is least-privilege
+**Status:** PROPOSED.
+
+Require a valid Diffmagic session, valid user authorization, an App installation covering the repository with required read-only permissions, and the user's own current repository access. Contents and Metadata read are core; Actions read is needed only if workflow artifacts are accessed. No write permission is required for the described service.
+
+## D-007 — Resolve credentials per job, not process-global user token
+**Status:** PROPOSED.
+
+Use a credential provider. Installation tokens are suitable for server-side background fetches after enqueue-time user authorization; user access tokens are used when an operation needs user-context semantics. Keep global GITHUB_TOKEN/GH_TOKEN only for explicit local/single-operator compatibility, never as implicit multi-user identity.
+
+## D-008 — Enforce ownership across every data surface
+**Status:** PROPOSED.
+
+Runs, artifacts, source, results, viewer links and MCP tools/resources enforce the same principal/authorization policy. Anonymous runs belong to anonymous principals; authenticated runs belong to users. Private data must not become public through a shareable run URL.
+
+## D-009 — Cache authorization precedes disclosure
+**Status:** PROPOSED.
+
+Public repository cache may be shared. Private cache must be partitioned by installation/repository or user/repository. Always authorize before returning private cached content. A cache hit never bypasses access checks.
+
+## D-010 — Preserve serialized execution
+**Status:** PROPOSED.
+
+Keep the existing serialized queue unless evidence requires otherwise. Queue records carry principal, run, repository and non-secret authorization references. Resolve fresh credentials at execution time; never serialize bearer tokens or private keys.
+
+## D-011 — Preserve deployment compatibility
+**Status:** PROPOSED.
+
+Keep explicit local/public and single-operator modes. Add multi-user mode as anonymous public access plus optional GitHub sign-in for private access. Exact configuration and migration behavior remain open.
+
+## D-012 — Private access fails closed
+**Status:** ACCEPTED SECURITY REQUIREMENT.
+
+If user session, App installation, repository selection or required permission is missing, expired, revoked or ambiguous, private operations fail closed. Never fall back to anonymous access or a global token for a request identified as private.
