@@ -1,6 +1,6 @@
 # diffmagic-gitflow
 
-GitHub Actions and tooling around [Diffmagic](https://github.com/peleghila/diffmagic) — semantic diff reports for Java (and related) changes.
+GitHub Actions and tooling around [Diffmagic](https://github.com/Diffmagic/Diffmagic) — semantic diff reports for Java (and related) changes.
 
 ## Docker (local CLI + viewer)
 
