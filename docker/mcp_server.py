@@ -231,8 +231,10 @@ def build_mcp(service: ApiService, *, host: str = "127.0.0.1", port: int = 8091)
         """Numbered source lines for one file of a run, at its pinned revision.
 
         Use the path and range from get_component. side="before" reads the old
-        revision, "after" (default) the new one. Returns up to 400 lines; 404
-        means the repository/revision is not in the server's repository cache.
+        revision, "after" (default) the new one. Returns up to 400 lines. The
+        local repository cache is read first; on a miss the one file is fetched
+        from GitHub at the run's pinned revision, so 404 means neither source had
+        it (or DIFFMAGIC_GITHUB_FETCH=0). source_origin is "cache" or "github".
         """
         try:
             _authorize(mcp, service)

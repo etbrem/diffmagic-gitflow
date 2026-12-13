@@ -97,6 +97,8 @@ Environment (see [API.md](API.md) for full list):
 | `DIFFMAGIC_RUN_TIMEOUT_SEC` | `7200` | Max seconds per queued run |
 | `DIFFMAGIC_MAX_REPO_BYTES` | `0` | Clone cache size cap for `run` / queue |
 | `DIFFMAGIC_REPO_CACHE` | `/cache/repos` | Git clone cache |
+| `DIFFMAGIC_GITHUB_FETCH` | `1` | Per-file GitHub fallback when the cache cannot serve a source file (`0` = cache only) |
+| `GITHUB_TOKEN` / `GH_TOKEN` | (unset) | Optional token for the fallback (private repos, higher rate limit) |
 | `PUID` / `PGID` | ownership of `/data`, else `10001` | User after privilege drop |
 
 ## PUID / PGID and volumes

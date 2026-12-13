@@ -44,9 +44,13 @@ roughly a third of the JSON bytes). It returns, from the artifacts the pipeline 
   coverage fact, never an empty component list.
 
 `get_source` closes the "what does the code say" gap: the artifacts carry positions only, so the
-tool reads `<DIFFMAGIC_REPO_CACHE>/<owner>/<repo>` at the run's pinned SHA via the same
-`git_show_file` path the viewer uses. Up to 400 lines per call, 404 when the repository or
-revision is not cached (an explicit gap, never a guess).
+tool reads `<DIFFMAGIC_REPO_CACHE>/<owner>/<repo>` at the run's pinned SHA through the same
+`read_source` path the viewer's file view uses. When the cache cannot answer (no checkout, or the
+pinned revision is not in it) exactly one file is fetched from GitHub at that revision — never the
+whole repository; `source_origin` is `"cache"` or `"github"`. A token in `GITHUB_TOKEN`/`GH_TOKEN`
+is used when present (private repositories, higher rate limit); public repositories need none.
+Set `DIFFMAGIC_GITHUB_FETCH=0` to disable the fallback. Up to 400 lines per call; 404 means neither
+the cache nor GitHub had the file (an explicit gap, never a guess).
 
 Errors are structured `{"error", "code"}` **and** carry MCP `isError: true`, so a client sees the
 same failure shape as a validation error.

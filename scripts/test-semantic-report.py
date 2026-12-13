@@ -47,6 +47,7 @@ def _cfg() -> ServerConfig:
         max_repo_bytes=0,
         repo_cache="/cache",
         structured_logs=False,
+        github_fetch=False,
     )
 
 
@@ -485,7 +486,9 @@ def test_source_context() -> None:
         previous = api_service.CACHE_ROOT
         api_service.CACHE_ROOT = cache
         try:
-            api = ApiService(data, _cfg())
+            # Cache-only: the per-file GitHub fallback is covered by
+            # scripts/test-source-fallback.py with an injected fetcher.
+            api = ApiService(data, _cfg(), source_fetcher=lambda *args: None)
             window = api.get_source_context("run-src", SRC, start_line=3, end_line=5)
             assert [item["line"] for item in window["lines"]] == [3, 4, 5]
             assert window["lines"][0]["text"] == "// line 3"

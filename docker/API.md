@@ -95,7 +95,12 @@ paths:
       summary: Download artifact ZIP
   /api/runs/{id}/files/{path}:
     get:
-      summary: Source file at commit from git cache (?ref=SHA)
+      summary: Source file at commit (?ref=SHA); git cache first, then that one file from GitHub
+      description: |
+        Reads the run's pinned revision. The local repository cache is tried first; if it
+        cannot serve the file, exactly one file is fetched from GitHub at the same commit
+        (GITHUB_TOKEN/GH_TOKEN optional; DIFFMAGIC_GITHUB_FETCH=0 disables). The response
+        carries `X-Diffmagic-Source: cache|github`.
 components:
   securitySchemes:
     bearerAuth:
