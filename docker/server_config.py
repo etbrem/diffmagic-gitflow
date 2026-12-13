@@ -39,6 +39,7 @@ class ServerConfig:
     max_repo_bytes: int
     repo_cache: str
     structured_logs: bool
+    github_fetch: bool = True
 
     @classmethod
     def from_environ(cls) -> ServerConfig:
@@ -58,6 +59,7 @@ class ServerConfig:
             max_repo_bytes=_env_int("DIFFMAGIC_MAX_REPO_BYTES", 0, minimum=0),
             repo_cache=os.environ.get("DIFFMAGIC_REPO_CACHE", "/cache/repos"),
             structured_logs=_env_bool("DIFFMAGIC_STRUCTURED_LOGS", True),
+            github_fetch=_env_bool("DIFFMAGIC_GITHUB_FETCH", True),
         )
 
     def auth_required_for_get(self) -> bool:

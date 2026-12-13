@@ -257,12 +257,14 @@ class Handler(BaseHTTPRequestHandler):
                 self.send_error(404)
                 return
             rev = validate_sha_label("ref", rev)
-            content = self.api.git_show_file(repository, rev, rel_path)
-            if content is None:
+            found = self.api.read_source(repository, rev, rel_path)
+            if found is None:
                 self.send_error(404)
                 return
+            content, origin = found
             self.send_response(200)
             self.send_header("Content-Type", "text/plain; charset=utf-8")
+            self.send_header("X-Diffmagic-Source", origin)
             self.send_header("Content-Length", str(len(content)))
             self.end_headers()
             self.wfile.write(content)

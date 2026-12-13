@@ -8,7 +8,9 @@ import re
 import subprocess
 import time
 from pathlib import Path
+from typing import Callable
 
+import github_source
 from rate_limit import TokenBucketLimiter
 from semantic_report import Projection, ProjectionError
 from repo_git import safe_repo_relative_path, validate_sha_label
@@ -63,9 +65,18 @@ class ApiService:
         rate_limiter: TokenBucketLimiter | None = None,
         public_base_url: str | None = None,
         max_output_bytes: int | None = None,
+        source_fetcher: Callable[[str, str, str], bytes | None] | None = None,
     ) -> None:
         self.data_root = data_root.resolve()
         self.config = config or ServerConfig.from_environ()
+        # Per-file GitHub fallback for cache misses. Tests inject their own fetcher (or
+        # None) so offline suites never reach the network.
+        if source_fetcher is not None:
+            self.source_fetcher = source_fetcher
+        else:
+            self.source_fetcher = (
+                github_source.fetch_file if self.config.github_fetch else None
+            )
         self.queue = queue
         if self.queue is None and self.config.allow_post_runs:
             self.queue = RunQueue(self.data_root, config=self.config)
@@ -486,13 +497,15 @@ class ApiService:
         revision = identity.get(side)
         if not repository or not revision:
             raise ApiError(409, f"run has no {side} revision in its manifest")
-        data = self.git_show_file(repository, revision, rel_path)
-        if data is None:
+        found = self.read_source(repository, revision, rel_path)
+        if found is None:
             raise ApiError(
                 404,
                 f"source unavailable: {repository}@{revision[:12]}:{rel_path} is not in the "
-                "repository cache (DIFFMAGIC_REPO_CACHE); the artifact keeps positions only",
+                "repository cache (DIFFMAGIC_REPO_CACHE) and was not fetched from GitHub "
+                "at that revision; the artifact keeps positions only",
             )
+        data, origin = found
         text = data.decode("utf-8", errors="replace")
         all_lines = text.splitlines()
         total = len(all_lines)
@@ -518,7 +531,12 @@ class ApiService:
             "source": (
                 "repository checkout in the cache at the run's pinned revision; "
                 "the artifact stores positions, not text"
+                if origin == "cache"
+                else "single file fetched from GitHub at the run's pinned revision "
+                "because the local cache could not answer; the artifact stores "
+                "positions, not text"
             ),
+            "source_origin": origin,
         }
 
     def get_semantic_component(self, run_id: str, ref: str) -> dict:
@@ -638,6 +656,25 @@ class ApiService:
         }
         result.update(self._timing_block(ref.run_id))
         return result
+
+    def read_source(
+        self, repository: str, rev: str, rel_path: str
+    ) -> tuple[bytes, str] | None:
+        """Source bytes at a pinned revision plus where they came from.
+
+        "cache" is the local git checkout; "github" is the per-file fallback, used when
+        the cache has no checkout or no such revision. The repository cache is checked
+        first and its absence is a plain condition, not an error.
+        """
+        cached = self.git_show_file(repository, rev, rel_path)
+        if cached is not None:
+            return cached, "cache"
+        if self.source_fetcher is None:
+            return None
+        fetched = self.source_fetcher(repository, rev, rel_path)
+        if fetched is None:
+            return None
+        return fetched, "github"
 
     def git_show_file(self, repository: str, rev: str, rel_path: str) -> bytes | None:
         if not re.fullmatch(r"[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+", repository or ""):
