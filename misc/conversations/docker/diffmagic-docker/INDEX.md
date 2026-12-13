@@ -15,6 +15,7 @@
 | Serve the viewer locally | DESIGN (Viewer local mode, Proposed design: serve) |
 | Review decisions | DECISIONS |
 | Understand the paused App/gitflow POC | [../../engineering/diffmagic-gitflow/README.md](../../engineering/diffmagic-gitflow/README.md) |
+| Explore future hosted multi-user support | [../diffmagic-hosted-service/README.md](../diffmagic-hosted-service/README.md), then its INDEX/ARCHITECTURE |
 
 ## Canonical ownership
 
