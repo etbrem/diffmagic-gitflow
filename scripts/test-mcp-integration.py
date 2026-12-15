@@ -37,6 +37,7 @@ async def run_integration(data: Path) -> None:
                 "list_components",
                 "get_component",
                 "get_source",
+                "delete_run",
             ):
                 assert expected in names, names
             result = await session.call_tool("get_run", {"run_id": "fixture-run"})
@@ -62,6 +63,15 @@ async def run_integration(data: Path) -> None:
             ranged_payload = json.loads(ranged.content[0].text) if ranged.content else {}
             assert ranged_payload.get("content") == "45678", ranged_payload
             assert ranged_payload.get("truncated") is True, ranged_payload
+
+            deleted = await session.call_tool("delete_run", {"run_id": "fixture-run"})
+            deleted_payload = json.loads(deleted.content[0].text) if deleted.content else {}
+            assert deleted_payload.get("deleted") == "fixture-run", deleted_payload
+            assert deleted_payload.get("freed_bytes", 0) > 0, deleted_payload
+            assert not (data / "fixture-run").exists()
+            after = await session.call_tool("list_runs", {"limit": 5})
+            after_payload = json.loads(after.content[0].text) if after.content else {}
+            assert all(r.get("id") != "fixture-run" for r in after_payload.get("runs", []))
 
 
 def main() -> None:

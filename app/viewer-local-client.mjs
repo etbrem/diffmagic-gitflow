@@ -44,6 +44,17 @@ export function createLocalServerClient(apiBase = '') {
       }
       return payload;
     },
+    async deleteRun(runId) {
+      const response = await fetch(`${base}/api/runs/${encodeURIComponent(runId)}`, {
+        method: 'DELETE',
+        credentials: 'same-origin'
+      });
+      const payload = await response.json().catch(() => ({}));
+      if (!response.ok) {
+        throw new Error(payload.error || `Delete run failed (${response.status})`);
+      }
+      return payload;
+    },
     async fetchRunStatus(runId) {
       const response = await fetch(`${base}/api/runs/${encodeURIComponent(runId)}`, {
         credentials: 'same-origin'

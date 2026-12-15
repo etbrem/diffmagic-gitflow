@@ -244,6 +244,19 @@ def build_mcp(service: ApiService, *, host: str = "127.0.0.1", port: int = 8091)
         except Exception as exc:  # noqa: BLE001
             raise _tool_error(exc) from exc
 
+    @mcp.tool()
+    def delete_run(run_id: str) -> dict:
+        """Delete one finished run: artifacts, job record and dedupe entry.
+
+        Refuses a run that is queued, resolving or running (409); unknown run
+        ids return 404. The reply is {"deleted": run_id, "freed_bytes": N}.
+        """
+        try:
+            _authorize(mcp, service, for_write=True)
+            return service.delete_run(run_id)
+        except Exception as exc:  # noqa: BLE001
+            raise _tool_error(exc) from exc
+
     @mcp.resource("diffmagic://runs/{run_id}/manifest")
     def run_manifest(run_id: str) -> str:
         text, _ = service.read_resource(f"diffmagic://runs/{run_id}/manifest")
