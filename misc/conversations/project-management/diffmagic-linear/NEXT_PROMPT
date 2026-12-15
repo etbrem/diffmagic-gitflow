@@ -1,0 +1,11 @@
+Continue the Diffmagic Linear project-organization effort.
+
+1. Read this workspace's README.md, PROGRESS.md and PLAN.md.
+2. Follow PLAN.md Phase 0: verify current repository branches, PRs and implementation status across the Diffmagic workspaces before creating any Linear backlog.
+3. Reconcile stale/conflicting status claims and produce a concise inventory with canonical links.
+4. Return the proposed parent issues, milestones and initial child-task list for review.
+5. Do not create or modify Linear objects until the user approves the structure and initial backlog.
+6. Do not enable T3 dispatch or perform deployments, merges, benchmarks, image builds/publishing or billable operations.
+
+Canonical guide: https://github.com/personal34/bots-backup/blob/research/t3-linear-workflows-20261215/shared/guides/linear.md
+Linear project: https://linear.app/linear-personal34/project/diffmagic-4febb5f1d321
