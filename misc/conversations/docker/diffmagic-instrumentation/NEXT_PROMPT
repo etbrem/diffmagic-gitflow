@@ -1,0 +1,23 @@
+Diffmagic pipeline instrumentation — continue source audit and patch design.
+
+Repository: etbrem/diffmagic-gitflow
+Workspace: misc/conversations/docker/diffmagic-instrumentation/
+Branch: docs/diffmagic-instrumentation-workspace
+
+Read first: README.md, PROGRESS.md, and the relevant sections of INVESTIGATION.md. Parent context: ../diffmagic-docker/README.md and DESIGN.md; consult ../../engineering/diffmagic-gitflow/INSTALLATION.md for the established upstream call graph.
+
+Start by verifying repository, branch, HEAD and working tree. The inspected main was 291f67ee41e8b4650652ce050f33263689408ec5; do not assume it remains current.
+
+Task:
+1. Inspect exact pinned upstream sources and construct the real call graph from Java Main.java through JDT processing, EdgeAdder, PatternMatchingVisitor, SyntaxVisitor, Difftastic shell/Rust, novel_components.py and precompute_diffs.py.
+2. Record exact methods, call sites, loops, data structures, error behavior and output boundaries. Correct hypotheses in INVESTIGATION.md.
+3. Produce a patch-by-patch instrumentation specification with stable patch IDs, source revision, target file/method, metrics, expected overhead and tests.
+4. Do not implement patches until the call graph and patch specification are reviewed and accepted.
+
+Constraints:
+- Do not fork or modify upstream repositories.
+- Use patch overlays in diffmagic-gitflow, pinned to exact upstream commits and validated fail-closed.
+- No semantic algorithm changes; no high-volume per-node/per-edge logs.
+- Preserve existing timing schema/consumers or specify a backward-compatible migration.
+- No Docker build, pipeline run, benchmark, workflow dispatch, image publish, merge or deployment without explicit authorization.
+- Keep source-derived facts separate from hypotheses and proposals.
