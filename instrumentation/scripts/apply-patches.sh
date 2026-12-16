@@ -86,8 +86,13 @@ while IFS=$'\t' read -r id tree status patch_rel sha revision; do
   dir=${trees[$tree]:-}
   [ -n "$dir" ] || die "$id: no --tree for '$tree'"
   [ -d "$dir/.git" ] || die "$id: $dir is not a git checkout"
-  patch_file=$patches_root/$patch_rel
-  [ -f "$patch_file" ] || die "$id: patch missing: $patch_file"
+  # Manifest paths are relative to the instrumentation root ("patches/P-001-…"),
+  # so accept either the root or the patches dir as --patches-root.
+  patch_file=""
+  for candidate in "$patches_root/$patch_rel" "$root/$patch_rel" "$patches_root/$(basename "$patch_rel")"; do
+    if [ -f "$candidate" ]; then patch_file=$candidate; break; fi
+  done
+  [ -n "$patch_file" ] || die "$id: patch missing: $patches_root/$patch_rel"
 
   head_sha=$(git -C "$dir" rev-parse HEAD 2>/dev/null) || die "$id: cannot read HEAD of $dir"
   [ "$head_sha" = "$revision" ] ||
