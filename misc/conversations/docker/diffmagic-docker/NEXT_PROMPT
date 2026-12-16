@@ -1,5 +1,5 @@
-Rich report PR #28 (`cursor/diffmagic-rich-report-impl-d343`): Kafka + junit4 REST/MCP E2E verified on agent VM — see EVIDENCE.md 2026-12-11.
+Investigate the proposed API-backed changed-file materializer described in [MATERIALIZATION.md](MATERIALIZATION.md).
 
-Optional follow-ups: `install-diffmagic.yml` dispatch with I B; TLS reverse proxy recipe for `/mcp`.
+Bounded next task: inspect current materializer tests and GitHub Compare API limits/completeness behavior; propose a concrete implementation and test plan before changing code. Preserve the current all-regular-files contract, arbitrary before/after pairs, rename/add/delete semantics, provenance, and `FILES_DIR/lhs` + `FILES_DIR/rhs` interface. Do not make API mode the default or remove the Git backend without explicit approval.
 
-Rules unchanged: draft PR, no merge/registry/dispatch.
+No merge, registry publish, workflow dispatch, or deployment.
