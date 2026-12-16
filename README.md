@@ -32,6 +32,14 @@ docker compose up -d --build        # ports/volumes/env in docker-compose.yml
 
 `./install.sh --help` lists the flags (`--port`, `--bind`, `--data`, `--cache`, `--image`, `--replace`, `--foreground`, `--no-serve`). `serve` handles SIGTERM, so `docker stop` / `compose down` exit cleanly in about a second.
 
+To remove everything again (containers, images, `./data` and `./cache`):
+
+```bash
+./uninstall.sh                      # add --keep-data to keep runs and the repo cache
+```
+
+For MCP clients (Cursor, Claude Desktop, …) copy [mcp.json.example](mcp.json.example) and fix the two absolute paths; the HTTP variant is in [docker/MCP.md](docker/MCP.md#cursor-mcpjson).
+
 The image is published to GHCR by [`.github/workflows/publish-image.yml`](.github/workflows/publish-image.yml) on every `main` push that touches `docker/`, `app/`, `scripts/` or `misc/files/pom.xml` (tags `latest`, `main`, `sha-<sha>`, and `vX.Y.Z` for git tags; `linux/amd64` only — the build compiles difftastic and the Java modules).
 
 **Operator guide:** [docker/README.md](docker/README.md) — build, `run`, `serve`, volumes, PUID/PGID, networking, troubleshooting.

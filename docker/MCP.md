@@ -98,6 +98,8 @@ Env:
 
 ## Cursor (`mcp.json`)
 
+A ready-to-copy file is in the repository root: [mcp.json.example](../../mcp.json.example) (stdio, `diffmagic:local`, two absolute paths to fix).
+
 **Stdio:**
 
 ```json
