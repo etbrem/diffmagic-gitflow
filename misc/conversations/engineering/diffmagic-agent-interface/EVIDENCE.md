@@ -1,18 +1,15 @@
 # Implementation evidence and source audit
 
-**Inspection baseline:** repository etbrem/diffmagic-gitflow at `3473853` (gitflow `main`) and docs branch `0bc8d98`; producer repositories `personal34/diffmagic2` at main (Java producer + `novel_components.py`, `precompute_diffs.py`) and `personal34/difftastic_for_diffmagic`. Sections 1–7 were written from design-time inspection; section 8 onward is the producer/schema audit requested by the continuation prompt and was verified on 2026-12-11 against the producer code and 17 real archived runs. Re-check all files and tests at current HEAD before implementation; these observations are not a guarantee that later commits have not changed them.
+**Inspection baseline:** repository etbrem/diffmagic-gitflow at `3473853` (gitflow `main`) and docs branch `0bc8d98`; producer repositories `personal34/diffmagic2` at main (Java producer + `novel_components.py`, `precompute_diffs.py`) and `personal34/difftastic_for_diffmagic`. Sections 1–7 were written from design-time inspection; section 8 onward is the producer/schema audit requested by the continuation prompt and was verified on 2026-12-11 against the producer code and 17 real archived runs. **§17–19** were verified at **`3dfcd89f`** on `main` (post PRs #28–#31). Re-check all files and tests at current HEAD before implementation; these observations are not a guarantee that later commits have not changed them.
 
 ## 1. MCP server
 
 Source: [docker/mcp_server.py](../../../../docker/mcp_server.py).
 
-Observed tools:
-- start_run
-- get_run
-- wait_for_run
-- list_runs
-- get_results
-- get_file
+Observed tools (at **`3dfcd89f`**):
+- start_run, get_run, wait_for_run, list_runs, get_results, get_file
+- get_pipeline
+- get_briefing, list_components, get_component, get_source
 
 Observed resources:
 - diffmagic://runs/{run_id}/manifest
@@ -259,3 +256,43 @@ stays deterministic and artifact-only, and the pipeline, viewer and REST routes 
    repo, cache root monkeypatched), plus the real-run invariants; `scripts/test-mcp-integration.py`
    asserts `get_source` is registered. All offline suites pass locally (no Docker build, no cloud
    run, no deploy).
+
+## 19. MCP token-efficiency audit ledger (2026-12-12, `3dfcd89f`)
+
+**Method:** Re-read `docker/mcp_server.py`, `docker/semantic_report.py`, `docker/api_service.py`, `docker/MCP.md`, and `repo_git.py` / `run_queue.py` input rules at `main`; reconcile corpus byte tables from §17–18; structured gap analysis in workspace [MCP_TOKEN_AUDIT.md](MCP_TOKEN_AUDIT.md) and [MCP_IMPROVEMENT_ROADMAP.md](MCP_IMPROVEMENT_ROADMAP.md). **Not re-run:** live MCP `tools/call` on vps-1 for this entry (§17–18 measurements reused).
+
+**Verified tool count:** 11 MCP tools + 2 resources (`mcp_server.build_mcp`).
+
+**Verified semantic defaults:**
+- `get_briefing`: `include_imports=False`, `format` json|text|markdown.
+- `list_components`: `include_imports=True` (misaligned with briefing).
+- `get_component`: no format/detail/pagination params.
+- `get_source`: `side` before|after only; `MAX_SOURCE_LINES=400`; 404 on cache miss without `precomputed_diffs` fallback.
+
+**Verified coverage projection:** `Projection.coverage()` builds `files[]` per-path stats; `briefing()` omits `files` from the returned `coverage` object (keys only: status, changed/covered/unassigned lines, method, files_without_components).
+
+**Status:** Gaps documented; improvements are **PROPOSAL** until implemented and re-measured here.
+
+
+## 20. MCP token-efficiency implementation pass (2026-12-12; PR #32)
+
+**Starting code baseline:** `main` at `3dfcd89f2919ad4f3ce5c60c81e7668b9716f129`. **Implementation branch:** `cursor/mcp-token-audit-docs-06eb`; the interrupted helper commit `8232b136` was reintroduced at PR head `9b88e3d2` after a revert, then completed and wired in this pass.
+
+**Implemented surface (code and tests added; CI pending at time of writing):**
+
+- `docker/mcp_views.py`: compact copies of component/briefing payloads and deterministic text renderers. Default component views remove repeated location metadata, member evidence, explanatory boilerplate, and `nodes.items`; explicit options restore them.
+- `docker/semantic_report.py`: real member pagination over the source change list (bounded to 250 per page), path-prefix/glob and label/member-content filters applied before pagination, `list_files`, and bounded changed-line excerpts in `get_coverage`.
+- `docker/api_service.py`: exposes the projection operations through the existing service boundary; no MCP-only semantic algorithm.
+- `docker/mcp_server.py`: wires compact detail/briefing options, text formats, `list_files`, and `get_coverage` as thin wrappers.
+- `scripts/test-semantic-report.py`: tests member paging, compact/full/summary views, briefing verbosity, file inventory, unassigned and unknown-line excerpts, and service wrappers.
+- `scripts/test-mcp-integration.py`: exercises registration and calls for compact briefing/component, list/files/coverage, and text listing.
+- `docker/MCP.md`: documents the resulting public tool contract.
+
+**Preserved decisions:** `list_components(include_imports=true)` remains the inventory default. Import-only batches are not silently hidden. `get_coverage` defaults to unassigned Add/Delete lines; unknown line numbers are not reclassified as unassigned and appear as `coverage="unknown"` only when `only_unassigned=false`. Pagination is deterministic over sorted diff entries and hunk order. No producer, matching, batching, viewer, or REST route changes.
+
+**Not measured yet:** the 17-run corpus is not accessible through the GitHub connector session, and no before/after serialized-byte measurements are claimed. CI must be checked against the final pushed SHA; local test execution was unavailable in this chat environment. Record the exact CI run and any corpus measurements here after verification.
+
+**Deferred:** `start_run(wait=true)`, semantic `viewer_url`, `get_source` artifact fallback/batch mode, and generic semantic `max_bytes` are not part of this implementation pass.
+
+
+**Verified implementation head:** `39552afc7f875e69132c0f185e900310ff75572e`. GitHub Actions Docker image CI **run #37** (`49009157233`) completed successfully for this exact SHA on 2026-12-12. The Docker image built, MCP SDK installation completed, and the `Smoke test` step passed. That smoke script runs the offline test suites, including `scripts/test-semantic-report.py` and `scripts/test-mcp-integration.py`; these tests therefore passed in CI. No local execution was performed in this chat. The 17-run corpus is not accessible in this connector session, so post-change byte measurements remain unclaimed. PR #32 remains open and unmerged.

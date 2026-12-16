@@ -1,43 +1,47 @@
 # Progress
 
-**Status:** DESIGN + PRODUCER/SCHEMA AUDIT COMPLETE; slice implemented and hardened on `feat/agent-interface-semantic-report` (PR #30, stacked on #29, CI green). Schema 0.2.0 adds `get_source`, a deduped `files` table, size-ranked highlights without import-only batches, a text form and `isError: true` errors. Offline tests pass; no build, no cloud run, no deploy.
+**Status:** IMPLEMENTATION ADDED TO PR #32 (2026-12-12); Docker CI **passed** on implementation head `39552afc` (run #37). The branch wires compact MCP views, member pagination, file inventory, path/query filters, and bounded coverage excerpts through the existing `ApiService` + `Projection` path. Post-change 17-run corpus measurements remain pending. PR remains open/unmerged.
 
-## Verified baseline
+## Verified baseline (`3dfcd89f` on `main`)
 
-- Current MCP implementation is a thin FastMCP layer over the same ApiService used by docker/serve.py. Tools: start_run, get_run, wait_for_run, list_runs, get_results, get_file; resources: run manifest and base64 ZIP.
-- ApiService.get_results() returns the manifest, bounded output summaries and links; get_output_file() permits allowlisted artifact reads with a byte cap; git_show_file() can read a pinned revision from the local repo cache and is not yet exposed.
-- Semantic outputs are diff_components.json, diff_nodes.json and precomputed_diffs.json beside lhs.json, rhs.json, result.txt and log.txt.
-- app/viewer-core.mjs parses positions, maps component records to files, projects components/nodes and classifies changed lines. Its projection is a viewer payload, not an MCP contract.
+- **MCP baseline:** 11 tools + 2 resources at `3dfcd89f`; this PR adds `list_files` and `get_coverage` (13 tools + 2 resources after the implementation commit).
+- **Projection:** [`docker/semantic_report.py`](../../../../docker/semantic_report.py) `SCHEMA_VERSION = "0.2.0"` over `diff_components.json`, `diff_nodes.json`, `precomputed_diffs.json`; shared [`ApiService`](../../../../docker/api_service.py) methods for MCP (REST semantic routes still absent).
+- **Corpus:** 17 archived runs, 234 components, 2494 changed textual lines, **48%** line coverage by semantic spans ([EVIDENCE.md](EVIDENCE.md) §10).
+- **Sizes:** Briefing JSON mean **6.6 KiB** / text mean **2.5 KiB**; `get_component` mean **9.0 KiB**, max **34.8 KiB**, ~**1.53 MiB** if all components fetched ([EVIDENCE.md](EVIDENCE.md) §18, [MCP_TOKEN_AUDIT.md](MCP_TOKEN_AUDIT.md) §1.1).
 
-## Producer/schema audit (2026-12-11, see EVIDENCE.md §8–15)
+## Token-efficiency audit (2026-12-12)
 
-- One `diff_components` record **is** the paper's final merged change batch (`novel_components.py:831`), and `diff_nodes` joins it on `component_id`. Verified identical in all 17 archived runs.
-- `component_kind` is only `add | delete | rename`; there is no `modify`/`substitution`.
-- `diff_nodes[].reachable_by` **is** the paper's causality score (ancestor count in the collapsed per-side graph), sorted `-score, java_id` per side. LHS and RHS scores come from separate graphs and are not comparable.
-- Likely source is **derivable but not emitted**: unique maximum per side only; ties must be reported as a set, and no cross-side pairing may be inferred (the producer's `unify_comps` pairs are not persisted).
-- Relationships exist only as intra-component edges (`changes[]` = retained causality edges with direction, endpoints and producer edge label). There is no persisted cross-component graph, so inter-batch relations and impact must not be claimed.
-- Positions are uniform (`line:col-endcol` / `startLine:startCol-endLine:endCol`, 1-based line, 0-based column, exclusive end), zero malformed values in the corpus, and were verified against pinned source slices.
-- Coverage is computable from `precomputed_diffs`: 1202 / 2494 changed lines (48 %) fall inside semantic spans; the rest is Miscellaneous. 11 files in 6 runs carry no semantic component at all.
-- Projection needs only three small JSONs (≤ 553 KB vs a 189 MB bundle); on-demand is fast enough, so no caching in increment 1.
+Canonical write-up: [MCP_TOKEN_AUDIT.md](MCP_TOKEN_AUDIT.md). Top gaps blocking token-cheap agent workflows:
 
-## First vertical slice (implemented, not merged)
+1. No **`get_coverage`** / unassigned-hunk tool — forces `precomputed_diffs.json` (up to 553 KiB) or `result.txt` (often > 1 MiB `get_file` cap).
+2. **`get_component`** still heavy (redundant location fields, full `nodes.items`, repeated causality boilerplate, no text format / member pagination).
+3. No **file/symbol entry points** (`list_files`, path/query filters on `list_components`).
+4. **`get_source`** one-sided, JSON-per-line, no cache miss fallback to artifact text.
+5. No **`max_bytes`** on semantic tools; no **`viewer_url`** in semantic payloads; **`start_run`** cannot **`wait`** into a briefing.
 
-Deterministic projection in one shared Python module over the raw artifacts, exposed through ApiService and thin MCP wrappers:
+Roadmap: [MCP_IMPROVEMENT_ROADMAP.md](MCP_IMPROVEMENT_ROADMAP.md) (Tiers 1–3).
 
-- `get_semantic_briefing(run_id, limit)` — run identity and pinned revisions, counts by real category, bounded highlights, coverage/miscellaneous summary, explicit warnings (missing artifacts, id mismatch, unmapped basenames, malformed positions).
-- `list_semantic_components(run_id, kind?, limit, offset)` — compact paginated inventory with report-local refs.
-- `get_semantic_component(run_id, ref)` — label, category, members with relation family and before/after endpoints, per-side scored nodes, unique-max likely source or tie set, evidence pointers.
-- No source-context tool in increment 1 (it needs its own bounds/authorization review); §13 shows it is feasible on the existing service.
+## Prior completed work (merged)
 
-Landed on the implementation branch: `docker/semantic_report.py` (stdlib-only projection), the three ApiService methods, MCP tools `get_briefing` / `list_components` / `get_component`, `scripts/test-semantic-report.py`, `scripts/audit-semantic-artifacts.py`, and the smoke-script hook. Verified locally on 17 archived runs: 234 components, 6 with tied maxima (no likely source claimed), coverage 1202/2494 lines. Not verified: MCP registration end to end (`mcp` package absent on this box), Docker build, CI.
+- Producer/schema audit: [EVIDENCE.md](EVIDENCE.md) §8–15.
+- First semantic slice + usability pass (deduped `files`, size-ranked briefing, `format="text"`, `get_source`, `isError` consistency): [EVIDENCE.md](EVIDENCE.md) §16–18.
+- MCP HTTP auth fix and run timings (`get_pipeline`): PRs #28–#31 on `main`.
+
+## Implemented in this PR (verification pending)
+
+- Compact default `get_component` with `summary`/`members`/`full`, 50-member default pages (up to 250 per call), explicit verbose/evidence/node opt-ins, and text rendering.
+- Compact default `get_briefing`; `verbose=true` restores explanatory prose. Text renderers for component list/detail.
+- `list_components` path-prefix/glob and label/member-content query filters; `include_imports=true` remains unchanged so inventory does not hide import-only batches.
+- `list_files` exposes paginated existing per-file coverage statistics.
+- `get_coverage` exposes bounded Add/Delete excerpts, unassigned by default; unknown line numbers remain separately identified and are included only with `only_unassigned=false`.
+- Tests added to semantic projection and MCP stdio integration suites; operator docs updated.
 
 ## Next actions
 
-1. Run the slice in CI (`scripts/docker-ci-smoke.sh` now runs `scripts/test-semantic-report.py`) and confirm MCP tool registration in a build; then review the stacked PR.
-2. Keep the REST surface and the source-free Pages report untouched; document the MCP surface in docker/MCP.md when the slice lands.
-3. Then evaluate, in order: source context (pinned revision, bounded excerpt), REST routes, viewer-facing parity test against viewer-core.mjs.
+1. Run the implementation against the 17-run archive if it becomes accessible, measure JSON/text bytes and coverage excerpts, and append exact results to [EVIDENCE.md](EVIDENCE.md). Do not reuse baseline numbers as post-change measurements.
+2. Review the new MCP tool contracts and any remaining UX gaps; keep `start_run(wait=True)`, `viewer_url`, `get_source` fallbacks, and generic `max_bytes` deferred pending separate design/tests.
 
-## Acceptance gates
+## Acceptance gates (unchanged)
 
 - Every summary statement is traceable to raw component/node/edge/diff evidence.
 - No invented causal root, old/new symbol pairing, impact claim or confidence score.

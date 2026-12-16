@@ -1,3 +1,11 @@
-Continue the Diffmagic Agent Interface work in this workspace (PR #29, branch docs/diffmagic-agent-interface). Read README.md, PROGRESS.md and this file, then INDEX.md. The producer/schema audit is done: EVIDENCE.md §8–15 is the authority — batches = diff_components records joined to diff_nodes by component_id, reachable_by = per-side causality score, likely source only when the maximum is unique, relationships only within a component, coverage computed from precomputed_diffs, positions 1-based line / 0-based column / exclusive end. Do not re-derive what the producer does not persist.
+Continue the Diffmagic Agent Interface MCP token-efficiency implementation in PR #32.
 
-Next: implement the smallest vertical slice on a separate branch stacked on this one (feat/agent-interface-semantic-report): one shared deterministic projection module over diff_components.json, diff_nodes.json and precomputed_diffs.json, exposed as ApiService methods (get_semantic_briefing, list_semantic_components, get_semantic_component) plus thin MCP wrappers. Bounded output, report-local refs, explicit warnings for missing artifacts, id mismatch, unmapped basenames and malformed positions. Tests: synthetic edge cases plus one real run gated by DIFFMAGIC_DATA. Keep viewer projection, REST routes, docker/MCP.md contract and the source-free Pages report consistent but untouched unless a change is required. Update PROGRESS.md and EVIDENCE.md at each gate. No deploy, no merge.
+Repository: etbrem/diffmagic-gitflow
+PR: https://github.com/etbrem/diffmagic-gitflow/pull/32
+Branch: cursor/mcp-token-audit-docs-06eb
+
+Current implementation baseline is the latest verified PR head. Read PROGRESS.md and EVIDENCE.md §20 first. Do not create another PR or branch. Verify the live head before editing, preserve all existing commits, and use a compare-and-swap ref update if pushing through GitHub's Git Data API.
+
+The implementation in this PR adds compact get_component defaults, detail tiers, member pagination, text formats, briefing verbosity, list_components path/query filters, list_files, and get_coverage. list_components must retain include_imports=true by default. Unknown changed-line numbers must never be silently labelled unassigned.
+
+Next: verify Docker CI on the exact final SHA; run any tests available in the current environment; inspect failures; then, if accessible, run the 17-run archive and add measured before/after byte counts. Do not claim unrun tests or unavailable corpus results. Keep PR #32 open/unmerged. No deployment, producer changes, viewer/REST changes, or semantic algorithm rewrite.
