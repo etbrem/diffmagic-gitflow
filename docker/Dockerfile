@@ -8,7 +8,11 @@ ARG MCP_VERSION=1.30.0
 
 FROM docker.io/library/eclipse-temurin:21-jdk-jammy AS builder
 ARG DIFFTASTIC_SHA JAVA_SHA MAVEN_VERSION RUST_VERSION NETWORKX_VERSION
+# Instrumentation overlay (LIN-12): on by default; --build-arg INSTRUMENTATION=off
+# builds the pristine pinned upstreams instead.
+ARG INSTRUMENTATION=on
 COPY misc/files/pom.xml /src/pom.xml
+COPY instrumentation /build/instrumentation
 ENV DEBIAN_FRONTEND=noninteractive
 RUN apt-get update && apt-get install -y --no-install-recommends \
     build-essential pkg-config libssl-dev curl ca-certificates git python3 python3-pip \
@@ -32,24 +36,16 @@ RUN set -eux; \
     git -C "$repo" remote add origin https://github.com/peleghila/difftastic_for_diffmagic.git; \
     git -C "$repo" fetch --depth=1 origin "${DIFFTASTIC_SHA}"; \
     git -C "$repo" checkout --detach FETCH_HEAD; \
-    test "$(git -C "$repo" rev-parse HEAD)" = "${DIFFTASTIC_SHA}"; \
-    cargo build --manifest-path "$repo/Cargo.toml" --release; \
-    rm -rf "$repo/target/debug" "$repo/.git"
+    test "$(git -C "$repo" rev-parse HEAD)" = "${DIFFTASTIC_SHA}"
 RUN set -eux; \
     repo=/build/Diffmagic/diffmagic; \
     mkdir -p "$repo"; \
     git -C "$repo" init; \
     git -C "$repo" remote add origin https://github.com/Bitroix1/diffmagic.git; \
-    git -C "$repo" sparse-checkout init --cone; \
-    git -C "$repo" sparse-checkout set diffmagicmaven; \
     git -C "$repo" fetch --depth=1 origin "${JAVA_SHA}"; \
     git -C "$repo" checkout --detach FETCH_HEAD; \
     test "$(git -C "$repo" rev-parse HEAD)" = "${JAVA_SHA}"; \
-    cp /src/pom.xml "$repo/diffmagicmaven/pom.xml"; \
-    cd "$repo/diffmagicmaven"; \
-    /build/maven/bin/mvn -B -q package dependency:build-classpath -Dmdep.outputFile=cp.txt; \
-    rm -rf /root/.m2/repository; \
-    rm -rf "$repo/.git"
+    cp /src/pom.xml "$repo/diffmagicmaven/pom.xml"
 RUN set -eux; \
     curl -fsSL "https://raw.githubusercontent.com/peleghila/difftastic_for_diffmagic/${DIFFTASTIC_SHA}/diffmagic.sh" \
       -o /build/Diffmagic/difftastic_for_diffmagic/diffmagic.sh; \
@@ -58,6 +54,24 @@ RUN set -eux; \
     curl -fsSL "https://raw.githubusercontent.com/Bitroix1/diffmagic/${JAVA_SHA}/precompute_diffs.py" \
       -o /build/Diffmagic/diffmagic/precompute_diffs.py; \
     chmod +x /build/Diffmagic/difftastic_for_diffmagic/diffmagic.sh
+# Fail-closed overlay: pins, sha256 and clean apply are all checked here; with
+# INSTRUMENTATION=off it applies nothing and the build stays pristine.
+RUN INSTRUMENTATION="${INSTRUMENTATION}" bash /build/instrumentation/scripts/apply-patches.sh \
+      --manifest /build/instrumentation/manifest.json \
+      --patches-root /build/instrumentation/patches \
+      --require-ready \
+      --tree java=/build/Diffmagic/diffmagic \
+      --tree difftastic=/build/Diffmagic/difftastic_for_diffmagic
+RUN set -eux; \
+    repo=/build/Diffmagic/difftastic_for_diffmagic; \
+    cargo build --manifest-path "$repo/Cargo.toml" --release; \
+    rm -rf "$repo/target/debug" "$repo/.git"
+RUN set -eux; \
+    repo=/build/Diffmagic/diffmagic; \
+    cd "$repo/diffmagicmaven"; \
+    /build/maven/bin/mvn -B -q package dependency:build-classpath -Dmdep.outputFile=cp.txt; \
+    rm -rf /root/.m2/repository; \
+    rm -rf "$repo/.git"
 RUN set -eux; \
     src=/build/Diffmagic; \
     out=/build/install/Diffmagic; \

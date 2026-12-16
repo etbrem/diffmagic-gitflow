@@ -13,6 +13,9 @@ services:
     build:
       context: .
       dockerfile: docker/Dockerfile
+      args:
+        # Instrumentation overlay (LIN-12): on by default, off = pristine.
+        INSTRUMENTATION: "${DIFFMAGIC_INSTRUMENTATION_BUILD:-on}"
     command: ["serve", "--host", "0.0.0.0", "--port", "8080"]
     ports:
       # bind on loopback by default; set DIFFMAGIC_BIND=0.0.0.0 to expose it

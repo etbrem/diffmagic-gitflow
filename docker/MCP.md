@@ -11,8 +11,8 @@ Thin [Model Context Protocol](https://modelcontextprotocol.io/) layer over the s
 | `wait_for_run` | Poll until `done`/`failed` or `timeout_sec` |
 | `list_runs` | Optional `limit`; each run carries the same timestamps/timings fields |
 | `get_results` | Manifest, output summaries, `links` (HTTP + `diffmagic://` URIs) |
-| `get_file` | One artifact file: `outputs/*`, `manifest.json`, `input-diff.patch`, `provenance.txt`, `timings.json` or the run's `log.txt`. `offset` (byte offset) / `max_bytes` read large files in slices; whole-file reads over the 1 MiB cap return 413 |
-| `get_pipeline` | Step timings (`started_ms`/`finished_ms`/`total_ms`, `steps[{name,duration_ms,status}]`) and bounded log tails (job log + pipeline `log.txt`); `tail_bytes` clamped to 1 KiB..4 MiB, default 8 KiB |
+| `get_file` | One artifact file: `outputs/*`, `manifest.json`, `input-diff.patch`, `provenance.txt`, `timings.json`, `timings_detail.jsonl` or the run's `log.txt`. Run-level files are read from the run directory when they are not inside the artifact (timings sit next to it). `offset` (byte offset) / `max_bytes` read large files in slices; whole-file reads over the 1 MiB cap return 413 |
+| `get_pipeline` | Step timings (`started_ms`/`finished_ms`/`total_ms`, `steps[{name,duration_ms,status}]`), a `timings_detail` summary (`events`, `languages`, `by_name`; `available:false` when absent) and bounded log tails (job log + pipeline `log.txt`); `tail_bytes` clamped to 1 KiB..4 MiB, default 8 KiB |
 | `get_briefing` | Semantic briefing for a completed run: counts, size-ranked highlights, coverage, warnings. `max_components`, `include_imports`, `format` (`json`/`text`) |
 | `list_components` | Paginated change-batch inventory; `component_kind` is `add`, `delete` or `rename`, `include_imports` |
 | `get_component` | One batch: members with relation family and before/after locations, per-side scored nodes, semantic line coverage |

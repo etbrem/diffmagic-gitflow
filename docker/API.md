@@ -124,20 +124,37 @@ Jobs persist under `/data/.jobs/*.json`. **Running** jobs are marked **failed** 
 
 Each `diffmagic run` writes `/data/{id}/timings.json` (step name, `started_ms`,
 `ended_ms`, `duration_ms`, `status`, plus `total_ms`) next to the artifact; a
-failed run still leaves the steps recorded so far. `GET /api/runs/{id}/pipeline`
-returns:
+failed run still leaves the steps recorded so far. When the image was built with
+the instrumentation overlay (`INSTRUMENTATION=on`, the default), the same
+directory also holds `timings_detail.jsonl`: one JSON event per stage or per
+file (`lang`, `name`, `dur_ns`, `scope`, `attrs`), written by the Java, Rust,
+shell and Python stages. `GET /api/runs/{id}/pipeline` summarises the detail
+file; the files themselves are read through the MCP `get_file` tool. Returns:
 
 ```json
 {
   "run_id": "…", "status": "done", "total_ms": 254000,
   "steps": [{"name": "materialize", "duration_ms": 41000, "status": "ok"}],
   "timings_available": true,
+  "timings_detail": {
+    "available": true,
+    "path": "timings_detail.jsonl",
+    "events": 59,
+    "languages": ["java", "python", "rust", "shell"],
+    "by_name": {"jdt.batch_parse": 2, "difft.process": 2, "file.diff": 3}
+  },
   "logs": {
     "run": {"bytes": 91234, "returned_bytes": 91234, "truncated": false, "text": "…"},
     "output": {"bytes": 512, "returned_bytes": 512, "truncated": false, "text": "…"}
   }
 }
 ```
+
+`timings_detail` is `{"available": false}` when the run predates the
+instrumentation overlay or the file is missing; otherwise `by_name` counts
+events per event name and `languages` lists the writers that reported. The
+events themselves come from MCP `get_file("timings_detail.jsonl")`, which slices
+with `offset`/`max_bytes` like any other run-level file.
 
 `logs.run` is the job log (`/data/.jobs/{id}.log`, clone + Maven output);
 `logs.output` is the artifact's `outputs/log.txt` when present. `?tail=BYTES`
