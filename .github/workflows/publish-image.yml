@@ -18,6 +18,7 @@ on:
       - "docker/**"
       - "app/**"
       - "scripts/**"
+      - "instrumentation/**"
       - "misc/files/pom.xml"
       - "install.sh"
       - "docker-compose.yml"
