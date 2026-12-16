@@ -93,7 +93,7 @@ P-006 per-file `viewer.diffs`).
 | id | tree | file(s) | events |
 | --- | --- | --- | --- |
 | P-001 | difftastic | `diffmagic.sh` | `result.reset`, `file.diff` (per file + run summary) |
-| P-002 | java | `Main.java` | `jdt.batch_parse`, `jdt.edges`, `jdt.syntax`, `jdt.assign_ids`, `jdt.serialize`, `stage.child` |
+| P-002 | java | `Main.java` | `jdt.batch_parse`, `jdt.edges`, `jdt.syntax`, `jdt.assign_ids`, `jdt.serialize`, `stage.child`, `java.steps` (run summary) |
 | P-003 | java | `SyntaxVisitor.java`, `EdgeAdder.java` | counters only, consumed by P-002 |
 | P-004 | difftastic | `src/main.rs` | `difft.process`, `tsp.parse`, `json.read`/`json.parse`/`json.rebuild`, `match.*`, `output.*` |
 | P-005 | java | `novel_components.py` | `json.load`, `result.parse`, `components.build`, `components.report` |
