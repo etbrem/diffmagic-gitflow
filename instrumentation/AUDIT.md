@@ -154,9 +154,9 @@ Overhead decisions taken (operator: on by default, all languages together):
 | P-005 | `_dm` helper (same env contract), `components.build` per side, `result.parse` novels/unchangeds, `json.load` per side with bytes, `components.report` for `diff_components`/`diff_nodes` | stub-networkx smoke run: 8 schema-valid lines, rc 0, outputs unchanged |
 | P-006 | `_dm` helper, per-file `viewer.diffs` in detail mode (with `hunks`/`lines`/`status_kind`), `viewer.diffs` write event, run-level summary (`files`, `lines`, `diffed_files`, `diff_ns`) | temp fixture: detail 3 lines, `summary` 1 run line, `off` nothing, ledger-adjacent fallback works |
 
-All five apply in one `apply-patches.sh` pass against the pinned clones
-(`applied=5 skipped=1`; P-004 still planned) and leave only the files the
-patches name modified.
+All six apply in one `apply-patches.sh` pass against the pinned clones
+(`applied=6 skipped=0`, HEADs still `aa35f25`/`c83b188`) and leave only the files
+the patches name modified.
 
 ### Tooling fixes found while gating the patches
 
@@ -174,16 +174,36 @@ patches name modified.
 
 ## Still open
 
-- P-004 (Rust: `json.read`, `json.parse`, `json.rebuild`, `tsp.parse`,
-  `match.*`, `output.*`) is still planned; it is the largest patch and the one
-  that needs `cargo` to verify, so it goes in after the cloud build of P-001..3,
-  5-6.
+- P-004 (Rust) is authored and `ready` (269 added lines in `src/main.rs`,
+  `git apply`-verified, brace/paren balance checked against the pristine file);
+  it is the only patch not yet compiled — the phase-3 image build is its first
+  `cargo build`.
 - P-001 overhead budget numbers are estimates until a real repo run: 2 clock
   reads/file ≈ hundreds of microseconds, plus one append per file in detail
   mode.
 - Pre-existing upstream bug kept as-is (not ours to fix under "no semantic
   change"): `precompute_diffs.py` uses `sys.stderr`/`sys.exit` without
   `import sys` on its missing-`lhs/` error path.
-- Docker wiring (phase 3: build-arg `INSTRUMENTATION`, `--require-ready`,
-  patching inside `docker/Dockerfile` between clone and build) and the
-  test/verification phase (phase 4) still need the operator's go, and a build.
+- Phase 3 is wired (`ARG INSTRUMENTATION=on`, `apply-patches.sh --require-ready`
+  between checkout and build, `install.sh --instrumentation off`, compose build
+  arg, entrypoint copies the sink next to `timings.json`). The remaining work is
+  the first real image build + a phase-4 instrumented run.
+
+## Phase 4 — verification on a real run
+
+Run list (after the phase-3 image build):
+
+1. `timings.json` still parses as `schema_version: 1` with the same `steps`
+   keys (`[timing]` lines unchanged) — consumers (`get_pipeline`, viewer
+   Pipeline panel) see no change.
+2. `timings_detail.jsonl` appears next to it in the run output and every line
+   validates against `events.schema.json` (v/seq/ts_ms/lang/name/status/scope,
+   no per-node scopes, `name` in the manifest event list).
+3. Coverage: at least one `file.diff` per paired file, `jdt.batch_parse`,
+   `jdt.edges`, `jdt.syntax`, `jdt.assign_ids`, `stage.child` ×3,
+   `components.*`, `viewer.diffs`.
+4. Sum of stage durations ≤ `total_ms` (no double counting), and `dur_ns`
+   monotonic where the language can provide it (`clock: wall` only for shell).
+5. `DIFFMAGIC_INSTRUMENTATION=0` on the same revision pair produces no
+   `timings_detail.jsonl` and byte-identical semantic outputs
+   (`result.txt`, `rhs.json`/`lhs.json`, `diff_components.json`).

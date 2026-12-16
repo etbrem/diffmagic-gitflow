@@ -155,6 +155,12 @@ with open(dst, "w", encoding="utf-8") as handle:
     json.dump(doc, handle, indent=2)
     handle.write("\n")
 PY
+  local detail
+  detail="$(dirname "$STEPS_FILE")/timings_detail.jsonl"
+  if [ -f "$detail" ]; then
+    cp "$detail" "$1/timings_detail.jsonl" 2>/dev/null &&
+      echo "[timing] detail $(wc -l < "$1/timings_detail.jsonl" | tr -d ' ') events -> $1/timings_detail.jsonl" || true
+  fi
   echo "[timing] total $(( $(now_ms) - $2 ))ms -> $dst"
 }
 

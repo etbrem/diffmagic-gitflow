@@ -115,9 +115,24 @@ def patch_paths(text: str) -> list[str]:
     return paths
 
 
+def resolve_patch(patches_root: Path, rel: str) -> Path:
+    """Manifest paths are repo-relative ("patches/P-001-....patch"). Accept
+    either --patches-root at the repo root or at the patches directory."""
+    rel_path = Path(rel)
+    candidates = [
+        patches_root / rel_path,
+        patches_root / rel_path.name,
+        patches_root.parent / rel_path,
+    ]
+    for candidate in candidates:
+        if candidate.is_file():
+            return candidate
+    return candidates[0]
+
+
 def check_patch(doc: dict, patch: dict, patches_root: Path) -> str:
     pid = patch["id"]
-    path = patches_root / patch["patch"]
+    path = resolve_patch(patches_root, patch["patch"])
     if not path.is_file():
         raise Invalid(f"{pid}: patch file missing: {path}")
     data = path.read_bytes()

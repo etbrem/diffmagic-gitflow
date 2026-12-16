@@ -109,9 +109,9 @@
     {
       "id": "P-004",
       "tree": "difftastic",
-      "status": "planned",
+      "status": "ready",
       "patch": "patches/P-004-rust-difft-phases.patch",
-      "sha256": null,
+      "sha256": "54ad50759f73e1b8793d814ec69fcc83a1eb792967059b100ddba680e34a4b03",
       "targets": [
         "src/main.rs"
       ],

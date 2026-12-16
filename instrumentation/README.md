@@ -18,7 +18,7 @@ instrumentation/
   manifest.json        pins, patch order, allowlists, event names
   AUDIT.md             phase 1 call-graph audit at the pinned revisions
   events.schema.json   contract for one timings_detail.jsonl line
-  patches/             P-001..P-006 .patch files (P-004 still planned)
+  patches/             P-001..P-006 .patch files, all ready
   scripts/
     apply-patches.sh       verify pins -> git apply --check -> apply, fail closed
     validate-patches.py    static validation of manifest + patch files
@@ -92,7 +92,7 @@ P-006 per-file `viewer.diffs`).
 | P-001 | difftastic | `diffmagic.sh` | `result.reset`, `file.diff` (per file + run summary) |
 | P-002 | java | `Main.java` | `jdt.batch_parse`, `jdt.edges`, `jdt.syntax`, `jdt.assign_ids`, `jdt.serialize`, `stage.child` |
 | P-003 | java | `SyntaxVisitor.java`, `EdgeAdder.java` | counters only, consumed by P-002 |
-| P-004 | difftastic | `src/main.rs` | `json.read`, `json.parse`, `json.rebuild`, `tsp.parse`, `match.*`, `output.*` (planned) |
+| P-004 | difftastic | `src/main.rs` | `difft.process`, `tsp.parse`, `json.read`/`json.parse`/`json.rebuild`, `match.*`, `output.*` |
 | P-005 | java | `novel_components.py` | `json.load`, `result.parse`, `components.build`, `components.report` |
 | P-006 | java | `precompute_diffs.py` | `viewer.diffs` |
 
@@ -120,6 +120,10 @@ apply, and a partial-apply attempt leaves no `*.rej`.
   `validate-patches.py` + `apply-patches.sh` and smoke-tested for the shell and
   Python parts (no JDK here; Java patches are verified by `git apply` only and
   need the cloud build). P-004 (Rust) is still planned.
-- Phase 3 (Docker wiring + build cache key + provenance).
-- Phase 4 (tests: bad pin/bad patch/partial apply/schema compatibility,
-  baseline vs instrumented run) — baseline runs need explicit authorization.
+- Phase 3 (Docker wiring): `docker/Dockerfile` copies `instrumentation/` into the
+  builder and runs `apply-patches.sh --require-ready` between the pinned
+  checkout and `cargo build` / `mvn package`; `ARG INSTRUMENTATION=on` (off =
+  pristine image), exposed as `./install.sh --instrumentation off` and
+  `DIFFMAGIC_INSTRUMENTATION_BUILD` in compose. `entrypoint.sh` copies the sink
+  to `timings_detail.jsonl` next to `timings.json`.
+- Phase 4 (tests): see the phase-4 section in `AUDIT.md`.
