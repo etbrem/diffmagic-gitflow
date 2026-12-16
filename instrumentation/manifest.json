@@ -4,7 +4,12 @@
   "env": {
     "flag": "DIFFMAGIC_INSTRUMENTATION",
     "default": "1",
-    "values": ["0", "1", "summary", "detail"],
+    "values": [
+      "0",
+      "1",
+      "summary",
+      "detail"
+    ],
     "detail_sink": "DIFFMAGIC_TIMINGS_DETAIL"
   },
   "upstream": {
@@ -57,32 +62,49 @@
     {
       "id": "P-001",
       "tree": "difftastic",
-      "status": "planned",
+      "status": "ready",
       "patch": "patches/P-001-difftastic-per-file.patch",
-      "sha256": null,
-      "targets": ["diffmagic.sh"],
-      "events": ["file.diff", "result.reset"]
+      "sha256": "1db3c1546499453189411e33f7899a0e64c6b447ddad01d3f8f950fb73c4a00a",
+      "targets": [
+        "diffmagic.sh"
+      ],
+      "events": [
+        "file.diff",
+        "result.reset"
+      ]
     },
     {
       "id": "P-002",
       "tree": "java",
-      "status": "planned",
+      "status": "ready",
       "patch": "patches/P-002-java-main-phases.patch",
-      "sha256": null,
-      "targets": ["diffmagicmaven/src/main/java/Main.java"],
-      "events": ["jdt.batch_parse", "jdt.edges", "jdt.syntax", "jdt.assign_ids", "jdt.serialize", "stage.child"]
+      "sha256": "a7a0af271445977694482cc804298c24f5e005485f63cc846e76b4e8b4531d39",
+      "targets": [
+        "diffmagicmaven/src/main/java/Main.java"
+      ],
+      "events": [
+        "jdt.batch_parse",
+        "jdt.edges",
+        "jdt.syntax",
+        "jdt.assign_ids",
+        "jdt.serialize",
+        "stage.child"
+      ]
     },
     {
       "id": "P-003",
       "tree": "java",
-      "status": "planned",
+      "status": "ready",
       "patch": "patches/P-003-java-visitors-counters.patch",
-      "sha256": null,
+      "sha256": "91a3eda67afa520785fe4c9c7f2d020d52712118d57c3265e516e85d561f94eb",
       "targets": [
         "diffmagicmaven/src/main/java/SyntaxVisitor.java",
         "diffmagicmaven/src/main/java/EdgeAdder.java"
       ],
-      "events": ["jdt.syntax", "jdt.edges"]
+      "events": [
+        "jdt.syntax",
+        "jdt.edges"
+      ]
     },
     {
       "id": "P-004",
@@ -90,26 +112,50 @@
       "status": "planned",
       "patch": "patches/P-004-rust-difft-phases.patch",
       "sha256": null,
-      "targets": ["src/main.rs"],
-      "events": ["difft.process", "json.read", "json.parse", "json.rebuild", "tsp.parse", "match.unchanged", "match.dijkstra", "match.sliders", "output.positions", "output.print"]
+      "targets": [
+        "src/main.rs"
+      ],
+      "events": [
+        "difft.process",
+        "json.read",
+        "json.parse",
+        "json.rebuild",
+        "tsp.parse",
+        "match.unchanged",
+        "match.dijkstra",
+        "match.sliders",
+        "output.positions",
+        "output.print"
+      ]
     },
     {
       "id": "P-005",
       "tree": "java",
-      "status": "planned",
-      "patch": "patches/P-005-python-novel-components.patch",
-      "sha256": null,
-      "targets": ["novel_components.py"],
-      "events": ["json.load", "result.parse", "components.build", "components.report"]
+      "status": "ready",
+      "patch": "patches/P-005-novel-components-events.patch",
+      "sha256": "5135944118eeb53269eda6a2ce4ff469e3770192e0dd4f44025e1e55e45dc116",
+      "targets": [
+        "novel_components.py"
+      ],
+      "events": [
+        "json.load",
+        "result.parse",
+        "components.build",
+        "components.report"
+      ]
     },
     {
       "id": "P-006",
       "tree": "java",
-      "status": "planned",
-      "patch": "patches/P-006-python-precompute-diffs.patch",
-      "sha256": null,
-      "targets": ["precompute_diffs.py"],
-      "events": ["viewer.diffs"]
+      "status": "ready",
+      "patch": "patches/P-006-precompute-diffs-events.patch",
+      "sha256": "d18662a06230ddb02d114a2f52f11bfc88bf942029e3ccd2a7b89595f7ee554e",
+      "targets": [
+        "precompute_diffs.py"
+      ],
+      "events": [
+        "viewer.diffs"
+      ]
     }
   ]
 }

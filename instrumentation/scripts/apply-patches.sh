@@ -109,16 +109,21 @@ while IFS=$'\t' read -r id tree status patch_rel sha revision; do
     continue
   fi
 
+  rej_before=$(find "$dir" -name '*.rej' -not -path '*/.git/*' | sort)
+  changed_before=$(git -C "$dir" status --porcelain --untracked-files=no | sort)
   git -C "$dir" apply --whitespace=nowarn "$patch_file" ||
     die "$id: git apply failed on $tree"
 
-  if find "$dir" -name '*.rej' -print -quit | grep -q .; then
-    die "$id: apply left .rej files in $dir"
+  rej_after=$(find "$dir" -name '*.rej' -not -path '*/.git/*' | sort)
+  if [ "$rej_before" != "$rej_after" ]; then
+    die "$id: apply left new .rej files in $dir"
   fi
   # Only paths named by the patch may have changed.
   mapfile -t patch_paths < <(grep -E '^diff --git a/' "$patch_file" |
     sed -E 's|^diff --git a/(\S+) b/.*|\1|' | sort -u)
+  # Paths this patch newly touched: ignore changes earlier patches left behind.
   mapfile -t changed < <(git -C "$dir" status --porcelain --untracked-files=no |
+    grep -Fvx -f <(printf '%s\n' "$changed_before") |
     sed -E 's|^.. ||; s|^"||; s|"$||' | sort -u)
   for path in "${changed[@]}"; do
     [ -n "$path" ] || continue

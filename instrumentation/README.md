@@ -18,7 +18,7 @@ instrumentation/
   manifest.json        pins, patch order, allowlists, event names
   AUDIT.md             phase 1 call-graph audit at the pinned revisions
   events.schema.json   contract for one timings_detail.jsonl line
-  patches/             the .patch files (added in the patch phase)
+  patches/             P-001..P-006 .patch files (P-004 still planned)
   scripts/
     apply-patches.sh       verify pins -> git apply --check -> apply, fail closed
     validate-patches.py    static validation of manifest + patch files
@@ -44,8 +44,10 @@ instrumentation/scripts/apply-patches.sh \
    exit non-zero, nothing is applied;
 2. the patch file's sha256 equals the manifest value;
 3. `git apply --check` (no fuzz, no 3-way) — else exit non-zero;
-4. `git apply`, then verify no `*.rej` appeared and the working tree is still
-   the pinned HEAD plus only allowlisted paths.
+4. `git apply`, then verify no *new* `*.rej` appeared (the pinned difftastic
+   tree ships some under `vendored_parsers/`) and that the paths this patch
+   changed are exactly the ones it names (changes left by earlier patches in
+   the same tree are ignored).
 
 `--dry-run` stops after `--check`; `--verify-only` runs steps 1–2 only;
 `--allow-planned` (default) skips entries whose `status` is not `ready`,
@@ -73,9 +75,29 @@ Rules:
 - a writer must tolerate a missing/read-only detail path and never fail the run
   because of instrumentation.
 
-Detail sink: `DIFFMAGIC_TIMINGS_DETAIL` (default `<work>/timings_detail.jsonl`).
+Detail sink: `DIFFMAGIC_TIMINGS_DETAIL` (default `<work>/timings_detail.jsonl`,
+falling back to `timings_detail.jsonl` beside `DIFFMAGIC_TIMINGS_FILE`).
 The run wrapper copies it next to `timings.json` in the run output; it is not
 added to the artifact manifest.
+
+Mode values: `0`/`off` writes nothing, `1`/`detail` writes every event,
+`summary` keeps stage- and run-scoped events and drops the per-file ones
+(P-001 per-file `file.diff`, P-002 per-file `jdt.edges`/`jdt.syntax`,
+P-006 per-file `viewer.diffs`).
+
+## Patches in this change set
+
+| id | tree | file(s) | events |
+| --- | --- | --- | --- |
+| P-001 | difftastic | `diffmagic.sh` | `result.reset`, `file.diff` (per file + run summary) |
+| P-002 | java | `Main.java` | `jdt.batch_parse`, `jdt.edges`, `jdt.syntax`, `jdt.assign_ids`, `jdt.serialize`, `stage.child` |
+| P-003 | java | `SyntaxVisitor.java`, `EdgeAdder.java` | counters only, consumed by P-002 |
+| P-004 | difftastic | `src/main.rs` | `json.read`, `json.parse`, `json.rebuild`, `tsp.parse`, `match.*`, `output.*` (planned) |
+| P-005 | java | `novel_components.py` | `json.load`, `result.parse`, `components.build`, `components.report` |
+| P-006 | java | `precompute_diffs.py` | `viewer.diffs` |
+
+Every patch is fail-open: if the sink is unset or unwritable, if the mode is
+`0`, or if the emitter itself throws, the run continues exactly as before.
 
 ## Tests
 
@@ -93,7 +115,11 @@ apply, and a partial-apply attempt leaves no `*.rej`.
 
 - Phase 0 (skeleton): this tree.
 - Phase 1 (audit): `AUDIT.md`, call sites named at the pins.
-- Phase 2 (patches, event contract, all languages): next, after review.
+- Phase 2 (patches, event contract, all languages): P-001, P-002, P-003,
+  P-005, P-006 authored, `ready` in the manifest, gated by
+  `validate-patches.py` + `apply-patches.sh` and smoke-tested for the shell and
+  Python parts (no JDK here; Java patches are verified by `git apply` only and
+  need the cloud build). P-004 (Rust) is still planned.
 - Phase 3 (Docker wiring + build cache key + provenance).
 - Phase 4 (tests: bad pin/bad patch/partial apply/schema compatibility,
   baseline vs instrumented run) — baseline runs need explicit authorization.

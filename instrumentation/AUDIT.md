@@ -110,27 +110,80 @@ and store — quadratic copying on big repos, worth a counter before patching it
 
 | id | tree | target | events | status |
 | --- | --- | --- | --- | --- |
-| P-001 | difftastic | `diffmagic.sh` | `file.diff`, `result.reset` | planned |
-| P-002 | java | `Main.java` | `jdt.batch_parse`, `jdt.edges`, `jdt.syntax`, `jdt.assign_ids`, `jdt.serialize`, `stage.child` | planned |
-| P-003 | java | `SyntaxVisitor.java`, `EdgeAdder.java` | per-file counters only (no per-node lines) | planned |
+| P-001 | difftastic | `diffmagic.sh` | `file.diff` (per file + run summary), `result.reset` | ready |
+| P-002 | java | `Main.java` | `jdt.batch_parse`, `jdt.edges`, `jdt.syntax`, `jdt.assign_ids`, `jdt.serialize`, `stage.child` | ready |
+| P-003 | java | `SyntaxVisitor.java`, `EdgeAdder.java` | per-file counters only (no per-node lines) | ready |
 | P-004 | difftastic | `src/main.rs` | `json.read`, `json.parse`, `json.rebuild`, `tsp.parse`, `match.*`, `output.*` | planned |
-| P-005 | java | `novel_components.py` | `json.load`, `result.parse`, `components.build`, `components.report` | planned |
-| P-006 | java | `precompute_diffs.py` | `viewer.diffs` (accumulated, per file) | planned |
+| P-005 | java | `novel_components.py` | `json.load`, `result.parse`, `components.build`, `components.report` | ready |
+| P-006 | java | `precompute_diffs.py` | `viewer.diffs` (accumulated, per file) | ready |
 
 Instrumentation is **on by default** (`DIFFMAGIC_INSTRUMENTATION=1`), the detail
 stream is a separate artifact (`timings_detail.jsonl`), and `timings.json` keeps
 `schema_version: 1` with its existing `steps` untouched, so current consumers
 (`api_service._timing_block`, Pipeline panel, MCP `get_pipeline`) are unaffected.
 
-## Still open before patches are authored
+## Phase 2 — the patches as authored (all languages, one changeset)
 
-- P-001 overhead budget: `date +%s%3N` twice per file ≈ 2–4 ms/file; for 1k files
-  that is seconds. Decide: aggregate per-file durations in-memory in the script
-  and emit one `file.diff` record per file only when `DIFFMAGIC_INSTRUMENTATION=detail`,
-  or always (default "on" = aggregates only)? Proposal: default writes per-file
-  records; `=summary` writes only the aggregate.
-- Where the detail stream lands: `<work>/timings_detail.jsonl` → copied next to
-  `timings.json` in the run output, absent from the artifact manifest unless the
-  manifest is extended (additive only).
-- Rust `Instant` vs `SystemTime`: use `Instant` for all durations, wall clock
-  once per record for correlation.
+Overhead decisions taken (operator: on by default, all languages together):
+
+- P-001 measures with `$EPOCHREALTIME` when the shell is bash >= 5 (no fork) and
+  falls back to `date +%s%N` only there; in `summary` mode the per-file
+  `file.diff` records are not written, so a default run pays two clock reads
+  per file and nothing else.
+- Java/Rust take `System.nanoTime()` / `Instant` (monotonic). Python uses
+  `time.perf_counter_ns()`. Every record carries `attrs.clock` so a consumer
+  can tell monotonic spans from wall-clock ones; `ts_ms` is wall clock, for
+  correlation only.
+- Detail lines are written to `$DIFFMAGIC_TIMINGS_DETAIL`, else
+  `timings_detail.jsonl` beside `$DIFFMAGIC_TIMINGS_FILE`, else nowhere. The
+  path is created by the harness (the run work dir already exists), and every
+  writer swallows its own errors: instrumentation never fails a run and never
+  changes `result.txt`, `lhs.json`, `rhs.json`, `diff_components.json`,
+  `diff_nodes.json` or `precomputed_diffs.json`.
+- `timings.json` is untouched (`schema_version: 1`, same `steps`), so
+  `api_service._timing_block`, the Pipeline panel and MCP `get_pipeline` keep
+  working; the detail stream is a separate, additive artifact.
+- Mode semantics: `0`/`off` = no records at all; `1`/`detail` = every event;
+  `summary` = stage- and run-scoped events only (per-file records dropped).
+
+| id | what the patch adds | smoke test |
+| --- | --- | --- |
+| P-001 | `result.reset` (run), `file.diff` per file with `exit_code` + wall clock, `file.diff` run summary (`files`, `mode`, `summary`) | temp `Files/lhs`+`rhs` and a stub `difft`: 3 schema-valid lines; `summary` drops per-file; `off` writes nothing |
+| P-002 | fail-open `Inst` helper in `Main` (sink/mode via env, `q()` escaping), `main` wrapped, `processFiles` gains a `side`, `jdt.batch_parse` (files), per-file `jdt.edges`/`jdt.syntax` in detail mode, run-scope `jdt.edges`/`jdt.syntax` summaries, `jdt.assign_ids`, `jdt.serialize` (`ok`/`failed`), `stage.child` with `type` + `exit_code` from `executeScript` | not run here (no JDK on this box; modules the cloud build) |
+| P-003 | static counters in `SyntaxVisitor` (`instNodes/Atoms/Lists/ContentIdHits/Misses/VisitorRuns`, `counters()`, `resetCounters()`) and in `EdgeAdder` (`instSimpleNames`, `instNameResolutionEdges` + accessors); counters only, no per-node records | compiled with P-002 in the cloud build |
+| P-005 | `_dm` helper (same env contract), `components.build` per side, `result.parse` novels/unchangeds, `json.load` per side with bytes, `components.report` for `diff_components`/`diff_nodes` | stub-networkx smoke run: 8 schema-valid lines, rc 0, outputs unchanged |
+| P-006 | `_dm` helper, per-file `viewer.diffs` in detail mode (with `hunks`/`lines`/`status_kind`), `viewer.diffs` write event, run-level summary (`files`, `lines`, `diffed_files`, `diff_ns`) | temp fixture: detail 3 lines, `summary` 1 run line, `off` nothing, ledger-adjacent fallback works |
+
+All five apply in one `apply-patches.sh` pass against the pinned clones
+(`applied=5 skipped=1`; P-004 still planned) and leave only the files the
+patches name modified.
+
+### Tooling fixes found while gating the patches
+
+1. `apply-patches.sh` used to fail when *any* `*.rej` existed in a tree — the
+   pinned difftastic checkout ships three in `vendored_parsers/tree-sitter-sql`.
+   It now compares the `.rej` set before and after each apply.
+2. The "only paths named by the patch may have changed" check compared against
+   the whole `git status`, so a second patch to the same tree tripped over the
+   first one's files. It now diffs the porcelain output against a snapshot taken
+   just before the apply.
+3. Manifest `patch` values are relative to the instrumentation root
+   (`patches/P-00x-*.patch`); `validate-patches` and the tooling tests both
+   resolve them that way, so `--patches-root` must be the instrumentation dir,
+   not `patches/`.
+
+## Still open
+
+- P-004 (Rust: `json.read`, `json.parse`, `json.rebuild`, `tsp.parse`,
+  `match.*`, `output.*`) is still planned; it is the largest patch and the one
+  that needs `cargo` to verify, so it goes in after the cloud build of P-001..3,
+  5-6.
+- P-001 overhead budget numbers are estimates until a real repo run: 2 clock
+  reads/file ≈ hundreds of microseconds, plus one append per file in detail
+  mode.
+- Pre-existing upstream bug kept as-is (not ours to fix under "no semantic
+  change"): `precompute_diffs.py` uses `sys.stderr`/`sys.exit` without
+  `import sys` on its missing-`lhs/` error path.
+- Docker wiring (phase 3: build-arg `INSTRUMENTATION`, `--require-ready`,
+  patching inside `docker/Dockerfile` between clone and build) and the
+  test/verification phase (phase 4) still need the operator's go, and a build.
