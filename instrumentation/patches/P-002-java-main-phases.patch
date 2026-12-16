@@ -1,5 +1,5 @@
 diff --git a/diffmagicmaven/src/main/java/Main.java b/diffmagicmaven/src/main/java/Main.java
-index 8dabb6a..ded3a45 100644
+index 8dabb6a..97c8ce0 100644
 --- a/diffmagicmaven/src/main/java/Main.java
 +++ b/diffmagicmaven/src/main/java/Main.java
 @@ -3,6 +3,7 @@ import com.google.gson.Gson;
@@ -10,7 +10,7 @@ index 8dabb6a..ded3a45 100644
  import java.io.FileWriter;
  import java.io.IOException;
  import java.io.PrintStream;
-@@ -50,7 +51,145 @@ public class Main {
+@@ -50,10 +51,204 @@ public class Main {
          }
      }
  
@@ -141,6 +141,52 @@ index 8dabb6a..ded3a45 100644
 +            return ",\"attrs\":{\"side\":" + q(side) + ",\"clock\":\"monotonic\"" + (extra == null ? "" : extra) + "}";
 +        }
 +
++        private static final java.util.LinkedHashMap<String, Long> phases = new java.util.LinkedHashMap<>();
++        private static final java.util.LinkedHashMap<String, Long> counts = new java.util.LinkedHashMap<>();
++
++        static void phase(String name, long t0) {
++            if (sink == null || t0 == 0L) {
++                return;
++            }
++            long ns = System.nanoTime() - t0;
++            phases.put(name, ns < 0L ? 0L : ns);
++        }
++
++        static void count(String name, long value) {
++            if (sink == null) {
++                return;
++            }
++            counts.put(name, value);
++        }
++
++        static String stepsAttrs(long jvmMs, long mainNs) {
++            StringBuilder b = new StringBuilder();
++            long accounted = 0L;
++            b.append(",\"attrs\":{");
++            boolean first = true;
++            for (Map.Entry<String, Long> e : phases.entrySet()) {
++                long ns = e.getValue() == null ? 0L : e.getValue().longValue();
++                accounted += ns;
++                b.append(first ? "" : ",").append("\"").append(e.getKey()).append("_ms\":")
++                        .append(String.format(java.util.Locale.ROOT, "%.3f", ns / 1000000.0));
++                first = false;
++            }
++            long mainMs = mainNs / 1000000L;
++            b.append(first ? "" : ",").append("\"main_ms\":").append(mainMs);
++            if (jvmMs > 0L) {
++                b.append(",\"jvm_ms\":").append(jvmMs);
++                long startup = jvmMs - mainMs;
++                b.append(",\"jvm_startup_ms\":").append(startup < 0L ? 0L : startup);
++            }
++            b.append(",\"accounted_ms\":").append(accounted / 1000000L);
++            b.append(",\"unaccounted_ms\":").append((mainNs - accounted) / 1000000L);
++            for (Map.Entry<String, Long> e : counts.entrySet()) {
++                b.append(",\"").append(e.getKey()).append("\":").append(e.getValue());
++            }
++            b.append(",\"clock\":\"monotonic\"}");
++            return b.toString();
++        }
++
 +        static long delta(Map<String, Long> before, Map<String, Long> after, String key) {
 +            if (after == null) {
 +                return 0L;
@@ -153,27 +199,52 @@ index 8dabb6a..ded3a45 100644
 +
      public static void main(String[] args) {
 +        Inst.start();
++        long instJvmStartMs = -1L;
++        try {
++            instJvmStartMs = java.lang.management.ManagementFactory.getRuntimeMXBean().getStartTime();
++        } catch (Throwable ignored) {
++            instJvmStartMs = -1L;
++        }
++        long instMainT0 = Inst.begin();
++        boolean instOk = true;
          try {
              // Set up logging
++            long instSetupT0 = Inst.begin();
              setupLogging();
-@@ -64,14 +203,14 @@ public class Main {
++            Inst.phase("setup", instSetupT0);
+             
+             File base = new File(BASE_DIR);
+             System.out.println("Base absolute path: " + base.getAbsolutePath());
+@@ -62,16 +257,26 @@ public class Main {
+             String rhsSourceDir = BASE_DIR + "rhs";
+ 
              // Process LHS files
++            long instListT0 = Inst.begin();
              List<String> lhsJavaFiles = getAllJavaFiles(new File(lhsSourceDir));
              java.util.Collections.sort(lhsJavaFiles);  // Sort for consistent ordering
 -            FilesResult lhsResult = processFiles(lhsJavaFiles, 1);
++            Inst.phase("list_lhs", instListT0);
++            Inst.count("lhs_files", lhsJavaFiles.size());
++            long instProcessT0 = Inst.begin();
 +            FilesResult lhsResult = processFiles(lhsJavaFiles, 1, "lhs");
++            Inst.phase("process_lhs", instProcessT0);
              List<FileDetails> lhsFilesDetails = lhsResult.filesDetails;
  
              // Process RHS files (need both before assigning IDs)
              int lastLhsUniqueId = SyntaxVisitor.getLastUniqueId();
++            long instListRhsT0 = Inst.begin();
              List<String> rhsJavaFiles = getAllJavaFiles(new File(rhsSourceDir));
              java.util.Collections.sort(rhsJavaFiles);  // Sort for consistent ordering
 -            FilesResult rhsResult = processFiles(rhsJavaFiles, lastLhsUniqueId + 1);
++            Inst.phase("list_rhs", instListRhsT0);
++            Inst.count("rhs_files", rhsJavaFiles.size());
++            long instProcessRhsT0 = Inst.begin();
 +            FilesResult rhsResult = processFiles(rhsJavaFiles, lastLhsUniqueId + 1, "rhs");
++            Inst.phase("process_rhs", instProcessRhsT0);
              List<FileDetails> rhsFilesDetails = rhsResult.filesDetails;
  
              // Prepare output structures
-@@ -97,12 +236,15 @@ public class Main {
+@@ -97,12 +302,15 @@ public class Main {
              }
  
              // Assign IDs in interleaved order
@@ -189,7 +260,7 @@ index 8dabb6a..ded3a45 100644
                  idCounter[0] = 1;
                  // Assign IDs to LHS file
                  Map.Entry<String, Object> lhsEntry = lhsIter.next();
-@@ -117,6 +259,12 @@ public class Main {
+@@ -117,6 +325,13 @@ public class Main {
                  }
              }
  
@@ -198,11 +269,12 @@ index 8dabb6a..ded3a45 100644
 +                    + ",\"rhs_files\":" + rhsSyntaxes.size()
 +                    + ",\"pairs\":" + instPairs
 +                    + ",\"clock\":\"monotonic\"}");
++            Inst.phase("assign_ids", instAssignT0);
 +
              lhsOutput.put("nameResEdges", lhsNameResEdges);
              rhsOutput.put("nameResEdges", rhsNameResEdges);
              lhsOutput.put("syntax", lhsSyntaxes);
-@@ -128,20 +276,30 @@ public class Main {
+@@ -128,39 +343,65 @@ public class Main {
              Gson gson = new GsonBuilder().setPrettyPrinting().create();
  
              // Save LHS JSON to file
@@ -217,6 +289,7 @@ index 8dabb6a..ded3a45 100644
              }
 +            Inst.emitStatus("jdt.serialize", Inst.runScope(), instSerT0, instSerOk ? "ok" : "failed",
 +                    Inst.sideAttrs("lhs", ""));
++            Inst.phase("serialize_lhs", instSerT0);
  
              // Save RHS JSON to file
 +            instSerT0 = Inst.begin();
@@ -230,18 +303,44 @@ index 8dabb6a..ded3a45 100644
              }
 +            Inst.emitStatus("jdt.serialize", Inst.runScope(), instSerT0, instSerOk ? "ok" : "failed",
 +                    Inst.sideAttrs("rhs", ""));
++            Inst.phase("serialize_rhs", instSerT0);
  
++            long instChildT0 = Inst.begin();
              executeScript("Shell", "bash", 
                  "../../difftastic/diffmagic.sh");
-@@ -159,6 +317,7 @@ public class Main {
++            Inst.phase("child_shell", instChildT0);
+             
++            instChildT0 = Inst.begin();
+             executeScript("Python", 
+                 "python",
+                 ".." + File.separator + ".." + File.separator +
+                 "diffmagic" + File.separator + "novel_components.py");
++            Inst.phase("child_components", instChildT0);
+ 
++            instChildT0 = Inst.begin();
+             executeScript("Python (precompute diffs)",
+                 "python",
+                 ".." + File.separator + ".." + File.separator +
+                 "diffmagic" + File.separator + "precompute_diffs.py");
++            Inst.phase("child_diffs", instChildT0);
+ 
          } catch (Exception e) {
++            instOk = false;
              e.printStackTrace();
          } finally {
-+            Inst.close();
++            long instSaveT0 = Inst.begin();
              // Save log and restore original streams
              saveLogAndRestore();
++            Inst.phase("save_log", instSaveT0);
++            long instMainNs = instMainT0 == 0L ? 0L : System.nanoTime() - instMainT0;
++            long instJvmMs = instJvmStartMs <= 0L ? 0L : System.currentTimeMillis() - instJvmStartMs;
++            Inst.emitNs("java.steps", Inst.runScope(), instMainNs, instOk ? "ok" : "failed",
++                    Inst.stepsAttrs(instJvmMs, instMainNs));
++            Inst.close();
          }
-@@ -203,7 +362,9 @@ public class Main {
+     }
+     
+@@ -203,7 +444,9 @@ public class Main {
          System.setErr(teeErr);
      }
      
@@ -252,7 +351,7 @@ index 8dabb6a..ded3a45 100644
          try {
              System.out.println("\n=== Executing " + scriptType + " Script ===");
              System.out.println("Executable: " + executable);
-@@ -228,12 +389,26 @@ public class Main {
+@@ -228,12 +471,26 @@ public class Main {
              if (exitCode != 0) {
                  System.err.println("Warning: " + scriptType + " script exited with non-zero status");
              }
@@ -279,7 +378,7 @@ index 8dabb6a..ded3a45 100644
          }
      }
      
-@@ -292,8 +467,13 @@ public class Main {
+@@ -292,8 +549,13 @@ public class Main {
      // Helper method to process files with batch parsing approach
      private static FilesResult processFiles(
              List<String> javaFiles,
@@ -294,7 +393,7 @@ index 8dabb6a..ded3a45 100644
  
          // Classpath setup
          String[] classpathEntries = { System.getProperty("java.home") + File.separator + "lib" + File.separator + "rt.jar" };
-@@ -354,7 +534,10 @@ public class Main {
+@@ -354,7 +616,10 @@ public class Main {
          };
  
          // Perform batch parsing - use sourceEncodings for the source files
@@ -305,7 +404,7 @@ index 8dabb6a..ded3a45 100644
  
          // Verify all compilation units were created
          for (int i = 0; i < compilationUnits.size(); i++) {
-@@ -369,6 +552,13 @@ public class Main {
+@@ -369,6 +634,13 @@ public class Main {
  
          // PROCESS: Resolve bindings and create syntax trees
          System.out.println("\nProcessing parsed compilation units...");
@@ -319,7 +418,7 @@ index 8dabb6a..ded3a45 100644
          for (int i = 0; i < javaFiles.size(); i++) {
              String filePath = javaFiles.get(i);
              CompilationUnit compilationUnit = compilationUnits.get(i);
-@@ -377,16 +567,83 @@ public class Main {
+@@ -377,16 +649,83 @@ public class Main {
              char[] source = new String(Files.readAllBytes(Paths.get(filePath))).toCharArray();
              
              // Add edges for this compilation unit

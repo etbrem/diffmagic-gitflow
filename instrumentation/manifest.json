@@ -56,7 +56,8 @@
     "result.parse",
     "components.build",
     "components.report",
-    "viewer.diffs"
+    "viewer.diffs",
+    "java.steps"
   ],
   "patches": [
     {
@@ -78,7 +79,7 @@
       "tree": "java",
       "status": "ready",
       "patch": "patches/P-002-java-main-phases.patch",
-      "sha256": "310ce5cc57d223557f6d1090c429eb3acaf743af55a9882d7c25c6d83f711727",
+      "sha256": "d71fd402fc2308c5a8342c6e58068a1b508536e4f8831c94a74ff011bb89c4e2",
       "targets": [
         "diffmagicmaven/src/main/java/Main.java"
       ],
@@ -89,7 +90,8 @@
         "jdt.assign_ids",
         "jdt.serialize",
         "stage.child"
-      ]
+      ],
+      "note": "jdt.* phase events plus one run-level java.steps summary"
     },
     {
       "id": "P-003",

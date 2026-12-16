@@ -111,7 +111,7 @@ and store — quadratic copying on big repos, worth a counter before patching it
 | id | tree | target | events | status |
 | --- | --- | --- | --- | --- |
 | P-001 | difftastic | `diffmagic.sh` | `file.diff` (per file + run summary), `result.reset` | ready |
-| P-002 | java | `Main.java` | `jdt.batch_parse`, `jdt.edges`, `jdt.syntax`, `jdt.assign_ids`, `jdt.serialize`, `stage.child` | ready |
+| P-002 | java | `Main.java` | `jdt.batch_parse`, `jdt.edges`, `jdt.syntax`, `jdt.assign_ids`, `jdt.serialize`, `stage.child`, run-level `java.steps` | ready |
 | P-003 | java | `SyntaxVisitor.java`, `EdgeAdder.java` | per-file counters only (no per-node lines) | ready |
 | P-004 | difftastic | `src/main.rs` | `json.read`, `json.parse`, `json.rebuild`, `tsp.parse`, `match.*`, `output.*` | planned |
 | P-005 | java | `novel_components.py` | `json.load`, `result.parse`, `components.build`, `components.report` | ready |
@@ -149,7 +149,7 @@ Overhead decisions taken (operator: on by default, all languages together):
 | id | what the patch adds | smoke test |
 | --- | --- | --- |
 | P-001 | `result.reset` (run), `file.diff` per file with `exit_code` + wall clock, `file.diff` run summary (`files`, `mode`, `summary`) | temp `Files/lhs`+`rhs` and a stub `difft`: 3 schema-valid lines; `summary` drops per-file; `off` writes nothing |
-| P-002 | fail-open `Inst` helper in `Main` (sink/mode via env, `q()` escaping), `main` wrapped, `processFiles` gains a `side`, `jdt.batch_parse` (files), per-file `jdt.edges`/`jdt.syntax` in detail mode, run-scope `jdt.edges`/`jdt.syntax` summaries, `jdt.assign_ids`, `jdt.serialize` (`ok`/`failed`), `stage.child` with `type` + `exit_code` from `executeScript` | not run here (no JDK on this box; modules the cloud build) |
+| P-002 | fail-open `Inst` helper in `Main` (sink/mode via env, `q()` escaping), `main` wrapped, `processFiles` gains a `side`, `jdt.batch_parse` (files), per-file `jdt.edges`/`jdt.syntax` in detail mode, run-scope `jdt.edges`/`jdt.syntax` summaries, `jdt.assign_ids`, `jdt.serialize` (`ok`/`failed`), `stage.child` with `type` + `exit_code` from `executeScript`, and one run-scope `java.steps` summary at exit with per-phase ms (`setup`, `list_lhs/rhs`, `process_lhs/rhs`, `assign_ids`, `serialize_lhs/rhs`, `child_shell/components/diffs`, `save_log`), `main_ms`, `jvm_ms` (whole JVM life, from `RuntimeMXBean` start time), `jvm_startup_ms` (`jvm_ms` - `main_ms`, i.e. Maven/JVM startup before `main`), `accounted_ms`, `unaccounted_ms`, file counts | not run here (no JDK on this box; modules the cloud build) |
 | P-003 | static counters in `SyntaxVisitor` (`instNodes/Atoms/Lists/ContentIdHits/Misses/VisitorRuns`, `counters()`, `resetCounters()`) and in `EdgeAdder` (`instSimpleNames`, `instNameResolutionEdges` + accessors); counters only, no per-node records | compiled with P-002 in the cloud build |
 | P-005 | `_dm` helper (same env contract), `components.build` per side, `result.parse` novels/unchangeds, `json.load` per side with bytes, `components.report` for `diff_components`/`diff_nodes` | stub-networkx smoke run: 8 schema-valid lines, rc 0, outputs unchanged |
 | P-006 | `_dm` helper, per-file `viewer.diffs` in detail mode (with `hunks`/`lines`/`status_kind`), `viewer.diffs` write event, run-level summary (`files`, `lines`, `diffed_files`, `diff_ns`) | temp fixture: detail 3 lines, `summary` 1 run line, `off` nothing, ledger-adjacent fallback works |
