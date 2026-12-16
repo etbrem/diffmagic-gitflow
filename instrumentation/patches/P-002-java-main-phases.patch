@@ -1,5 +1,5 @@
 diff --git a/diffmagicmaven/src/main/java/Main.java b/diffmagicmaven/src/main/java/Main.java
-index 8dabb6a..df7358f 100644
+index 8dabb6a..ded3a45 100644
 --- a/diffmagicmaven/src/main/java/Main.java
 +++ b/diffmagicmaven/src/main/java/Main.java
 @@ -3,6 +3,7 @@ import com.google.gson.Gson;
@@ -390,15 +390,15 @@ index 8dabb6a..df7358f 100644
 +                            + ",\"simple_names\":" + instSimpleNamesSum
 +                            + ",\"edges_total\":" + edgeAdder.edgeCount()));
 +
-+            StringBuilder instSyntaxAttrs =
-+                    new StringBuilder(Inst.sideAttrs(side, ",\"files\":" + javaFiles.size()));
++            StringBuilder instSyntaxAttrs = new StringBuilder(",\"files\":" + javaFiles.size());
 +            if (instSyntaxSum != null) {
 +                for (Map.Entry<String, Long> entry : instSyntaxSum.entrySet()) {
 +                    instSyntaxAttrs.append(",").append(Inst.q(entry.getKey()))
 +                            .append(":").append(entry.getValue());
 +                }
 +            }
-+            Inst.emitDur("jdt.syntax", Inst.runScope(), instSyntaxTotal, instSyntaxAttrs.toString());
++            Inst.emitDur("jdt.syntax", Inst.runScope(), instSyntaxTotal,
++                    Inst.sideAttrs(side, instSyntaxAttrs.toString()));
 +        }
          
          FilesResult res = new FilesResult();

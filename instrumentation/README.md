@@ -68,6 +68,9 @@ Rules:
 - `dur_ns` is a monotonic duration (`System.nanoTime`, `Instant`, `perf_counter`,
   or `date +%s%3N` difference for shell, which is wall clock — flagged with
   `"clock":"wall"` in `attrs`);
+- `seq` is per writer process (monotonic inside it); writers append to the
+  shared sink without a lock, so a reader orders across writers by `ts_ms`
+  (ties within the same millisecond are unordered);
 - `ts_ms` is wall clock, correlation only;
 - per-node events are forbidden; only per-file and per-stage records, with
   counters (`nodes`, `edges`, `atoms`, `bytes`) in `attrs`;
@@ -111,19 +114,27 @@ Creates throwaway git repos and fixture patches, then asserts: clean apply,
 wrong revision, wrong sha256, path outside the allowlist, a patch that does not
 apply, and a partial-apply attempt leaves no `*.rej`.
 
+Against a run output directory (needs `jsonschema`):
+
+```bash
+instrumentation/tests/validate-detail.py data/<run_id>
+instrumentation/tests/validate-detail.py data/<run_id> --expect-none   # INSTRUMENTATION=0
+```
+
 ## Phase status
 
 - Phase 0 (skeleton): this tree.
 - Phase 1 (audit): `AUDIT.md`, call sites named at the pins.
 - Phase 2 (patches, event contract, all languages): P-001, P-002, P-003,
-  P-005, P-006 authored, `ready` in the manifest, gated by
+  P-004, P-005, P-006 authored, `ready` in the manifest, gated by
   `validate-patches.py` + `apply-patches.sh` and smoke-tested for the shell and
   Python parts (no JDK here; Java patches are verified by `git apply` only and
-  need the cloud build). P-004 (Rust) is still planned.
+  need the cloud build). P-004 (Rust) compiles in the image build.
 - Phase 3 (Docker wiring): `docker/Dockerfile` copies `instrumentation/` into the
   builder and runs `apply-patches.sh --require-ready` between the pinned
   checkout and `cargo build` / `mvn package`; `ARG INSTRUMENTATION=on` (off =
   pristine image), exposed as `./install.sh --instrumentation off` and
   `DIFFMAGIC_INSTRUMENTATION_BUILD` in compose. `entrypoint.sh` copies the sink
   to `timings_detail.jsonl` next to `timings.json`.
-- Phase 4 (tests): see the phase-4 section in `AUDIT.md`.
+- Phase 4 (tests): `instrumentation/tests/validate-detail.py RUN_DIR` checks a
+  real run against this contract (see the phase-4 section in `AUDIT.md`).

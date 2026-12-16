@@ -78,7 +78,7 @@
       "tree": "java",
       "status": "ready",
       "patch": "patches/P-002-java-main-phases.patch",
-      "sha256": "a7a0af271445977694482cc804298c24f5e005485f63cc846e76b4e8b4531d39",
+      "sha256": "310ce5cc57d223557f6d1090c429eb3acaf743af55a9882d7c25c6d83f711727",
       "targets": [
         "diffmagicmaven/src/main/java/Main.java"
       ],

@@ -191,6 +191,10 @@ the patches name modified.
 
 ## Phase 4 — verification on a real run
 
+`instrumentation/tests/validate-detail.py RUN_DIR` automates checks 1–4 below
+(`--expect-none` covers the sink half of check 5); the semantic-output
+comparison stays manual.
+
 Run list (after the phase-3 image build):
 
 1. `timings.json` still parses as `schema_version: 1` with the same `steps`
