@@ -1,0 +1,115 @@
+{
+  "schema_version": 1,
+  "description": "Diffmagic instrumentation overlay: pinned upstream revisions, patch order and event names (LIN-12).",
+  "env": {
+    "flag": "DIFFMAGIC_INSTRUMENTATION",
+    "default": "1",
+    "values": ["0", "1", "summary", "detail"],
+    "detail_sink": "DIFFMAGIC_TIMINGS_DETAIL"
+  },
+  "upstream": {
+    "java": {
+      "repo": "https://github.com/Bitroix1/diffmagic",
+      "revision": "aa35f2546c879a247102c7b7365a818cab32f572",
+      "allowed_paths": [
+        "diffmagicmaven/src/main/java/",
+        "novel_components.py",
+        "precompute_diffs.py"
+      ]
+    },
+    "difftastic": {
+      "repo": "https://github.com/peleghila/difftastic_for_diffmagic",
+      "revision": "c83b1885c57b4fa3ff568e78a789f1ec072904dd",
+      "allowed_paths": [
+        "diffmagic.sh",
+        "src/main.rs",
+        "src/diff/",
+        "src/parse/"
+      ]
+    }
+  },
+  "events": [
+    "jdt.batch_parse",
+    "jdt.edges",
+    "jdt.syntax",
+    "jdt.assign_ids",
+    "jdt.serialize",
+    "stage.child",
+    "file.diff",
+    "result.reset",
+    "difft.process",
+    "json.read",
+    "json.parse",
+    "json.rebuild",
+    "tsp.parse",
+    "match.unchanged",
+    "match.dijkstra",
+    "match.sliders",
+    "output.positions",
+    "output.print",
+    "json.load",
+    "result.parse",
+    "components.build",
+    "components.report",
+    "viewer.diffs"
+  ],
+  "patches": [
+    {
+      "id": "P-001",
+      "tree": "difftastic",
+      "status": "planned",
+      "patch": "patches/P-001-difftastic-per-file.patch",
+      "sha256": null,
+      "targets": ["diffmagic.sh"],
+      "events": ["file.diff", "result.reset"]
+    },
+    {
+      "id": "P-002",
+      "tree": "java",
+      "status": "planned",
+      "patch": "patches/P-002-java-main-phases.patch",
+      "sha256": null,
+      "targets": ["diffmagicmaven/src/main/java/Main.java"],
+      "events": ["jdt.batch_parse", "jdt.edges", "jdt.syntax", "jdt.assign_ids", "jdt.serialize", "stage.child"]
+    },
+    {
+      "id": "P-003",
+      "tree": "java",
+      "status": "planned",
+      "patch": "patches/P-003-java-visitors-counters.patch",
+      "sha256": null,
+      "targets": [
+        "diffmagicmaven/src/main/java/SyntaxVisitor.java",
+        "diffmagicmaven/src/main/java/EdgeAdder.java"
+      ],
+      "events": ["jdt.syntax", "jdt.edges"]
+    },
+    {
+      "id": "P-004",
+      "tree": "difftastic",
+      "status": "planned",
+      "patch": "patches/P-004-rust-difft-phases.patch",
+      "sha256": null,
+      "targets": ["src/main.rs"],
+      "events": ["difft.process", "json.read", "json.parse", "json.rebuild", "tsp.parse", "match.unchanged", "match.dijkstra", "match.sliders", "output.positions", "output.print"]
+    },
+    {
+      "id": "P-005",
+      "tree": "java",
+      "status": "planned",
+      "patch": "patches/P-005-python-novel-components.patch",
+      "sha256": null,
+      "targets": ["novel_components.py"],
+      "events": ["json.load", "result.parse", "components.build", "components.report"]
+    },
+    {
+      "id": "P-006",
+      "tree": "java",
+      "status": "planned",
+      "patch": "patches/P-006-python-precompute-diffs.patch",
+      "sha256": null,
+      "targets": ["precompute_diffs.py"],
+      "events": ["viewer.diffs"]
+    }
+  ]
+}
