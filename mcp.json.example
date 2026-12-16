@@ -1,21 +1,8 @@
 {
   "mcpServers": {
     "diffmagic": {
-      "command": "docker",
-      "args": [
-        "run",
-        "-i",
-        "--rm",
-        "--network=host",
-        "-v",
-        "/absolute/path/to/diffmagic-gitflow/data:/data",
-        "-v",
-        "/absolute/path/to/diffmagic-gitflow/cache:/cache/repos",
-        "diffmagic:local",
-        "mcp",
-        "--data",
-        "/data"
-      ]
+      "type": "streamable-http",
+      "url": "http://127.0.0.1:8080/mcp"
     }
   }
 }

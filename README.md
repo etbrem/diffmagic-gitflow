@@ -38,7 +38,7 @@ To remove everything again (containers, images, `./data` and `./cache`):
 ./uninstall.sh                      # add --keep-data to keep runs and the repo cache
 ```
 
-For MCP clients (Cursor, Claude Desktop, …) copy [mcp.json.example](mcp.json.example) and fix the two absolute paths; the HTTP variant is in [docker/MCP.md](docker/MCP.md#cursor-mcpjson).
+For MCP clients (Cursor, Claude Desktop, …) copy [mcp.json.example](mcp.json.example) into the client's `mcp.json` — it points at the streamable-HTTP endpoint `http://127.0.0.1:8080/mcp` (stdio setup: [docker/MCP.md](docker/MCP.md#cursor-mcpjson)).
 
 The image is published to GHCR by [`.github/workflows/publish-image.yml`](.github/workflows/publish-image.yml) on every `main` push that touches `docker/`, `app/`, `scripts/` or `misc/files/pom.xml` (tags `latest`, `main`, `sha-<sha>`, and `vX.Y.Z` for git tags; `linux/amd64` only — the build compiles difftastic and the Java modules).
 
