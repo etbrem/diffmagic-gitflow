@@ -44,6 +44,7 @@ RUN_FILE_NAMES = (
     "input-diff.patch",
     "provenance.txt",
     "timings.json",
+    "timings_detail.jsonl",
     "log.txt",
 )
 
@@ -300,9 +301,51 @@ class ApiService:
             "total_ms": timings.get("total_ms"),
             "steps": steps,
             "timings_available": bool(steps),
+            "timings_detail": self._timings_detail(run_id),
             "logs": logs,
             "log_tail_bytes": tail,
         }
+
+    def _timings_detail(self, run_id: str) -> dict:
+        """Summary of the instrumentation events file (timings_detail.jsonl)."""
+        for candidate in (
+            self._run_dir(run_id) / "timings_detail.jsonl",
+            self.data_root / run_id / "timings_detail.jsonl",
+        ):
+            try:
+                if not candidate.is_file():
+                    continue
+                names: dict[str, int] = {}
+                langs: set[str] = set()
+                events = 0
+                with candidate.open("r", encoding="utf-8", errors="replace") as handle:
+                    for line in handle:
+                        line = line.strip()
+                        if not line:
+                            continue
+                        try:
+                            row = json.loads(line)
+                        except json.JSONDecodeError:
+                            continue
+                        if not isinstance(row, dict):
+                            continue
+                        events += 1
+                        name = row.get("name")
+                        if isinstance(name, str):
+                            names[name] = names.get(name, 0) + 1
+                        lang = row.get("lang")
+                        if isinstance(lang, str):
+                            langs.add(lang)
+            except OSError:
+                continue
+            return {
+                "available": True,
+                "path": "timings_detail.jsonl",
+                "events": events,
+                "languages": sorted(langs),
+                "by_name": dict(sorted(names.items())),
+            }
+        return {"available": False}
 
     @staticmethod
     def _find_output_log(run_dir: Path) -> Path | None:
@@ -372,6 +415,13 @@ class ApiService:
         file_path = (artifact_dir / rel).resolve()
         if not str(file_path).startswith(str(artifact_dir.resolve())):
             raise ApiError(400, "Invalid path")
+        run_dir = (self.data_root / run_id).resolve()
+        if not file_path.is_file() and not rel.startswith("outputs/"):
+            # Some run-level files (timings.json, timings_detail.jsonl) are written
+            # next to the artifact, in the run dir, not inside it.
+            candidate = (run_dir / rel).resolve()
+            if str(candidate).startswith(str(run_dir)) and candidate.is_file():
+                file_path = candidate
         if not file_path.is_file():
             raise ApiError(404, "File not found")
         size = file_path.stat().st_size

@@ -140,6 +140,8 @@ def build_mcp(service: ApiService, *, host: str = "127.0.0.1", port: int = 8091)
     ) -> dict:
         """Read one artifact file: outputs/* or run-level manifest/log/timings.
 
+        Run-level files that sit in the run directory rather than inside the
+        artifact (timings.json, timings_detail.jsonl) are found there too.
         Large files (logs, result.txt of big diffs) are read in slices with
         offset (byte offset) and max_bytes (default 1 MiB cap, never more);
         the reply reports bytes, returned_bytes and truncated. A whole-file
@@ -155,8 +157,10 @@ def build_mcp(service: ApiService, *, host: str = "127.0.0.1", port: int = 8091)
     def get_pipeline(run_id: str, tail_bytes: int = 8192) -> dict:
         """Per-step timings and log tails (job + pipeline log) for one run.
 
-        Returns started/finished timings, total_ms, steps[{name,duration_ms,status}]
-        and bounded log tails; tail_bytes is clamped to 1024..4 MiB.
+        Returns started/finished timings, total_ms, steps[{name,duration_ms,status}],
+        a timings_detail summary (events, languages, by_name; available=false when
+        the run has no timings_detail.jsonl) and bounded log tails; tail_bytes is
+        clamped to 1024..4 MiB.
         """
         try:
             _authorize(mcp, service)
