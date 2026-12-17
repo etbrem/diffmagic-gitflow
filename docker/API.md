@@ -176,7 +176,9 @@ opens this payload from the report header ("Pipeline" button).
 | `DIFFMAGIC_MAX_DATA_BYTES` | `0` | Retention: max `/data` size |
 | `DIFFMAGIC_MAX_RUN_AGE_SEC` | `0` | Retention: delete runs older than this |
 | `DIFFMAGIC_MAX_REPO_BYTES` | `0` | Max `.git` size per cached repo (`0` = unlimited) |
-| `DIFFMAGIC_REPO_CACHE` | `/cache/repos` | Git clone cache |
+| `DIFFMAGIC_MATERIALIZER` | `auto` | Run materializer backend: `auto` (API, Git fallback), `api` (fail closed, no clone), or `git` |
+| `GITHUB_TOKEN` / `GH_TOKEN` | (unset) | Optional GitHub API token for API materialization (raw downloads are anonymous) |
+| `DIFFMAGIC_REPO_CACHE` | `/cache/repos` | Git clone cache (used by the `git` backend and fallback) |
 | `DIFFMAGIC_STRUCTURED_LOGS` | `1` | JSON lines on stderr for access/events |
 
 ## MCP

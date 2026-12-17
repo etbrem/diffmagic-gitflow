@@ -51,7 +51,7 @@ Optional `DIFFMAGIC_API_KEY` (Bearer), configurable GET protection, per-IP POST 
 
 ## P-002 — git clone + git diff input picker for public repos
 
-**Status:** Implemented for Docker (`scripts/materialize-public-git.py`); Actions still use `materialize.py`. See [DESIGN.md](DESIGN.md#input-preparation).
+**Status:** Docker runs use `scripts/materialize-public.py` (default backend `auto`: GitHub API via `materialize-public-api.py`, Git clone fallback via `materialize-public-git.py`); Actions still use `materialize.py`. See [DESIGN.md](DESIGN.md#input-preparation).
 
 ## P-003 — Viewer local-mode data adapter
 

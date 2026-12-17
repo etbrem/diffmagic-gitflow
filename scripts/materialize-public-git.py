@@ -215,6 +215,7 @@ def main() -> int:
         "mode": "changed-files",
         "statistics": stats,
         "materializer": "materialize-public-git.py",
+        "backend": "git",
     }
     print(json.dumps(provenance, indent=2, sort_keys=True))
     return 0
