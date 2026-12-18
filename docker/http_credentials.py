@@ -19,18 +19,28 @@ def parse_authorization_header(value: str | None) -> tuple[str | None, bool, boo
 
 
 def parse_principal_cookie(cookie_header: str | None, cookie_name: str) -> tuple[str | None, bool]:
-    """Return (principal_token, malformed). Malformed when the named cookie is present but empty."""
+    """Return (principal_token, malformed).
+
+    Malformed when the named cookie appears more than once, is present but empty,
+    or when duplicate/conflicting values are sent (fail closed; never pick the first).
+    """
     if not cookie_header:
         return None, False
+    prefix = f"{cookie_name}="
+    values: list[str] = []
     for part in cookie_header.split(";"):
         piece = part.strip()
-        if not piece.startswith(f"{cookie_name}="):
+        if not piece.startswith(prefix):
             continue
-        value = piece.split("=", 1)[1].strip()
-        if not value:
-            return None, True
-        return value, False
-    return None, False
+        values.append(piece.split("=", 1)[1].strip())
+    if not values:
+        return None, False
+    if len(values) > 1:
+        return None, True
+    value = values[0]
+    if not value:
+        return None, True
+    return value, False
 
 
 def build_request_context(

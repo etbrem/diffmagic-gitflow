@@ -354,6 +354,32 @@ async def _assert_tool_denied_404(
     assert payload.get("code") == 404, (tool, payload)
 
 
+def test_post_ambiguous_principal_cookie_does_not_mint() -> None:
+    with tempfile.TemporaryDirectory() as temp:
+        data = Path(temp)
+        cfg = dataclasses.replace(multi_cfg("cookie-ambig-secret"), allow_post_runs=True)
+        harness = HttpHarness(data, cfg)
+        harness.start()
+        time.sleep(0.35)
+        body = json.dumps({"repo_url": "apache/kafka", "before": "a" * 40, "after": "b" * 40})
+        owner = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa"
+        token = _token(cfg, owner)
+        cases = (
+            f"diffmagic_principal={token}; diffmagic_principal={token}",
+            f"diffmagic_principal=bad; diffmagic_principal={token}",
+            "diffmagic_principal=op-key",
+            f"diffmagic_principal=not-a-token",
+        )
+        for cookie in cases:
+            status, _, hdrs = harness.post("/api/runs", body, {"Cookie": cookie})
+            assert status == 401, (cookie, status)
+            assert not any(k.lower() == "set-cookie" for k in hdrs)
+        status, _, hdrs_ok = harness.post("/api/runs", body, {"Authorization": "Bearer op-key"})
+        assert status in (200, 202), status
+        assert not any(k.lower() == "set-cookie" for k in hdrs_ok)
+        harness.stop()
+
+
 def test_post_malformed_authorization_does_not_mint() -> None:
     with tempfile.TemporaryDirectory() as temp:
         data = Path(temp)
@@ -598,6 +624,7 @@ def test_mcp_through_rest_proxy() -> None:
 def main() -> None:
     test_resource_error_code_rejects_false_positives()
     test_non_json_tool_error_does_not_fake_404()
+    test_post_ambiguous_principal_cookie_does_not_mint()
     test_post_malformed_authorization_does_not_mint()
     test_queue_forged_job_not_in_rest_list()
     test_rest_cross_principal_and_source_order()

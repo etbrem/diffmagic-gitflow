@@ -157,9 +157,20 @@ def _principal_token_locations(
     cookie = (ctx.principal_cookie or "").strip()
     if bearer and bearer != (api_key or ""):
         out.append(("bearer", bearer))
-    if cookie and cookie != (api_key or ""):
+    if cookie:
         out.append(("cookie", cookie))
     return out
+
+
+def _supplied_principal_credential(ctx: RequestContext, api_key: str | None) -> bool:
+    """True when the client sent any principal cookie or non-operator bearer."""
+    if ctx.principal_cookie_malformed:
+        return True
+    cookie = (ctx.principal_cookie or "").strip()
+    if cookie:
+        return True
+    bearer = (ctx.bearer or "").strip()
+    return bool(bearer and bearer != (api_key or ""))
 
 
 def resolve_principal(
@@ -171,7 +182,7 @@ def resolve_principal(
     mode = auth_mode(config)
     bearer = (ctx.bearer or "").strip()
     cookie_token = (ctx.principal_cookie or "").strip()
-    supplied_principal = bool(_principal_token_locations(ctx, config.api_key))
+    supplied_principal = _supplied_principal_credential(ctx, config.api_key)
     is_operator_bearer = bool(config.api_key and bearer == config.api_key)
 
     if mode == AuthMode.LOCAL:
@@ -200,6 +211,13 @@ def resolve_principal(
 
     if ctx.authorization_malformed or ctx.principal_cookie_malformed:
         raise PolicyError(401, "Invalid authorization")
+
+    if (
+        config.api_key
+        and cookie_token == config.api_key
+        and not is_operator_bearer
+    ):
+        raise PolicyError(401, "Invalid or expired principal token")
 
     verified_by_loc: dict[str, object] = {}
     had_invalid = False
