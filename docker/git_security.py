@@ -75,7 +75,11 @@ def sanitize_public_repository(
         lower = key.lower()
         if (
             lower.startswith(("credential.", "url.", "include.", "includeif."))
-            or "extraheader" in lower
+            or lower.startswith("http.") and any(
+                marker in lower for marker in (
+                    "extraheader", "netrc", "proxy", "cookie", "sslcert", "sslkey"
+                )
+            )
             or lower == "remote.origin.pushurl"
         ):
             removed = subprocess.run(
