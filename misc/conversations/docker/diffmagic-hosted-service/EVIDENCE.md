@@ -276,7 +276,8 @@ Substantive review (source, tests, docs, compatibility, queue, REST/MCP, finding
 | Field | Value |
 |---|---|
 | Date | 2026-12-18 |
-| Code HEAD | `72f6597679a43d9815feda724ca10fc7220e8717` (commit `72f6597` — credential parsing/policy; evidence recorded in a separate docs commit on the same branch) |
+| Code HEAD | `72f6597679a43d9815feda724ca10fc7220e8717` (`72f6597` credential parsing/policy) |
+| Evidence commit | `08a24487e00879029b1827ed5fbdc99fde51305c` — committed E009 transcript and doc updates |
 | Review base | `54175651691e33ecaeedb831a350b38d1443195e` |
 | Branch | `cursor/lin-21-phase-a1-principal-identity-and-run-ownership-5161` |
 | Python | 3.12.3; venv `/tmp/dm-venv`; **mcp==1.30.0** |
