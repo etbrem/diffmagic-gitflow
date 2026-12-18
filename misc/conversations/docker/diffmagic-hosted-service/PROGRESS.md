@@ -45,7 +45,7 @@
 - [ ] **Owner acceptance** (no PR opened; **do not start A2/ZIP** until explicit sign-off).
 
 ## Next actions
-1. Owner review: branch `cursor/lin-21-phase-a1-principal-identity-and-run-ownership-5161`, cumulative diff from `54175651691e33ecaeedb831a350b38d1443195e`, [EVIDENCE.md](EVIDENCE.md) **E-008** gate matrix.
+1. Owner review: branch `cursor/lin-21-phase-a1-principal-identity-and-run-ownership-5161`, diff from `54175651691e33ecaeedb831a350b38d1443195e`, [A1_CUMULATIVE_REVIEW.md](A1_CUMULATIVE_REVIEW.md), [EVIDENCE.md](EVIDENCE.md) E-008 + [E008-test-transcript.txt](E008-test-transcript.txt).
 2. Explicit approval required before A2; no merge assumed.
 
 ## Gates

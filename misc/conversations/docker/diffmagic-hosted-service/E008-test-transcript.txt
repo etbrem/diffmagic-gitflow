@@ -1,0 +1,1414 @@
+recorded_at_utc=2026-12-18T20:57:51Z
+git_head=7c8fe4a6e31d2e04a61ed9401bdd81319d9c4dc4
+review_base=54175651691e33ecaeedb831a350b38d1443195e
+
+=== environment ===
+Python 3.12.3
+Name: mcp
+Version: 1.30.0
+Summary: Model Context Protocol SDK
+
+=== command: /tmp/dm-venv/bin/python scripts/test-access-policy.py ===
+exit_code=0
+access policy tests passed
+
+=== command: /tmp/dm-venv/bin/python scripts/test-a1-concurrency.py ===
+exit_code=0
+a1 concurrency tests passed
+
+=== command: /tmp/dm-venv/bin/python scripts/test-a1-http-security.py ===
+exit_code=0
+INFO:     Started server process [9140]
+INFO:     Waiting for application startup.
+StreamableHTTP session manager started
+INFO:     Application startup complete.
+INFO:     Uvicorn running on http://127.0.0.1:45871 (Press CTRL+C to quit)
+INFO:     Started server process [9140]
+INFO:     Waiting for application startup.
+StreamableHTTP session manager started
+INFO:     Application startup complete.
+INFO:     Uvicorn running on http://127.0.0.1:34293 (Press CTRL+C to quit)
+INFO:     Started server process [9140]
+INFO:     Waiting for application startup.
+StreamableHTTP session manager started
+INFO:     Application startup complete.
+INFO:     Uvicorn running on http://127.0.0.1:50903 (Press CTRL+C to quit)
+INFO:     Started server process [9140]
+INFO:     Waiting for application startup.
+StreamableHTTP session manager started
+INFO:     Application startup complete.
+INFO:     Uvicorn running on http://127.0.0.1:47439 (Press CTRL+C to quit)
+Exception in thread diffmagic-run-queue:
+Traceback (most recent call last):
+  File "/usr/lib/python3.12/threading.py", line 1073, in _bootstrap_inner
+    self.run()
+  File "/usr/lib/python3.12/threading.py", line 1010, in run
+    self._target(*self._args, **self._kwargs)
+  File "/agent/repos/diffmagic-gitflow/docker/run_queue.py", line 417, in _worker_loop
+    job = self._pick_next()
+          ^^^^^^^^^^^^^^^^^
+  File "/agent/repos/diffmagic-gitflow/docker/run_queue.py", line 435, in _pick_next
+    self._persist(job)
+  File "/agent/repos/diffmagic-gitflow/docker/run_queue.py", line 229, in _persist
+    path.write_text(json.dumps(asdict(job), indent=2), encoding="utf-8")
+  File "/usr/lib/python3.12/pathlib.py", line 1049, in write_text
+    with self.open(mode='w', encoding=encoding, errors=errors, newline=newline) as f:
+         ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/usr/lib/python3.12/pathlib.py", line 1015, in open
+    return io.open(self, mode, buffering, encoding, errors, newline)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+FileNotFoundError: [Errno 2] No such file or directory: '/tmp/tmpzjs6c5_p/.jobs/victimrun001.json'
+INFO:     Started server process [9140]
+INFO:     Waiting for application startup.
+StreamableHTTP session manager started
+INFO:     Application startup complete.
+INFO:     Uvicorn running on http://127.0.0.1:46611 (Press CTRL+C to quit)
+INFO:     127.0.0.1:50064 - "POST /mcp HTTP/1.1" 200 OK
+HTTP Request: POST http://127.0.0.1:46611/mcp "HTTP/1.1 200 OK"
+Terminating session: None
+Negotiated protocol version: 2025-11-25
+INFO:     127.0.0.1:50064 - "POST /mcp HTTP/1.1" 202 Accepted
+Terminating session: None
+HTTP Request: POST http://127.0.0.1:46611/mcp "HTTP/1.1 202 Accepted"
+Processing request of type CallToolRequest
+INFO:     127.0.0.1:50076 - "POST /mcp HTTP/1.1" 200 OK
+HTTP Request: POST http://127.0.0.1:46611/mcp "HTTP/1.1 200 OK"
+Terminating session: None
+INFO:     127.0.0.1:50080 - "POST /mcp HTTP/1.1" 200 OK
+HTTP Request: POST http://127.0.0.1:46611/mcp "HTTP/1.1 200 OK"
+Terminating session: None
+Negotiated protocol version: 2025-11-25
+INFO:     127.0.0.1:50080 - "POST /mcp HTTP/1.1" 202 Accepted
+Terminating session: None
+HTTP Request: POST http://127.0.0.1:46611/mcp "HTTP/1.1 202 Accepted"
+Processing request of type CallToolRequest
+INFO:     127.0.0.1:50096 - "POST /mcp HTTP/1.1" 200 OK
+HTTP Request: POST http://127.0.0.1:46611/mcp "HTTP/1.1 200 OK"
+Terminating session: None
+Processing request of type ListToolsRequest
+INFO:     127.0.0.1:50096 - "POST /mcp HTTP/1.1" 200 OK
+Terminating session: None
+HTTP Request: POST http://127.0.0.1:46611/mcp "HTTP/1.1 200 OK"
+INFO:     127.0.0.1:50098 - "POST /mcp HTTP/1.1" 200 OK
+HTTP Request: POST http://127.0.0.1:46611/mcp "HTTP/1.1 200 OK"
+Terminating session: None
+Negotiated protocol version: 2025-11-25
+INFO:     127.0.0.1:50098 - "POST /mcp HTTP/1.1" 202 Accepted
+Terminating session: None
+HTTP Request: POST http://127.0.0.1:46611/mcp "HTTP/1.1 202 Accepted"
+Processing request of type CallToolRequest
+INFO:     127.0.0.1:50106 - "POST /mcp HTTP/1.1" 200 OK
+HTTP Request: POST http://127.0.0.1:46611/mcp "HTTP/1.1 200 OK"
+Terminating session: None
+INFO:     127.0.0.1:50116 - "POST /mcp HTTP/1.1" 200 OK
+HTTP Request: POST http://127.0.0.1:46611/mcp "HTTP/1.1 200 OK"
+Terminating session: None
+Negotiated protocol version: 2025-11-25
+INFO:     127.0.0.1:50116 - "POST /mcp HTTP/1.1" 202 Accepted
+Terminating session: None
+HTTP Request: POST http://127.0.0.1:46611/mcp "HTTP/1.1 202 Accepted"
+Processing request of type CallToolRequest
+INFO:     127.0.0.1:50128 - "POST /mcp HTTP/1.1" 200 OK
+HTTP Request: POST http://127.0.0.1:46611/mcp "HTTP/1.1 200 OK"
+Terminating session: None
+Processing request of type ListToolsRequest
+INFO:     127.0.0.1:50128 - "POST /mcp HTTP/1.1" 200 OK
+HTTP Request: POST http://127.0.0.1:46611/mcp "HTTP/1.1 200 OK"
+Terminating session: None
+INFO:     127.0.0.1:50132 - "POST /mcp HTTP/1.1" 200 OK
+HTTP Request: POST http://127.0.0.1:46611/mcp "HTTP/1.1 200 OK"
+Terminating session: None
+Negotiated protocol version: 2025-11-25
+INFO:     127.0.0.1:50132 - "POST /mcp HTTP/1.1" 202 Accepted
+Terminating session: None
+HTTP Request: POST http://127.0.0.1:46611/mcp "HTTP/1.1 202 Accepted"
+Processing request of type CallToolRequest
+INFO:     127.0.0.1:50144 - "POST /mcp HTTP/1.1" 200 OK
+HTTP Request: POST http://127.0.0.1:46611/mcp "HTTP/1.1 200 OK"
+Terminating session: None
+INFO:     127.0.0.1:50152 - "POST /mcp HTTP/1.1" 200 OK
+Terminating session: None
+HTTP Request: POST http://127.0.0.1:46611/mcp "HTTP/1.1 200 OK"
+Negotiated protocol version: 2025-11-25
+INFO:     127.0.0.1:50152 - "POST /mcp HTTP/1.1" 202 Accepted
+Terminating session: None
+HTTP Request: POST http://127.0.0.1:46611/mcp "HTTP/1.1 202 Accepted"
+Processing request of type CallToolRequest
+INFO:     127.0.0.1:50168 - "POST /mcp HTTP/1.1" 200 OK
+HTTP Request: POST http://127.0.0.1:46611/mcp "HTTP/1.1 200 OK"
+Terminating session: None
+Processing request of type ListToolsRequest
+INFO:     127.0.0.1:50168 - "POST /mcp HTTP/1.1" 200 OK
+HTTP Request: POST http://127.0.0.1:46611/mcp "HTTP/1.1 200 OK"
+Terminating session: None
+INFO:     127.0.0.1:50170 - "POST /mcp HTTP/1.1" 200 OK
+HTTP Request: POST http://127.0.0.1:46611/mcp "HTTP/1.1 200 OK"
+Negotiated protocol version: 2025-11-25
+Terminating session: None
+INFO:     127.0.0.1:50170 - "POST /mcp HTTP/1.1" 202 Accepted
+Terminating session: None
+HTTP Request: POST http://127.0.0.1:46611/mcp "HTTP/1.1 202 Accepted"
+Processing request of type CallToolRequest
+INFO:     127.0.0.1:50178 - "POST /mcp HTTP/1.1" 200 OK
+HTTP Request: POST http://127.0.0.1:46611/mcp "HTTP/1.1 200 OK"
+Terminating session: None
+INFO:     127.0.0.1:50190 - "POST /mcp HTTP/1.1" 200 OK
+HTTP Request: POST http://127.0.0.1:46611/mcp "HTTP/1.1 200 OK"
+Negotiated protocol version: 2025-11-25
+Terminating session: None
+INFO:     127.0.0.1:50190 - "POST /mcp HTTP/1.1" 202 Accepted
+Terminating session: None
+HTTP Request: POST http://127.0.0.1:46611/mcp "HTTP/1.1 202 Accepted"
+Processing request of type CallToolRequest
+INFO:     127.0.0.1:50196 - "POST /mcp HTTP/1.1" 200 OK
+HTTP Request: POST http://127.0.0.1:46611/mcp "HTTP/1.1 200 OK"
+Terminating session: None
+Processing request of type ListToolsRequest
+INFO:     127.0.0.1:50196 - "POST /mcp HTTP/1.1" 200 OK
+HTTP Request: POST http://127.0.0.1:46611/mcp "HTTP/1.1 200 OK"
+Terminating session: None
+INFO:     127.0.0.1:50212 - "POST /mcp HTTP/1.1" 200 OK
+HTTP Request: POST http://127.0.0.1:46611/mcp "HTTP/1.1 200 OK"
+Negotiated protocol version: 2025-11-25
+Terminating session: None
+INFO:     127.0.0.1:50212 - "POST /mcp HTTP/1.1" 202 Accepted
+Terminating session: None
+HTTP Request: POST http://127.0.0.1:46611/mcp "HTTP/1.1 202 Accepted"
+Processing request of type CallToolRequest
+INFO:     127.0.0.1:50228 - "POST /mcp HTTP/1.1" 200 OK
+HTTP Request: POST http://127.0.0.1:46611/mcp "HTTP/1.1 200 OK"
+Terminating session: None
+INFO:     127.0.0.1:50236 - "POST /mcp HTTP/1.1" 200 OK
+HTTP Request: POST http://127.0.0.1:46611/mcp "HTTP/1.1 200 OK"
+Negotiated protocol version: 2025-11-25
+Terminating session: None
+INFO:     127.0.0.1:50236 - "POST /mcp HTTP/1.1" 202 Accepted
+Terminating session: None
+HTTP Request: POST http://127.0.0.1:46611/mcp "HTTP/1.1 202 Accepted"
+Processing request of type CallToolRequest
+INFO:     127.0.0.1:50238 - "POST /mcp HTTP/1.1" 200 OK
+HTTP Request: POST http://127.0.0.1:46611/mcp "HTTP/1.1 200 OK"
+Terminating session: None
+Processing request of type ListToolsRequest
+INFO:     127.0.0.1:50238 - "POST /mcp HTTP/1.1" 200 OK
+HTTP Request: POST http://127.0.0.1:46611/mcp "HTTP/1.1 200 OK"
+Terminating session: None
+INFO:     127.0.0.1:50254 - "POST /mcp HTTP/1.1" 200 OK
+HTTP Request: POST http://127.0.0.1:46611/mcp "HTTP/1.1 200 OK"
+Terminating session: None
+Negotiated protocol version: 2025-11-25
+INFO:     127.0.0.1:50254 - "POST /mcp HTTP/1.1" 202 Accepted
+Terminating session: None
+HTTP Request: POST http://127.0.0.1:46611/mcp "HTTP/1.1 202 Accepted"
+Processing request of type CallToolRequest
+INFO:     127.0.0.1:50262 - "POST /mcp HTTP/1.1" 200 OK
+HTTP Request: POST http://127.0.0.1:46611/mcp "HTTP/1.1 200 OK"
+Terminating session: None
+INFO:     127.0.0.1:50274 - "POST /mcp HTTP/1.1" 200 OK
+HTTP Request: POST http://127.0.0.1:46611/mcp "HTTP/1.1 200 OK"
+Terminating session: None
+Negotiated protocol version: 2025-11-25
+INFO:     127.0.0.1:50274 - "POST /mcp HTTP/1.1" 202 Accepted
+Terminating session: None
+HTTP Request: POST http://127.0.0.1:46611/mcp "HTTP/1.1 202 Accepted"
+Processing request of type CallToolRequest
+INFO:     127.0.0.1:50290 - "POST /mcp HTTP/1.1" 200 OK
+HTTP Request: POST http://127.0.0.1:46611/mcp "HTTP/1.1 200 OK"
+Terminating session: None
+Processing request of type ListToolsRequest
+INFO:     127.0.0.1:50290 - "POST /mcp HTTP/1.1" 200 OK
+HTTP Request: POST http://127.0.0.1:46611/mcp "HTTP/1.1 200 OK"
+Terminating session: None
+INFO:     127.0.0.1:50294 - "POST /mcp HTTP/1.1" 200 OK
+HTTP Request: POST http://127.0.0.1:46611/mcp "HTTP/1.1 200 OK"
+Terminating session: None
+Negotiated protocol version: 2025-11-25
+INFO:     127.0.0.1:50294 - "POST /mcp HTTP/1.1" 202 Accepted
+Terminating session: None
+HTTP Request: POST http://127.0.0.1:46611/mcp "HTTP/1.1 202 Accepted"
+Processing request of type CallToolRequest
+INFO:     127.0.0.1:50298 - "POST /mcp HTTP/1.1" 200 OK
+HTTP Request: POST http://127.0.0.1:46611/mcp "HTTP/1.1 200 OK"
+Terminating session: None
+INFO:     127.0.0.1:50312 - "POST /mcp HTTP/1.1" 200 OK
+HTTP Request: POST http://127.0.0.1:46611/mcp "HTTP/1.1 200 OK"
+Terminating session: None
+Negotiated protocol version: 2025-11-25
+INFO:     127.0.0.1:50312 - "POST /mcp HTTP/1.1" 202 Accepted
+Terminating session: None
+HTTP Request: POST http://127.0.0.1:46611/mcp "HTTP/1.1 202 Accepted"
+Processing request of type CallToolRequest
+INFO:     127.0.0.1:50322 - "POST /mcp HTTP/1.1" 200 OK
+HTTP Request: POST http://127.0.0.1:46611/mcp "HTTP/1.1 200 OK"
+Terminating session: None
+Processing request of type ListToolsRequest
+INFO:     127.0.0.1:50322 - "POST /mcp HTTP/1.1" 200 OK
+HTTP Request: POST http://127.0.0.1:46611/mcp "HTTP/1.1 200 OK"
+Terminating session: None
+INFO:     127.0.0.1:50336 - "POST /mcp HTTP/1.1" 200 OK
+HTTP Request: POST http://127.0.0.1:46611/mcp "HTTP/1.1 200 OK"
+Terminating session: None
+Negotiated protocol version: 2025-11-25
+INFO:     127.0.0.1:50336 - "POST /mcp HTTP/1.1" 202 Accepted
+Terminating session: None
+HTTP Request: POST http://127.0.0.1:46611/mcp "HTTP/1.1 202 Accepted"
+Processing request of type CallToolRequest
+INFO:     127.0.0.1:50340 - "POST /mcp HTTP/1.1" 200 OK
+HTTP Request: POST http://127.0.0.1:46611/mcp "HTTP/1.1 200 OK"
+Terminating session: None
+INFO:     127.0.0.1:50344 - "POST /mcp HTTP/1.1" 200 OK
+HTTP Request: POST http://127.0.0.1:46611/mcp "HTTP/1.1 200 OK"
+Terminating session: None
+Negotiated protocol version: 2025-11-25
+INFO:     127.0.0.1:50344 - "POST /mcp HTTP/1.1" 202 Accepted
+Terminating session: None
+HTTP Request: POST http://127.0.0.1:46611/mcp "HTTP/1.1 202 Accepted"
+Processing request of type CallToolRequest
+INFO:     127.0.0.1:50346 - "POST /mcp HTTP/1.1" 200 OK
+HTTP Request: POST http://127.0.0.1:46611/mcp "HTTP/1.1 200 OK"
+Terminating session: None
+Processing request of type ListToolsRequest
+INFO:     127.0.0.1:50346 - "POST /mcp HTTP/1.1" 200 OK
+HTTP Request: POST http://127.0.0.1:46611/mcp "HTTP/1.1 200 OK"
+Terminating session: None
+INFO:     127.0.0.1:50362 - "POST /mcp HTTP/1.1" 200 OK
+HTTP Request: POST http://127.0.0.1:46611/mcp "HTTP/1.1 200 OK"
+Terminating session: None
+Negotiated protocol version: 2025-11-25
+INFO:     127.0.0.1:50362 - "POST /mcp HTTP/1.1" 202 Accepted
+Terminating session: None
+HTTP Request: POST http://127.0.0.1:46611/mcp "HTTP/1.1 202 Accepted"
+Processing request of type CallToolRequest
+INFO:     127.0.0.1:50372 - "POST /mcp HTTP/1.1" 200 OK
+HTTP Request: POST http://127.0.0.1:46611/mcp "HTTP/1.1 200 OK"
+Terminating session: None
+INFO:     127.0.0.1:50382 - "POST /mcp HTTP/1.1" 200 OK
+HTTP Request: POST http://127.0.0.1:46611/mcp "HTTP/1.1 200 OK"
+Negotiated protocol version: 2025-11-25
+Terminating session: None
+INFO:     127.0.0.1:50382 - "POST /mcp HTTP/1.1" 202 Accepted
+Terminating session: None
+HTTP Request: POST http://127.0.0.1:46611/mcp "HTTP/1.1 202 Accepted"
+Processing request of type CallToolRequest
+INFO:     127.0.0.1:50388 - "POST /mcp HTTP/1.1" 200 OK
+HTTP Request: POST http://127.0.0.1:46611/mcp "HTTP/1.1 200 OK"
+Terminating session: None
+Processing request of type ListToolsRequest
+INFO:     127.0.0.1:50388 - "POST /mcp HTTP/1.1" 200 OK
+HTTP Request: POST http://127.0.0.1:46611/mcp "HTTP/1.1 200 OK"
+Terminating session: None
+INFO:     127.0.0.1:50404 - "POST /mcp HTTP/1.1" 200 OK
+HTTP Request: POST http://127.0.0.1:46611/mcp "HTTP/1.1 200 OK"
+Terminating session: None
+Negotiated protocol version: 2025-11-25
+INFO:     127.0.0.1:50404 - "POST /mcp HTTP/1.1" 202 Accepted
+Terminating session: None
+HTTP Request: POST http://127.0.0.1:46611/mcp "HTTP/1.1 202 Accepted"
+Processing request of type CallToolRequest
+INFO:     127.0.0.1:50410 - "POST /mcp HTTP/1.1" 200 OK
+HTTP Request: POST http://127.0.0.1:46611/mcp "HTTP/1.1 200 OK"
+Terminating session: None
+Processing request of type ListToolsRequest
+INFO:     127.0.0.1:50410 - "POST /mcp HTTP/1.1" 200 OK
+HTTP Request: POST http://127.0.0.1:46611/mcp "HTTP/1.1 200 OK"
+Terminating session: None
+INFO:     127.0.0.1:50418 - "POST /mcp HTTP/1.1" 200 OK
+HTTP Request: POST http://127.0.0.1:46611/mcp "HTTP/1.1 200 OK"
+Terminating session: None
+Negotiated protocol version: 2025-11-25
+INFO:     127.0.0.1:50418 - "POST /mcp HTTP/1.1" 202 Accepted
+Terminating session: None
+HTTP Request: POST http://127.0.0.1:46611/mcp "HTTP/1.1 202 Accepted"
+Processing request of type ReadResourceRequest
+INFO:     127.0.0.1:50424 - "POST /mcp HTTP/1.1" 200 OK
+HTTP Request: POST http://127.0.0.1:46611/mcp "HTTP/1.1 200 OK"
+Terminating session: None
+INFO:     127.0.0.1:50440 - "POST /mcp HTTP/1.1" 200 OK
+HTTP Request: POST http://127.0.0.1:46611/mcp "HTTP/1.1 200 OK"
+Terminating session: None
+Negotiated protocol version: 2025-11-25
+INFO:     127.0.0.1:50440 - "POST /mcp HTTP/1.1" 202 Accepted
+Terminating session: None
+HTTP Request: POST http://127.0.0.1:46611/mcp "HTTP/1.1 202 Accepted"
+Processing request of type ReadResourceRequest
+INFO:     127.0.0.1:50450 - "POST /mcp HTTP/1.1" 200 OK
+HTTP Request: POST http://127.0.0.1:46611/mcp "HTTP/1.1 200 OK"
+Terminating session: None
+INFO:     127.0.0.1:50464 - "POST /mcp HTTP/1.1" 200 OK
+HTTP Request: POST http://127.0.0.1:46611/mcp "HTTP/1.1 200 OK"
+Terminating session: None
+Negotiated protocol version: 2025-11-25
+INFO:     127.0.0.1:50464 - "POST /mcp HTTP/1.1" 202 Accepted
+Terminating session: None
+HTTP Request: POST http://127.0.0.1:46611/mcp "HTTP/1.1 202 Accepted"
+Processing request of type ReadResourceRequest
+INFO:     127.0.0.1:50466 - "POST /mcp HTTP/1.1" 200 OK
+HTTP Request: POST http://127.0.0.1:46611/mcp "HTTP/1.1 200 OK"
+Terminating session: None
+INFO:     127.0.0.1:50482 - "POST /mcp HTTP/1.1" 200 OK
+HTTP Request: POST http://127.0.0.1:46611/mcp "HTTP/1.1 200 OK"
+Terminating session: None
+Negotiated protocol version: 2025-11-25
+INFO:     127.0.0.1:50482 - "POST /mcp HTTP/1.1" 202 Accepted
+Terminating session: None
+HTTP Request: POST http://127.0.0.1:46611/mcp "HTTP/1.1 202 Accepted"
+Processing request of type ReadResourceRequest
+INFO:     127.0.0.1:50486 - "POST /mcp HTTP/1.1" 200 OK
+Terminating session: None
+HTTP Request: POST http://127.0.0.1:46611/mcp "HTTP/1.1 200 OK"
+INFO:     127.0.0.1:50502 - "POST /mcp HTTP/1.1" 200 OK
+HTTP Request: POST http://127.0.0.1:46611/mcp "HTTP/1.1 200 OK"
+Negotiated protocol version: 2025-11-25
+Terminating session: None
+INFO:     127.0.0.1:50518 - "POST /mcp HTTP/1.1" 200 OK
+HTTP Request: POST http://127.0.0.1:46611/mcp "HTTP/1.1 200 OK"
+Terminating session: None
+Negotiated protocol version: 2025-11-25
+INFO:     127.0.0.1:50502 - "POST /mcp HTTP/1.1" 202 Accepted
+HTTP Request: POST http://127.0.0.1:46611/mcp "HTTP/1.1 202 Accepted"
+Terminating session: None
+INFO:     127.0.0.1:50518 - "POST /mcp HTTP/1.1" 202 Accepted
+HTTP Request: POST http://127.0.0.1:46611/mcp "HTTP/1.1 202 Accepted"
+Terminating session: None
+Processing request of type CallToolRequest
+INFO:     127.0.0.1:50534 - "POST /mcp HTTP/1.1" 200 OK
+HTTP Request: POST http://127.0.0.1:46611/mcp "HTTP/1.1 200 OK"
+Terminating session: None
+Processing request of type CallToolRequest
+INFO:     127.0.0.1:50546 - "POST /mcp HTTP/1.1" 200 OK
+HTTP Request: POST http://127.0.0.1:46611/mcp "HTTP/1.1 200 OK"
+Terminating session: None
+INFO:     127.0.0.1:50554 - "POST /mcp HTTP/1.1" 200 OK
+HTTP Request: POST http://127.0.0.1:46611/mcp "HTTP/1.1 200 OK"
+Negotiated protocol version: 2025-11-25
+Terminating session: None
+INFO:     127.0.0.1:50554 - "POST /mcp HTTP/1.1" 202 Accepted
+Terminating session: None
+HTTP Request: POST http://127.0.0.1:46611/mcp "HTTP/1.1 202 Accepted"
+Processing request of type CallToolRequest
+INFO:     127.0.0.1:50568 - "POST /mcp HTTP/1.1" 200 OK
+HTTP Request: POST http://127.0.0.1:46611/mcp "HTTP/1.1 200 OK"
+Terminating session: None
+INFO:     127.0.0.1:50578 - "POST /mcp HTTP/1.1" 200 OK
+HTTP Request: POST http://127.0.0.1:46611/mcp "HTTP/1.1 200 OK"
+Terminating session: None
+Negotiated protocol version: 2025-11-25
+INFO:     127.0.0.1:50578 - "POST /mcp HTTP/1.1" 202 Accepted
+Terminating session: None
+HTTP Request: POST http://127.0.0.1:46611/mcp "HTTP/1.1 202 Accepted"
+Processing request of type CallToolRequest
+INFO:     127.0.0.1:50594 - "POST /mcp HTTP/1.1" 200 OK
+HTTP Request: POST http://127.0.0.1:46611/mcp "HTTP/1.1 200 OK"
+Terminating session: None
+INFO:     Started server process [9140]
+INFO:     Waiting for application startup.
+StreamableHTTP session manager started
+INFO:     Application startup complete.
+INFO:     Uvicorn running on http://127.0.0.1:52377 (Press CTRL+C to quit)
+INFO:     127.0.0.1:56034 - "POST /mcp HTTP/1.1" 200 OK
+Terminating session: None
+HTTP Request: POST http://127.0.0.1:39169/mcp "HTTP/1.0 200 OK"
+Negotiated protocol version: 2025-11-25
+INFO:     127.0.0.1:56046 - "POST /mcp HTTP/1.1" 202 Accepted
+Terminating session: None
+HTTP Request: POST http://127.0.0.1:39169/mcp "HTTP/1.0 202 Accepted"
+Processing request of type CallToolRequest
+INFO:     127.0.0.1:56056 - "POST /mcp HTTP/1.1" 200 OK
+Terminating session: None
+HTTP Request: POST http://127.0.0.1:39169/mcp "HTTP/1.0 200 OK"
+INFO:     127.0.0.1:56066 - "POST /mcp HTTP/1.1" 200 OK
+Terminating session: None
+HTTP Request: POST http://127.0.0.1:39169/mcp "HTTP/1.0 200 OK"
+Negotiated protocol version: 2025-11-25
+INFO:     127.0.0.1:56068 - "POST /mcp HTTP/1.1" 202 Accepted
+Terminating session: None
+HTTP Request: POST http://127.0.0.1:39169/mcp "HTTP/1.0 202 Accepted"
+Processing request of type CallToolRequest
+INFO:     127.0.0.1:56076 - "POST /mcp HTTP/1.1" 200 OK
+Terminating session: None
+HTTP Request: POST http://127.0.0.1:39169/mcp "HTTP/1.0 200 OK"
+Processing request of type ListToolsRequest
+INFO:     127.0.0.1:56084 - "POST /mcp HTTP/1.1" 200 OK
+Terminating session: None
+HTTP Request: POST http://127.0.0.1:39169/mcp "HTTP/1.0 200 OK"
+INFO:     127.0.0.1:56098 - "POST /mcp HTTP/1.1" 200 OK
+Terminating session: None
+HTTP Request: POST http://127.0.0.1:39169/mcp "HTTP/1.0 200 OK"
+Negotiated protocol version: 2025-11-25
+INFO:     127.0.0.1:56114 - "POST /mcp HTTP/1.1" 202 Accepted
+Terminating session: None
+HTTP Request: POST http://127.0.0.1:39169/mcp "HTTP/1.0 202 Accepted"
+Processing request of type CallToolRequest
+INFO:     127.0.0.1:56118 - "POST /mcp HTTP/1.1" 200 OK
+Terminating session: None
+HTTP Request: POST http://127.0.0.1:39169/mcp "HTTP/1.0 200 OK"
+INFO:     127.0.0.1:56132 - "POST /mcp HTTP/1.1" 200 OK
+Terminating session: None
+HTTP Request: POST http://127.0.0.1:39169/mcp "HTTP/1.0 200 OK"
+Negotiated protocol version: 2025-11-25
+INFO:     127.0.0.1:56144 - "POST /mcp HTTP/1.1" 202 Accepted
+Terminating session: None
+HTTP Request: POST http://127.0.0.1:39169/mcp "HTTP/1.0 202 Accepted"
+Processing request of type CallToolRequest
+INFO:     127.0.0.1:56154 - "POST /mcp HTTP/1.1" 200 OK
+Terminating session: None
+HTTP Request: POST http://127.0.0.1:39169/mcp "HTTP/1.0 200 OK"
+Processing request of type ListToolsRequest
+INFO:     127.0.0.1:56170 - "POST /mcp HTTP/1.1" 200 OK
+Terminating session: None
+HTTP Request: POST http://127.0.0.1:39169/mcp "HTTP/1.0 200 OK"
+INFO:     127.0.0.1:56174 - "POST /mcp HTTP/1.1" 200 OK
+Terminating session: None
+HTTP Request: POST http://127.0.0.1:39169/mcp "HTTP/1.0 200 OK"
+Negotiated protocol version: 2025-11-25
+INFO:     127.0.0.1:56178 - "POST /mcp HTTP/1.1" 202 Accepted
+Terminating session: None
+HTTP Request: POST http://127.0.0.1:39169/mcp "HTTP/1.0 202 Accepted"
+Processing request of type CallToolRequest
+INFO:     127.0.0.1:56186 - "POST /mcp HTTP/1.1" 200 OK
+Terminating session: None
+HTTP Request: POST http://127.0.0.1:39169/mcp "HTTP/1.0 200 OK"
+INFO:     127.0.0.1:56196 - "POST /mcp HTTP/1.1" 200 OK
+Terminating session: None
+HTTP Request: POST http://127.0.0.1:39169/mcp "HTTP/1.0 200 OK"
+Negotiated protocol version: 2025-11-25
+INFO:     127.0.0.1:56210 - "POST /mcp HTTP/1.1" 202 Accepted
+Terminating session: None
+HTTP Request: POST http://127.0.0.1:39169/mcp "HTTP/1.0 202 Accepted"
+Processing request of type CallToolRequest
+INFO:     127.0.0.1:56224 - "POST /mcp HTTP/1.1" 200 OK
+Terminating session: None
+HTTP Request: POST http://127.0.0.1:39169/mcp "HTTP/1.0 200 OK"
+Processing request of type ListToolsRequest
+INFO:     127.0.0.1:56230 - "POST /mcp HTTP/1.1" 200 OK
+Terminating session: None
+HTTP Request: POST http://127.0.0.1:39169/mcp "HTTP/1.0 200 OK"
+INFO:     127.0.0.1:56234 - "POST /mcp HTTP/1.1" 200 OK
+Terminating session: None
+HTTP Request: POST http://127.0.0.1:39169/mcp "HTTP/1.0 200 OK"
+Negotiated protocol version: 2025-11-25
+INFO:     127.0.0.1:56246 - "POST /mcp HTTP/1.1" 202 Accepted
+Terminating session: None
+HTTP Request: POST http://127.0.0.1:39169/mcp "HTTP/1.0 202 Accepted"
+Processing request of type CallToolRequest
+INFO:     127.0.0.1:56256 - "POST /mcp HTTP/1.1" 200 OK
+Terminating session: None
+HTTP Request: POST http://127.0.0.1:39169/mcp "HTTP/1.0 200 OK"
+INFO:     127.0.0.1:56258 - "POST /mcp HTTP/1.1" 200 OK
+Terminating session: None
+HTTP Request: POST http://127.0.0.1:39169/mcp "HTTP/1.0 200 OK"
+Negotiated protocol version: 2025-11-25
+INFO:     127.0.0.1:56260 - "POST /mcp HTTP/1.1" 202 Accepted
+Terminating session: None
+HTTP Request: POST http://127.0.0.1:39169/mcp "HTTP/1.0 202 Accepted"
+Processing request of type CallToolRequest
+INFO:     127.0.0.1:56264 - "POST /mcp HTTP/1.1" 200 OK
+Terminating session: None
+HTTP Request: POST http://127.0.0.1:39169/mcp "HTTP/1.0 200 OK"
+Processing request of type ListToolsRequest
+INFO:     127.0.0.1:56278 - "POST /mcp HTTP/1.1" 200 OK
+Terminating session: None
+HTTP Request: POST http://127.0.0.1:39169/mcp "HTTP/1.0 200 OK"
+INFO:     127.0.0.1:56286 - "POST /mcp HTTP/1.1" 200 OK
+Terminating session: None
+HTTP Request: POST http://127.0.0.1:39169/mcp "HTTP/1.0 200 OK"
+Negotiated protocol version: 2025-11-25
+INFO:     127.0.0.1:56290 - "POST /mcp HTTP/1.1" 202 Accepted
+Terminating session: None
+HTTP Request: POST http://127.0.0.1:39169/mcp "HTTP/1.0 202 Accepted"
+Processing request of type CallToolRequest
+INFO:     127.0.0.1:56292 - "POST /mcp HTTP/1.1" 200 OK
+Terminating session: None
+HTTP Request: POST http://127.0.0.1:39169/mcp "HTTP/1.0 200 OK"
+INFO:     127.0.0.1:56308 - "POST /mcp HTTP/1.1" 200 OK
+Terminating session: None
+HTTP Request: POST http://127.0.0.1:39169/mcp "HTTP/1.0 200 OK"
+Negotiated protocol version: 2025-11-25
+INFO:     127.0.0.1:56312 - "POST /mcp HTTP/1.1" 202 Accepted
+Terminating session: None
+HTTP Request: POST http://127.0.0.1:39169/mcp "HTTP/1.0 202 Accepted"
+Processing request of type CallToolRequest
+INFO:     127.0.0.1:56316 - "POST /mcp HTTP/1.1" 200 OK
+Terminating session: None
+HTTP Request: POST http://127.0.0.1:39169/mcp "HTTP/1.0 200 OK"
+Processing request of type ListToolsRequest
+INFO:     127.0.0.1:56318 - "POST /mcp HTTP/1.1" 200 OK
+Terminating session: None
+HTTP Request: POST http://127.0.0.1:39169/mcp "HTTP/1.0 200 OK"
+INFO:     127.0.0.1:56330 - "POST /mcp HTTP/1.1" 200 OK
+Terminating session: None
+HTTP Request: POST http://127.0.0.1:39169/mcp "HTTP/1.0 200 OK"
+Negotiated protocol version: 2025-11-25
+INFO:     127.0.0.1:56344 - "POST /mcp HTTP/1.1" 202 Accepted
+Terminating session: None
+HTTP Request: POST http://127.0.0.1:39169/mcp "HTTP/1.0 202 Accepted"
+Processing request of type CallToolRequest
+INFO:     127.0.0.1:56352 - "POST /mcp HTTP/1.1" 200 OK
+Terminating session: None
+HTTP Request: POST http://127.0.0.1:39169/mcp "HTTP/1.0 200 OK"
+INFO:     127.0.0.1:56358 - "POST /mcp HTTP/1.1" 200 OK
+Terminating session: None
+HTTP Request: POST http://127.0.0.1:39169/mcp "HTTP/1.0 200 OK"
+Negotiated protocol version: 2025-11-25
+INFO:     127.0.0.1:56360 - "POST /mcp HTTP/1.1" 202 Accepted
+Terminating session: None
+HTTP Request: POST http://127.0.0.1:39169/mcp "HTTP/1.0 202 Accepted"
+Processing request of type CallToolRequest
+INFO:     127.0.0.1:56368 - "POST /mcp HTTP/1.1" 200 OK
+Terminating session: None
+HTTP Request: POST http://127.0.0.1:39169/mcp "HTTP/1.0 200 OK"
+Processing request of type ListToolsRequest
+INFO:     127.0.0.1:56374 - "POST /mcp HTTP/1.1" 200 OK
+Terminating session: None
+HTTP Request: POST http://127.0.0.1:39169/mcp "HTTP/1.0 200 OK"
+INFO:     127.0.0.1:56376 - "POST /mcp HTTP/1.1" 200 OK
+Terminating session: None
+HTTP Request: POST http://127.0.0.1:39169/mcp "HTTP/1.0 200 OK"
+Negotiated protocol version: 2025-11-25
+INFO:     127.0.0.1:56382 - "POST /mcp HTTP/1.1" 202 Accepted
+Terminating session: None
+HTTP Request: POST http://127.0.0.1:39169/mcp "HTTP/1.0 202 Accepted"
+Processing request of type CallToolRequest
+INFO:     127.0.0.1:56396 - "POST /mcp HTTP/1.1" 200 OK
+Terminating session: None
+HTTP Request: POST http://127.0.0.1:39169/mcp "HTTP/1.0 200 OK"
+INFO:     127.0.0.1:56404 - "POST /mcp HTTP/1.1" 200 OK
+Terminating session: None
+HTTP Request: POST http://127.0.0.1:39169/mcp "HTTP/1.0 200 OK"
+Negotiated protocol version: 2025-11-25
+INFO:     127.0.0.1:56410 - "POST /mcp HTTP/1.1" 202 Accepted
+Terminating session: None
+HTTP Request: POST http://127.0.0.1:39169/mcp "HTTP/1.0 202 Accepted"
+Processing request of type CallToolRequest
+INFO:     127.0.0.1:56424 - "POST /mcp HTTP/1.1" 200 OK
+Terminating session: None
+HTTP Request: POST http://127.0.0.1:39169/mcp "HTTP/1.0 200 OK"
+Processing request of type ListToolsRequest
+INFO:     127.0.0.1:56434 - "POST /mcp HTTP/1.1" 200 OK
+Terminating session: None
+HTTP Request: POST http://127.0.0.1:39169/mcp "HTTP/1.0 200 OK"
+INFO:     127.0.0.1:56450 - "POST /mcp HTTP/1.1" 200 OK
+Terminating session: None
+HTTP Request: POST http://127.0.0.1:39169/mcp "HTTP/1.0 200 OK"
+Negotiated protocol version: 2025-11-25
+INFO:     127.0.0.1:56462 - "POST /mcp HTTP/1.1" 202 Accepted
+Terminating session: None
+HTTP Request: POST http://127.0.0.1:39169/mcp "HTTP/1.0 202 Accepted"
+Processing request of type CallToolRequest
+INFO:     127.0.0.1:56472 - "POST /mcp HTTP/1.1" 200 OK
+Terminating session: None
+HTTP Request: POST http://127.0.0.1:39169/mcp "HTTP/1.0 200 OK"
+INFO:     127.0.0.1:56474 - "POST /mcp HTTP/1.1" 200 OK
+Terminating session: None
+HTTP Request: POST http://127.0.0.1:39169/mcp "HTTP/1.0 200 OK"
+Negotiated protocol version: 2025-11-25
+INFO:     127.0.0.1:56488 - "POST /mcp HTTP/1.1" 202 Accepted
+Terminating session: None
+HTTP Request: POST http://127.0.0.1:39169/mcp "HTTP/1.0 202 Accepted"
+Processing request of type CallToolRequest
+INFO:     127.0.0.1:56504 - "POST /mcp HTTP/1.1" 200 OK
+Terminating session: None
+HTTP Request: POST http://127.0.0.1:39169/mcp "HTTP/1.0 200 OK"
+Processing request of type ListToolsRequest
+INFO:     127.0.0.1:56520 - "POST /mcp HTTP/1.1" 200 OK
+Terminating session: None
+HTTP Request: POST http://127.0.0.1:39169/mcp "HTTP/1.0 200 OK"
+INFO:     127.0.0.1:56524 - "POST /mcp HTTP/1.1" 200 OK
+Terminating session: None
+HTTP Request: POST http://127.0.0.1:39169/mcp "HTTP/1.0 200 OK"
+Negotiated protocol version: 2025-11-25
+INFO:     127.0.0.1:56530 - "POST /mcp HTTP/1.1" 202 Accepted
+Terminating session: None
+HTTP Request: POST http://127.0.0.1:39169/mcp "HTTP/1.0 202 Accepted"
+Processing request of type CallToolRequest
+INFO:     127.0.0.1:56538 - "POST /mcp HTTP/1.1" 200 OK
+Terminating session: None
+HTTP Request: POST http://127.0.0.1:39169/mcp "HTTP/1.0 200 OK"
+INFO:     127.0.0.1:56540 - "POST /mcp HTTP/1.1" 200 OK
+Terminating session: None
+HTTP Request: POST http://127.0.0.1:39169/mcp "HTTP/1.0 200 OK"
+Negotiated protocol version: 2025-11-25
+INFO:     127.0.0.1:56554 - "POST /mcp HTTP/1.1" 202 Accepted
+Terminating session: None
+HTTP Request: POST http://127.0.0.1:39169/mcp "HTTP/1.0 202 Accepted"
+Processing request of type CallToolRequest
+INFO:     127.0.0.1:56570 - "POST /mcp HTTP/1.1" 200 OK
+Terminating session: None
+HTTP Request: POST http://127.0.0.1:39169/mcp "HTTP/1.0 200 OK"
+Processing request of type ListToolsRequest
+INFO:     127.0.0.1:56586 - "POST /mcp HTTP/1.1" 200 OK
+Terminating session: None
+HTTP Request: POST http://127.0.0.1:39169/mcp "HTTP/1.0 200 OK"
+INFO:     127.0.0.1:56594 - "POST /mcp HTTP/1.1" 200 OK
+Terminating session: None
+HTTP Request: POST http://127.0.0.1:39169/mcp "HTTP/1.0 200 OK"
+Negotiated protocol version: 2025-11-25
+INFO:     127.0.0.1:56598 - "POST /mcp HTTP/1.1" 202 Accepted
+Terminating session: None
+HTTP Request: POST http://127.0.0.1:39169/mcp "HTTP/1.0 202 Accepted"
+Processing request of type CallToolRequest
+INFO:     127.0.0.1:56610 - "POST /mcp HTTP/1.1" 200 OK
+Terminating session: None
+HTTP Request: POST http://127.0.0.1:39169/mcp "HTTP/1.0 200 OK"
+Processing request of type ListToolsRequest
+INFO:     127.0.0.1:56626 - "POST /mcp HTTP/1.1" 200 OK
+Terminating session: None
+HTTP Request: POST http://127.0.0.1:39169/mcp "HTTP/1.0 200 OK"
+INFO:     127.0.0.1:56634 - "POST /mcp HTTP/1.1" 200 OK
+Terminating session: None
+HTTP Request: POST http://127.0.0.1:39169/mcp "HTTP/1.0 200 OK"
+Negotiated protocol version: 2025-11-25
+INFO:     127.0.0.1:56646 - "POST /mcp HTTP/1.1" 202 Accepted
+Terminating session: None
+HTTP Request: POST http://127.0.0.1:39169/mcp "HTTP/1.0 202 Accepted"
+Processing request of type ReadResourceRequest
+INFO:     127.0.0.1:56662 - "POST /mcp HTTP/1.1" 200 OK
+Terminating session: None
+HTTP Request: POST http://127.0.0.1:39169/mcp "HTTP/1.0 200 OK"
+INFO:     127.0.0.1:56670 - "POST /mcp HTTP/1.1" 200 OK
+Terminating session: None
+HTTP Request: POST http://127.0.0.1:39169/mcp "HTTP/1.0 200 OK"
+Negotiated protocol version: 2025-11-25
+INFO:     127.0.0.1:56674 - "POST /mcp HTTP/1.1" 202 Accepted
+Terminating session: None
+HTTP Request: POST http://127.0.0.1:39169/mcp "HTTP/1.0 202 Accepted"
+Processing request of type ReadResourceRequest
+INFO:     127.0.0.1:56680 - "POST /mcp HTTP/1.1" 200 OK
+Terminating session: None
+HTTP Request: POST http://127.0.0.1:39169/mcp "HTTP/1.0 200 OK"
+INFO:     127.0.0.1:56694 - "POST /mcp HTTP/1.1" 200 OK
+Terminating session: None
+HTTP Request: POST http://127.0.0.1:39169/mcp "HTTP/1.0 200 OK"
+Negotiated protocol version: 2025-11-25
+INFO:     127.0.0.1:56710 - "POST /mcp HTTP/1.1" 202 Accepted
+Terminating session: None
+HTTP Request: POST http://127.0.0.1:39169/mcp "HTTP/1.0 202 Accepted"
+Processing request of type ReadResourceRequest
+INFO:     127.0.0.1:56726 - "POST /mcp HTTP/1.1" 200 OK
+Terminating session: None
+HTTP Request: POST http://127.0.0.1:39169/mcp "HTTP/1.0 200 OK"
+INFO:     127.0.0.1:56736 - "POST /mcp HTTP/1.1" 200 OK
+Terminating session: None
+HTTP Request: POST http://127.0.0.1:39169/mcp "HTTP/1.0 200 OK"
+Negotiated protocol version: 2025-11-25
+INFO:     127.0.0.1:56752 - "POST /mcp HTTP/1.1" 202 Accepted
+Terminating session: None
+HTTP Request: POST http://127.0.0.1:39169/mcp "HTTP/1.0 202 Accepted"
+Processing request of type ReadResourceRequest
+INFO:     127.0.0.1:56756 - "POST /mcp HTTP/1.1" 200 OK
+Terminating session: None
+HTTP Request: POST http://127.0.0.1:39169/mcp "HTTP/1.0 200 OK"
+a1 http security tests passed
+
+=== command: /tmp/dm-venv/bin/python scripts/test-multi-tenant.py ===
+exit_code=0
+multi-tenant tests passed
+
+=== command: /tmp/dm-venv/bin/python scripts/test-mcp-api.py ===
+exit_code=0
+mcp api tests passed
+
+=== command: /tmp/dm-venv/bin/python scripts/test-mcp-multi.py ===
+exit_code=0
+INFO:     Started server process [9258]
+INFO:     Waiting for application startup.
+StreamableHTTP session manager started
+INFO:     Application startup complete.
+INFO:     Uvicorn running on http://127.0.0.1:54623 (Press CTRL+C to quit)
+INFO:     Started server process [9258]
+INFO:     Waiting for application startup.
+StreamableHTTP session manager started
+INFO:     Application startup complete.
+INFO:     Uvicorn running on http://127.0.0.1:57445 (Press CTRL+C to quit)
+INFO:     Started server process [9258]
+INFO:     Waiting for application startup.
+StreamableHTTP session manager started
+INFO:     Application startup complete.
+INFO:     Uvicorn running on http://127.0.0.1:51803 (Press CTRL+C to quit)
+INFO:     Started server process [9258]
+INFO:     Waiting for application startup.
+StreamableHTTP session manager started
+INFO:     Application startup complete.
+INFO:     Uvicorn running on http://127.0.0.1:49021 (Press CTRL+C to quit)
+Exception in thread diffmagic-run-queue:
+Traceback (most recent call last):
+  File "/usr/lib/python3.12/threading.py", line 1073, in _bootstrap_inner
+    self.run()
+  File "/usr/lib/python3.12/threading.py", line 1010, in run
+    self._target(*self._args, **self._kwargs)
+  File "/agent/repos/diffmagic-gitflow/docker/run_queue.py", line 417, in _worker_loop
+    job = self._pick_next()
+          ^^^^^^^^^^^^^^^^^
+  File "/agent/repos/diffmagic-gitflow/docker/run_queue.py", line 435, in _pick_next
+    self._persist(job)
+  File "/agent/repos/diffmagic-gitflow/docker/run_queue.py", line 229, in _persist
+    path.write_text(json.dumps(asdict(job), indent=2), encoding="utf-8")
+  File "/usr/lib/python3.12/pathlib.py", line 1049, in write_text
+    with self.open(mode='w', encoding=encoding, errors=errors, newline=newline) as f:
+         ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/usr/lib/python3.12/pathlib.py", line 1015, in open
+    return io.open(self, mode, buffering, encoding, errors, newline)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+FileNotFoundError: [Errno 2] No such file or directory: '/tmp/tmpisq4luxg/.jobs/victimrun001.json'
+INFO:     Started server process [9258]
+INFO:     Waiting for application startup.
+StreamableHTTP session manager started
+INFO:     Application startup complete.
+INFO:     Uvicorn running on http://127.0.0.1:34291 (Press CTRL+C to quit)
+INFO:     127.0.0.1:41232 - "POST /mcp HTTP/1.1" 200 OK
+HTTP Request: POST http://127.0.0.1:34291/mcp "HTTP/1.1 200 OK"
+Terminating session: None
+Negotiated protocol version: 2025-11-25
+INFO:     127.0.0.1:41232 - "POST /mcp HTTP/1.1" 202 Accepted
+Terminating session: None
+HTTP Request: POST http://127.0.0.1:34291/mcp "HTTP/1.1 202 Accepted"
+Processing request of type CallToolRequest
+INFO:     127.0.0.1:41238 - "POST /mcp HTTP/1.1" 200 OK
+HTTP Request: POST http://127.0.0.1:34291/mcp "HTTP/1.1 200 OK"
+Terminating session: None
+INFO:     127.0.0.1:41240 - "POST /mcp HTTP/1.1" 200 OK
+HTTP Request: POST http://127.0.0.1:34291/mcp "HTTP/1.1 200 OK"
+Negotiated protocol version: 2025-11-25
+Terminating session: None
+INFO:     127.0.0.1:41240 - "POST /mcp HTTP/1.1" 202 Accepted
+Terminating session: None
+HTTP Request: POST http://127.0.0.1:34291/mcp "HTTP/1.1 202 Accepted"
+Processing request of type CallToolRequest
+INFO:     127.0.0.1:41246 - "POST /mcp HTTP/1.1" 200 OK
+HTTP Request: POST http://127.0.0.1:34291/mcp "HTTP/1.1 200 OK"
+Terminating session: None
+Processing request of type ListToolsRequest
+INFO:     127.0.0.1:41246 - "POST /mcp HTTP/1.1" 200 OK
+HTTP Request: POST http://127.0.0.1:34291/mcp "HTTP/1.1 200 OK"
+Terminating session: None
+INFO:     127.0.0.1:41252 - "POST /mcp HTTP/1.1" 200 OK
+HTTP Request: POST http://127.0.0.1:34291/mcp "HTTP/1.1 200 OK"
+Negotiated protocol version: 2025-11-25
+Terminating session: None
+INFO:     127.0.0.1:41252 - "POST /mcp HTTP/1.1" 202 Accepted
+Terminating session: None
+HTTP Request: POST http://127.0.0.1:34291/mcp "HTTP/1.1 202 Accepted"
+Processing request of type CallToolRequest
+INFO:     127.0.0.1:41264 - "POST /mcp HTTP/1.1" 200 OK
+HTTP Request: POST http://127.0.0.1:34291/mcp "HTTP/1.1 200 OK"
+Terminating session: None
+INFO:     127.0.0.1:41274 - "POST /mcp HTTP/1.1" 200 OK
+HTTP Request: POST http://127.0.0.1:34291/mcp "HTTP/1.1 200 OK"
+Terminating session: None
+Negotiated protocol version: 2025-11-25
+INFO:     127.0.0.1:41274 - "POST /mcp HTTP/1.1" 202 Accepted
+Terminating session: None
+HTTP Request: POST http://127.0.0.1:34291/mcp "HTTP/1.1 202 Accepted"
+Processing request of type CallToolRequest
+INFO:     127.0.0.1:41276 - "POST /mcp HTTP/1.1" 200 OK
+HTTP Request: POST http://127.0.0.1:34291/mcp "HTTP/1.1 200 OK"
+Terminating session: None
+Processing request of type ListToolsRequest
+INFO:     127.0.0.1:41276 - "POST /mcp HTTP/1.1" 200 OK
+HTTP Request: POST http://127.0.0.1:34291/mcp "HTTP/1.1 200 OK"
+Terminating session: None
+INFO:     127.0.0.1:41290 - "POST /mcp HTTP/1.1" 200 OK
+HTTP Request: POST http://127.0.0.1:34291/mcp "HTTP/1.1 200 OK"
+Negotiated protocol version: 2025-11-25
+Terminating session: None
+INFO:     127.0.0.1:41290 - "POST /mcp HTTP/1.1" 202 Accepted
+Terminating session: None
+HTTP Request: POST http://127.0.0.1:34291/mcp "HTTP/1.1 202 Accepted"
+Processing request of type CallToolRequest
+INFO:     127.0.0.1:41302 - "POST /mcp HTTP/1.1" 200 OK
+HTTP Request: POST http://127.0.0.1:34291/mcp "HTTP/1.1 200 OK"
+Terminating session: None
+INFO:     127.0.0.1:41308 - "POST /mcp HTTP/1.1" 200 OK
+HTTP Request: POST http://127.0.0.1:34291/mcp "HTTP/1.1 200 OK"
+Terminating session: None
+Negotiated protocol version: 2025-11-25
+INFO:     127.0.0.1:41308 - "POST /mcp HTTP/1.1" 202 Accepted
+Terminating session: None
+HTTP Request: POST http://127.0.0.1:34291/mcp "HTTP/1.1 202 Accepted"
+Processing request of type CallToolRequest
+INFO:     127.0.0.1:41322 - "POST /mcp HTTP/1.1" 200 OK
+HTTP Request: POST http://127.0.0.1:34291/mcp "HTTP/1.1 200 OK"
+Terminating session: None
+Processing request of type ListToolsRequest
+INFO:     127.0.0.1:41322 - "POST /mcp HTTP/1.1" 200 OK
+HTTP Request: POST http://127.0.0.1:34291/mcp "HTTP/1.1 200 OK"
+Terminating session: None
+INFO:     127.0.0.1:41330 - "POST /mcp HTTP/1.1" 200 OK
+HTTP Request: POST http://127.0.0.1:34291/mcp "HTTP/1.1 200 OK"
+Terminating session: None
+Negotiated protocol version: 2025-11-25
+INFO:     127.0.0.1:41330 - "POST /mcp HTTP/1.1" 202 Accepted
+Terminating session: None
+HTTP Request: POST http://127.0.0.1:34291/mcp "HTTP/1.1 202 Accepted"
+Processing request of type CallToolRequest
+INFO:     127.0.0.1:41334 - "POST /mcp HTTP/1.1" 200 OK
+HTTP Request: POST http://127.0.0.1:34291/mcp "HTTP/1.1 200 OK"
+Terminating session: None
+INFO:     127.0.0.1:41344 - "POST /mcp HTTP/1.1" 200 OK
+HTTP Request: POST http://127.0.0.1:34291/mcp "HTTP/1.1 200 OK"
+Negotiated protocol version: 2025-11-25
+Terminating session: None
+INFO:     127.0.0.1:41344 - "POST /mcp HTTP/1.1" 202 Accepted
+Terminating session: None
+HTTP Request: POST http://127.0.0.1:34291/mcp "HTTP/1.1 202 Accepted"
+Processing request of type CallToolRequest
+INFO:     127.0.0.1:41356 - "POST /mcp HTTP/1.1" 200 OK
+HTTP Request: POST http://127.0.0.1:34291/mcp "HTTP/1.1 200 OK"
+Terminating session: None
+Processing request of type ListToolsRequest
+INFO:     127.0.0.1:41356 - "POST /mcp HTTP/1.1" 200 OK
+HTTP Request: POST http://127.0.0.1:34291/mcp "HTTP/1.1 200 OK"
+Terminating session: None
+INFO:     127.0.0.1:41358 - "POST /mcp HTTP/1.1" 200 OK
+HTTP Request: POST http://127.0.0.1:34291/mcp "HTTP/1.1 200 OK"
+Terminating session: None
+Negotiated protocol version: 2025-11-25
+INFO:     127.0.0.1:41358 - "POST /mcp HTTP/1.1" 202 Accepted
+Terminating session: None
+HTTP Request: POST http://127.0.0.1:34291/mcp "HTTP/1.1 202 Accepted"
+Processing request of type CallToolRequest
+INFO:     127.0.0.1:41372 - "POST /mcp HTTP/1.1" 200 OK
+HTTP Request: POST http://127.0.0.1:34291/mcp "HTTP/1.1 200 OK"
+Terminating session: None
+INFO:     127.0.0.1:41386 - "POST /mcp HTTP/1.1" 200 OK
+HTTP Request: POST http://127.0.0.1:34291/mcp "HTTP/1.1 200 OK"
+Negotiated protocol version: 2025-11-25
+Terminating session: None
+INFO:     127.0.0.1:41386 - "POST /mcp HTTP/1.1" 202 Accepted
+Terminating session: None
+HTTP Request: POST http://127.0.0.1:34291/mcp "HTTP/1.1 202 Accepted"
+Processing request of type CallToolRequest
+INFO:     127.0.0.1:41390 - "POST /mcp HTTP/1.1" 200 OK
+HTTP Request: POST http://127.0.0.1:34291/mcp "HTTP/1.1 200 OK"
+Terminating session: None
+Processing request of type ListToolsRequest
+INFO:     127.0.0.1:41390 - "POST /mcp HTTP/1.1" 200 OK
+HTTP Request: POST http://127.0.0.1:34291/mcp "HTTP/1.1 200 OK"
+Terminating session: None
+INFO:     127.0.0.1:41404 - "POST /mcp HTTP/1.1" 200 OK
+HTTP Request: POST http://127.0.0.1:34291/mcp "HTTP/1.1 200 OK"
+Negotiated protocol version: 2025-11-25
+Terminating session: None
+INFO:     127.0.0.1:41404 - "POST /mcp HTTP/1.1" 202 Accepted
+Terminating session: None
+HTTP Request: POST http://127.0.0.1:34291/mcp "HTTP/1.1 202 Accepted"
+Processing request of type CallToolRequest
+INFO:     127.0.0.1:41420 - "POST /mcp HTTP/1.1" 200 OK
+HTTP Request: POST http://127.0.0.1:34291/mcp "HTTP/1.1 200 OK"
+Terminating session: None
+INFO:     127.0.0.1:41436 - "POST /mcp HTTP/1.1" 200 OK
+HTTP Request: POST http://127.0.0.1:34291/mcp "HTTP/1.1 200 OK"
+Terminating session: None
+Negotiated protocol version: 2025-11-25
+INFO:     127.0.0.1:41436 - "POST /mcp HTTP/1.1" 202 Accepted
+Terminating session: None
+HTTP Request: POST http://127.0.0.1:34291/mcp "HTTP/1.1 202 Accepted"
+Processing request of type CallToolRequest
+INFO:     127.0.0.1:41444 - "POST /mcp HTTP/1.1" 200 OK
+HTTP Request: POST http://127.0.0.1:34291/mcp "HTTP/1.1 200 OK"
+Terminating session: None
+Processing request of type ListToolsRequest
+INFO:     127.0.0.1:41444 - "POST /mcp HTTP/1.1" 200 OK
+HTTP Request: POST http://127.0.0.1:34291/mcp "HTTP/1.1 200 OK"
+Terminating session: None
+INFO:     127.0.0.1:41450 - "POST /mcp HTTP/1.1" 200 OK
+HTTP Request: POST http://127.0.0.1:34291/mcp "HTTP/1.1 200 OK"
+Terminating session: None
+Negotiated protocol version: 2025-11-25
+INFO:     127.0.0.1:41450 - "POST /mcp HTTP/1.1" 202 Accepted
+Terminating session: None
+HTTP Request: POST http://127.0.0.1:34291/mcp "HTTP/1.1 202 Accepted"
+Processing request of type CallToolRequest
+INFO:     127.0.0.1:41458 - "POST /mcp HTTP/1.1" 200 OK
+HTTP Request: POST http://127.0.0.1:34291/mcp "HTTP/1.1 200 OK"
+Terminating session: None
+INFO:     127.0.0.1:41470 - "POST /mcp HTTP/1.1" 200 OK
+HTTP Request: POST http://127.0.0.1:34291/mcp "HTTP/1.1 200 OK"
+Negotiated protocol version: 2025-11-25
+Terminating session: None
+INFO:     127.0.0.1:41470 - "POST /mcp HTTP/1.1" 202 Accepted
+Terminating session: None
+HTTP Request: POST http://127.0.0.1:34291/mcp "HTTP/1.1 202 Accepted"
+Processing request of type CallToolRequest
+INFO:     127.0.0.1:41482 - "POST /mcp HTTP/1.1" 200 OK
+HTTP Request: POST http://127.0.0.1:34291/mcp "HTTP/1.1 200 OK"
+Terminating session: None
+Processing request of type ListToolsRequest
+INFO:     127.0.0.1:41482 - "POST /mcp HTTP/1.1" 200 OK
+HTTP Request: POST http://127.0.0.1:34291/mcp "HTTP/1.1 200 OK"
+Terminating session: None
+INFO:     127.0.0.1:41492 - "POST /mcp HTTP/1.1" 200 OK
+HTTP Request: POST http://127.0.0.1:34291/mcp "HTTP/1.1 200 OK"
+Terminating session: None
+Negotiated protocol version: 2025-11-25
+INFO:     127.0.0.1:41492 - "POST /mcp HTTP/1.1" 202 Accepted
+Terminating session: None
+HTTP Request: POST http://127.0.0.1:34291/mcp "HTTP/1.1 202 Accepted"
+Processing request of type CallToolRequest
+INFO:     127.0.0.1:41502 - "POST /mcp HTTP/1.1" 200 OK
+HTTP Request: POST http://127.0.0.1:34291/mcp "HTTP/1.1 200 OK"
+Terminating session: None
+INFO:     127.0.0.1:41508 - "POST /mcp HTTP/1.1" 200 OK
+HTTP Request: POST http://127.0.0.1:34291/mcp "HTTP/1.1 200 OK"
+Negotiated protocol version: 2025-11-25
+Terminating session: None
+INFO:     127.0.0.1:41508 - "POST /mcp HTTP/1.1" 202 Accepted
+Terminating session: None
+HTTP Request: POST http://127.0.0.1:34291/mcp "HTTP/1.1 202 Accepted"
+Processing request of type CallToolRequest
+INFO:     127.0.0.1:41510 - "POST /mcp HTTP/1.1" 200 OK
+HTTP Request: POST http://127.0.0.1:34291/mcp "HTTP/1.1 200 OK"
+Terminating session: None
+Processing request of type ListToolsRequest
+INFO:     127.0.0.1:41510 - "POST /mcp HTTP/1.1" 200 OK
+HTTP Request: POST http://127.0.0.1:34291/mcp "HTTP/1.1 200 OK"
+Terminating session: None
+INFO:     127.0.0.1:41526 - "POST /mcp HTTP/1.1" 200 OK
+HTTP Request: POST http://127.0.0.1:34291/mcp "HTTP/1.1 200 OK"
+Terminating session: None
+Negotiated protocol version: 2025-11-25
+INFO:     127.0.0.1:41526 - "POST /mcp HTTP/1.1" 202 Accepted
+Terminating session: None
+HTTP Request: POST http://127.0.0.1:34291/mcp "HTTP/1.1 202 Accepted"
+Processing request of type CallToolRequest
+INFO:     127.0.0.1:41542 - "POST /mcp HTTP/1.1" 200 OK
+HTTP Request: POST http://127.0.0.1:34291/mcp "HTTP/1.1 200 OK"
+Terminating session: None
+INFO:     127.0.0.1:41554 - "POST /mcp HTTP/1.1" 200 OK
+HTTP Request: POST http://127.0.0.1:34291/mcp "HTTP/1.1 200 OK"
+Negotiated protocol version: 2025-11-25
+Terminating session: None
+INFO:     127.0.0.1:41554 - "POST /mcp HTTP/1.1" 202 Accepted
+Terminating session: None
+HTTP Request: POST http://127.0.0.1:34291/mcp "HTTP/1.1 202 Accepted"
+Processing request of type CallToolRequest
+INFO:     127.0.0.1:41558 - "POST /mcp HTTP/1.1" 200 OK
+HTTP Request: POST http://127.0.0.1:34291/mcp "HTTP/1.1 200 OK"
+Terminating session: None
+Processing request of type ListToolsRequest
+INFO:     127.0.0.1:41558 - "POST /mcp HTTP/1.1" 200 OK
+HTTP Request: POST http://127.0.0.1:34291/mcp "HTTP/1.1 200 OK"
+Terminating session: None
+INFO:     127.0.0.1:41568 - "POST /mcp HTTP/1.1" 200 OK
+HTTP Request: POST http://127.0.0.1:34291/mcp "HTTP/1.1 200 OK"
+Terminating session: None
+Negotiated protocol version: 2025-11-25
+INFO:     127.0.0.1:41568 - "POST /mcp HTTP/1.1" 202 Accepted
+Terminating session: None
+HTTP Request: POST http://127.0.0.1:34291/mcp "HTTP/1.1 202 Accepted"
+Processing request of type CallToolRequest
+INFO:     127.0.0.1:41580 - "POST /mcp HTTP/1.1" 200 OK
+HTTP Request: POST http://127.0.0.1:34291/mcp "HTTP/1.1 200 OK"
+Terminating session: None
+Processing request of type ListToolsRequest
+INFO:     127.0.0.1:41580 - "POST /mcp HTTP/1.1" 200 OK
+HTTP Request: POST http://127.0.0.1:34291/mcp "HTTP/1.1 200 OK"
+Terminating session: None
+INFO:     127.0.0.1:41588 - "POST /mcp HTTP/1.1" 200 OK
+HTTP Request: POST http://127.0.0.1:34291/mcp "HTTP/1.1 200 OK"
+Negotiated protocol version: 2025-11-25
+Terminating session: None
+INFO:     127.0.0.1:41588 - "POST /mcp HTTP/1.1" 202 Accepted
+Terminating session: None
+HTTP Request: POST http://127.0.0.1:34291/mcp "HTTP/1.1 202 Accepted"
+Processing request of type ReadResourceRequest
+INFO:     127.0.0.1:41602 - "POST /mcp HTTP/1.1" 200 OK
+HTTP Request: POST http://127.0.0.1:34291/mcp "HTTP/1.1 200 OK"
+Terminating session: None
+INFO:     127.0.0.1:41616 - "POST /mcp HTTP/1.1" 200 OK
+Terminating session: None
+HTTP Request: POST http://127.0.0.1:34291/mcp "HTTP/1.1 200 OK"
+Negotiated protocol version: 2025-11-25
+INFO:     127.0.0.1:41616 - "POST /mcp HTTP/1.1" 202 Accepted
+Terminating session: None
+HTTP Request: POST http://127.0.0.1:34291/mcp "HTTP/1.1 202 Accepted"
+Processing request of type ReadResourceRequest
+INFO:     127.0.0.1:41626 - "POST /mcp HTTP/1.1" 200 OK
+HTTP Request: POST http://127.0.0.1:34291/mcp "HTTP/1.1 200 OK"
+Terminating session: None
+INFO:     127.0.0.1:41638 - "POST /mcp HTTP/1.1" 200 OK
+HTTP Request: POST http://127.0.0.1:34291/mcp "HTTP/1.1 200 OK"
+Negotiated protocol version: 2025-11-25
+Terminating session: None
+INFO:     127.0.0.1:41638 - "POST /mcp HTTP/1.1" 202 Accepted
+Terminating session: None
+HTTP Request: POST http://127.0.0.1:34291/mcp "HTTP/1.1 202 Accepted"
+Processing request of type ReadResourceRequest
+INFO:     127.0.0.1:41642 - "POST /mcp HTTP/1.1" 200 OK
+HTTP Request: POST http://127.0.0.1:34291/mcp "HTTP/1.1 200 OK"
+Terminating session: None
+INFO:     127.0.0.1:41648 - "POST /mcp HTTP/1.1" 200 OK
+HTTP Request: POST http://127.0.0.1:34291/mcp "HTTP/1.1 200 OK"
+Terminating session: None
+Negotiated protocol version: 2025-11-25
+INFO:     127.0.0.1:41648 - "POST /mcp HTTP/1.1" 202 Accepted
+Terminating session: None
+HTTP Request: POST http://127.0.0.1:34291/mcp "HTTP/1.1 202 Accepted"
+Processing request of type ReadResourceRequest
+INFO:     127.0.0.1:41650 - "POST /mcp HTTP/1.1" 200 OK
+HTTP Request: POST http://127.0.0.1:34291/mcp "HTTP/1.1 200 OK"
+Terminating session: None
+INFO:     127.0.0.1:41664 - "POST /mcp HTTP/1.1" 200 OK
+HTTP Request: POST http://127.0.0.1:34291/mcp "HTTP/1.1 200 OK"
+Negotiated protocol version: 2025-11-25
+Terminating session: None
+INFO:     127.0.0.1:41678 - "POST /mcp HTTP/1.1" 200 OK
+HTTP Request: POST http://127.0.0.1:34291/mcp "HTTP/1.1 200 OK"
+Terminating session: None
+Negotiated protocol version: 2025-11-25
+INFO:     127.0.0.1:41664 - "POST /mcp HTTP/1.1" 202 Accepted
+HTTP Request: POST http://127.0.0.1:34291/mcp "HTTP/1.1 202 Accepted"
+Terminating session: None
+INFO:     127.0.0.1:41678 - "POST /mcp HTTP/1.1" 202 Accepted
+HTTP Request: POST http://127.0.0.1:34291/mcp "HTTP/1.1 202 Accepted"
+Terminating session: None
+Processing request of type CallToolRequest
+INFO:     127.0.0.1:41690 - "POST /mcp HTTP/1.1" 200 OK
+HTTP Request: POST http://127.0.0.1:34291/mcp "HTTP/1.1 200 OK"
+Terminating session: None
+Processing request of type CallToolRequest
+INFO:     127.0.0.1:41706 - "POST /mcp HTTP/1.1" 200 OK
+HTTP Request: POST http://127.0.0.1:34291/mcp "HTTP/1.1 200 OK"
+Terminating session: None
+INFO:     127.0.0.1:41718 - "POST /mcp HTTP/1.1" 200 OK
+HTTP Request: POST http://127.0.0.1:34291/mcp "HTTP/1.1 200 OK"
+Negotiated protocol version: 2025-11-25
+Terminating session: None
+INFO:     127.0.0.1:41718 - "POST /mcp HTTP/1.1" 202 Accepted
+Terminating session: None
+HTTP Request: POST http://127.0.0.1:34291/mcp "HTTP/1.1 202 Accepted"
+Processing request of type CallToolRequest
+INFO:     127.0.0.1:41724 - "POST /mcp HTTP/1.1" 200 OK
+HTTP Request: POST http://127.0.0.1:34291/mcp "HTTP/1.1 200 OK"
+Terminating session: None
+INFO:     127.0.0.1:41730 - "POST /mcp HTTP/1.1" 200 OK
+HTTP Request: POST http://127.0.0.1:34291/mcp "HTTP/1.1 200 OK"
+Terminating session: None
+Negotiated protocol version: 2025-11-25
+INFO:     127.0.0.1:41730 - "POST /mcp HTTP/1.1" 202 Accepted
+Terminating session: None
+HTTP Request: POST http://127.0.0.1:34291/mcp "HTTP/1.1 202 Accepted"
+Processing request of type CallToolRequest
+INFO:     127.0.0.1:41734 - "POST /mcp HTTP/1.1" 200 OK
+HTTP Request: POST http://127.0.0.1:34291/mcp "HTTP/1.1 200 OK"
+Terminating session: None
+INFO:     Started server process [9258]
+INFO:     Waiting for application startup.
+StreamableHTTP session manager started
+INFO:     Application startup complete.
+INFO:     Uvicorn running on http://127.0.0.1:41737 (Press CTRL+C to quit)
+INFO:     127.0.0.1:49954 - "POST /mcp HTTP/1.1" 200 OK
+Terminating session: None
+HTTP Request: POST http://127.0.0.1:33355/mcp "HTTP/1.0 200 OK"
+Negotiated protocol version: 2025-11-25
+INFO:     127.0.0.1:49968 - "POST /mcp HTTP/1.1" 202 Accepted
+Terminating session: None
+HTTP Request: POST http://127.0.0.1:33355/mcp "HTTP/1.0 202 Accepted"
+Processing request of type CallToolRequest
+INFO:     127.0.0.1:49976 - "POST /mcp HTTP/1.1" 200 OK
+Terminating session: None
+HTTP Request: POST http://127.0.0.1:33355/mcp "HTTP/1.0 200 OK"
+INFO:     127.0.0.1:49986 - "POST /mcp HTTP/1.1" 200 OK
+Terminating session: None
+HTTP Request: POST http://127.0.0.1:33355/mcp "HTTP/1.0 200 OK"
+Negotiated protocol version: 2025-11-25
+INFO:     127.0.0.1:49996 - "POST /mcp HTTP/1.1" 202 Accepted
+Terminating session: None
+HTTP Request: POST http://127.0.0.1:33355/mcp "HTTP/1.0 202 Accepted"
+Processing request of type CallToolRequest
+INFO:     127.0.0.1:49998 - "POST /mcp HTTP/1.1" 200 OK
+Terminating session: None
+HTTP Request: POST http://127.0.0.1:33355/mcp "HTTP/1.0 200 OK"
+Processing request of type ListToolsRequest
+INFO:     127.0.0.1:50012 - "POST /mcp HTTP/1.1" 200 OK
+Terminating session: None
+HTTP Request: POST http://127.0.0.1:33355/mcp "HTTP/1.0 200 OK"
+INFO:     127.0.0.1:50014 - "POST /mcp HTTP/1.1" 200 OK
+Terminating session: None
+HTTP Request: POST http://127.0.0.1:33355/mcp "HTTP/1.0 200 OK"
+Negotiated protocol version: 2025-11-25
+INFO:     127.0.0.1:50030 - "POST /mcp HTTP/1.1" 202 Accepted
+Terminating session: None
+HTTP Request: POST http://127.0.0.1:33355/mcp "HTTP/1.0 202 Accepted"
+Processing request of type CallToolRequest
+INFO:     127.0.0.1:50042 - "POST /mcp HTTP/1.1" 200 OK
+Terminating session: None
+HTTP Request: POST http://127.0.0.1:33355/mcp "HTTP/1.0 200 OK"
+INFO:     127.0.0.1:50046 - "POST /mcp HTTP/1.1" 200 OK
+Terminating session: None
+HTTP Request: POST http://127.0.0.1:33355/mcp "HTTP/1.0 200 OK"
+Negotiated protocol version: 2025-11-25
+INFO:     127.0.0.1:50048 - "POST /mcp HTTP/1.1" 202 Accepted
+Terminating session: None
+HTTP Request: POST http://127.0.0.1:33355/mcp "HTTP/1.0 202 Accepted"
+Processing request of type CallToolRequest
+INFO:     127.0.0.1:50050 - "POST /mcp HTTP/1.1" 200 OK
+Terminating session: None
+HTTP Request: POST http://127.0.0.1:33355/mcp "HTTP/1.0 200 OK"
+Processing request of type ListToolsRequest
+INFO:     127.0.0.1:50054 - "POST /mcp HTTP/1.1" 200 OK
+Terminating session: None
+HTTP Request: POST http://127.0.0.1:33355/mcp "HTTP/1.0 200 OK"
+INFO:     127.0.0.1:50068 - "POST /mcp HTTP/1.1" 200 OK
+Terminating session: None
+HTTP Request: POST http://127.0.0.1:33355/mcp "HTTP/1.0 200 OK"
+Negotiated protocol version: 2025-11-25
+INFO:     127.0.0.1:50082 - "POST /mcp HTTP/1.1" 202 Accepted
+Terminating session: None
+HTTP Request: POST http://127.0.0.1:33355/mcp "HTTP/1.0 202 Accepted"
+Processing request of type CallToolRequest
+INFO:     127.0.0.1:50092 - "POST /mcp HTTP/1.1" 200 OK
+Terminating session: None
+HTTP Request: POST http://127.0.0.1:33355/mcp "HTTP/1.0 200 OK"
+INFO:     127.0.0.1:50108 - "POST /mcp HTTP/1.1" 200 OK
+Terminating session: None
+HTTP Request: POST http://127.0.0.1:33355/mcp "HTTP/1.0 200 OK"
+Negotiated protocol version: 2025-11-25
+INFO:     127.0.0.1:50124 - "POST /mcp HTTP/1.1" 202 Accepted
+Terminating session: None
+HTTP Request: POST http://127.0.0.1:33355/mcp "HTTP/1.0 202 Accepted"
+Processing request of type CallToolRequest
+INFO:     127.0.0.1:50140 - "POST /mcp HTTP/1.1" 200 OK
+Terminating session: None
+HTTP Request: POST http://127.0.0.1:33355/mcp "HTTP/1.0 200 OK"
+Processing request of type ListToolsRequest
+INFO:     127.0.0.1:50150 - "POST /mcp HTTP/1.1" 200 OK
+Terminating session: None
+HTTP Request: POST http://127.0.0.1:33355/mcp "HTTP/1.0 200 OK"
+INFO:     127.0.0.1:50152 - "POST /mcp HTTP/1.1" 200 OK
+Terminating session: None
+HTTP Request: POST http://127.0.0.1:33355/mcp "HTTP/1.0 200 OK"
+Negotiated protocol version: 2025-11-25
+INFO:     127.0.0.1:50160 - "POST /mcp HTTP/1.1" 202 Accepted
+Terminating session: None
+HTTP Request: POST http://127.0.0.1:33355/mcp "HTTP/1.0 202 Accepted"
+Processing request of type CallToolRequest
+INFO:     127.0.0.1:50174 - "POST /mcp HTTP/1.1" 200 OK
+Terminating session: None
+HTTP Request: POST http://127.0.0.1:33355/mcp "HTTP/1.0 200 OK"
+INFO:     127.0.0.1:50180 - "POST /mcp HTTP/1.1" 200 OK
+Terminating session: None
+HTTP Request: POST http://127.0.0.1:33355/mcp "HTTP/1.0 200 OK"
+Negotiated protocol version: 2025-11-25
+INFO:     127.0.0.1:50194 - "POST /mcp HTTP/1.1" 202 Accepted
+Terminating session: None
+HTTP Request: POST http://127.0.0.1:33355/mcp "HTTP/1.0 202 Accepted"
+Processing request of type CallToolRequest
+INFO:     127.0.0.1:50210 - "POST /mcp HTTP/1.1" 200 OK
+Terminating session: None
+HTTP Request: POST http://127.0.0.1:33355/mcp "HTTP/1.0 200 OK"
+Processing request of type ListToolsRequest
+INFO:     127.0.0.1:50226 - "POST /mcp HTTP/1.1" 200 OK
+Terminating session: None
+HTTP Request: POST http://127.0.0.1:33355/mcp "HTTP/1.0 200 OK"
+INFO:     127.0.0.1:50236 - "POST /mcp HTTP/1.1" 200 OK
+Terminating session: None
+HTTP Request: POST http://127.0.0.1:33355/mcp "HTTP/1.0 200 OK"
+Negotiated protocol version: 2025-11-25
+INFO:     127.0.0.1:50252 - "POST /mcp HTTP/1.1" 202 Accepted
+Terminating session: None
+HTTP Request: POST http://127.0.0.1:33355/mcp "HTTP/1.0 202 Accepted"
+Processing request of type CallToolRequest
+INFO:     127.0.0.1:50254 - "POST /mcp HTTP/1.1" 200 OK
+Terminating session: None
+HTTP Request: POST http://127.0.0.1:33355/mcp "HTTP/1.0 200 OK"
+INFO:     127.0.0.1:50258 - "POST /mcp HTTP/1.1" 200 OK
+Terminating session: None
+HTTP Request: POST http://127.0.0.1:33355/mcp "HTTP/1.0 200 OK"
+Negotiated protocol version: 2025-11-25
+INFO:     127.0.0.1:50260 - "POST /mcp HTTP/1.1" 202 Accepted
+Terminating session: None
+HTTP Request: POST http://127.0.0.1:33355/mcp "HTTP/1.0 202 Accepted"
+Processing request of type CallToolRequest
+INFO:     127.0.0.1:50262 - "POST /mcp HTTP/1.1" 200 OK
+Terminating session: None
+HTTP Request: POST http://127.0.0.1:33355/mcp "HTTP/1.0 200 OK"
+Processing request of type ListToolsRequest
+INFO:     127.0.0.1:50264 - "POST /mcp HTTP/1.1" 200 OK
+Terminating session: None
+HTTP Request: POST http://127.0.0.1:33355/mcp "HTTP/1.0 200 OK"
+INFO:     127.0.0.1:50268 - "POST /mcp HTTP/1.1" 200 OK
+Terminating session: None
+HTTP Request: POST http://127.0.0.1:33355/mcp "HTTP/1.0 200 OK"
+Negotiated protocol version: 2025-11-25
+INFO:     127.0.0.1:50270 - "POST /mcp HTTP/1.1" 202 Accepted
+Terminating session: None
+HTTP Request: POST http://127.0.0.1:33355/mcp "HTTP/1.0 202 Accepted"
+Processing request of type CallToolRequest
+INFO:     127.0.0.1:50274 - "POST /mcp HTTP/1.1" 200 OK
+Terminating session: None
+HTTP Request: POST http://127.0.0.1:33355/mcp "HTTP/1.0 200 OK"
+INFO:     127.0.0.1:50282 - "POST /mcp HTTP/1.1" 200 OK
+Terminating session: None
+HTTP Request: POST http://127.0.0.1:33355/mcp "HTTP/1.0 200 OK"
+Negotiated protocol version: 2025-11-25
+INFO:     127.0.0.1:50292 - "POST /mcp HTTP/1.1" 202 Accepted
+Terminating session: None
+HTTP Request: POST http://127.0.0.1:33355/mcp "HTTP/1.0 202 Accepted"
+Processing request of type CallToolRequest
+INFO:     127.0.0.1:50296 - "POST /mcp HTTP/1.1" 200 OK
+Terminating session: None
+HTTP Request: POST http://127.0.0.1:33355/mcp "HTTP/1.0 200 OK"
+Processing request of type ListToolsRequest
+INFO:     127.0.0.1:50306 - "POST /mcp HTTP/1.1" 200 OK
+Terminating session: None
+HTTP Request: POST http://127.0.0.1:33355/mcp "HTTP/1.0 200 OK"
+INFO:     127.0.0.1:50320 - "POST /mcp HTTP/1.1" 200 OK
+Terminating session: None
+HTTP Request: POST http://127.0.0.1:33355/mcp "HTTP/1.0 200 OK"
+Negotiated protocol version: 2025-11-25
+INFO:     127.0.0.1:50324 - "POST /mcp HTTP/1.1" 202 Accepted
+Terminating session: None
+HTTP Request: POST http://127.0.0.1:33355/mcp "HTTP/1.0 202 Accepted"
+Processing request of type CallToolRequest
+INFO:     127.0.0.1:50334 - "POST /mcp HTTP/1.1" 200 OK
+Terminating session: None
+HTTP Request: POST http://127.0.0.1:33355/mcp "HTTP/1.0 200 OK"
+INFO:     127.0.0.1:50346 - "POST /mcp HTTP/1.1" 200 OK
+Terminating session: None
+HTTP Request: POST http://127.0.0.1:33355/mcp "HTTP/1.0 200 OK"
+Negotiated protocol version: 2025-11-25
+INFO:     127.0.0.1:50360 - "POST /mcp HTTP/1.1" 202 Accepted
+Terminating session: None
+HTTP Request: POST http://127.0.0.1:33355/mcp "HTTP/1.0 202 Accepted"
+Processing request of type CallToolRequest
+INFO:     127.0.0.1:50374 - "POST /mcp HTTP/1.1" 200 OK
+Terminating session: None
+HTTP Request: POST http://127.0.0.1:33355/mcp "HTTP/1.0 200 OK"
+Processing request of type ListToolsRequest
+INFO:     127.0.0.1:50376 - "POST /mcp HTTP/1.1" 200 OK
+Terminating session: None
+HTTP Request: POST http://127.0.0.1:33355/mcp "HTTP/1.0 200 OK"
+INFO:     127.0.0.1:50386 - "POST /mcp HTTP/1.1" 200 OK
+Terminating session: None
+HTTP Request: POST http://127.0.0.1:33355/mcp "HTTP/1.0 200 OK"
+Negotiated protocol version: 2025-11-25
+INFO:     127.0.0.1:50400 - "POST /mcp HTTP/1.1" 202 Accepted
+Terminating session: None
+HTTP Request: POST http://127.0.0.1:33355/mcp "HTTP/1.0 202 Accepted"
+Processing request of type CallToolRequest
+INFO:     127.0.0.1:50410 - "POST /mcp HTTP/1.1" 200 OK
+Terminating session: None
+HTTP Request: POST http://127.0.0.1:33355/mcp "HTTP/1.0 200 OK"
+INFO:     127.0.0.1:50420 - "POST /mcp HTTP/1.1" 200 OK
+Terminating session: None
+HTTP Request: POST http://127.0.0.1:33355/mcp "HTTP/1.0 200 OK"
+Negotiated protocol version: 2025-11-25
+INFO:     127.0.0.1:50422 - "POST /mcp HTTP/1.1" 202 Accepted
+Terminating session: None
+HTTP Request: POST http://127.0.0.1:33355/mcp "HTTP/1.0 202 Accepted"
+Processing request of type CallToolRequest
+INFO:     127.0.0.1:50438 - "POST /mcp HTTP/1.1" 200 OK
+Terminating session: None
+HTTP Request: POST http://127.0.0.1:33355/mcp "HTTP/1.0 200 OK"
+Processing request of type ListToolsRequest
+INFO:     127.0.0.1:50446 - "POST /mcp HTTP/1.1" 200 OK
+Terminating session: None
+HTTP Request: POST http://127.0.0.1:33355/mcp "HTTP/1.0 200 OK"
+INFO:     127.0.0.1:50448 - "POST /mcp HTTP/1.1" 200 OK
+Terminating session: None
+HTTP Request: POST http://127.0.0.1:33355/mcp "HTTP/1.0 200 OK"
+Negotiated protocol version: 2025-11-25
+INFO:     127.0.0.1:50450 - "POST /mcp HTTP/1.1" 202 Accepted
+Terminating session: None
+HTTP Request: POST http://127.0.0.1:33355/mcp "HTTP/1.0 202 Accepted"
+Processing request of type CallToolRequest
+INFO:     127.0.0.1:50456 - "POST /mcp HTTP/1.1" 200 OK
+Terminating session: None
+HTTP Request: POST http://127.0.0.1:33355/mcp "HTTP/1.0 200 OK"
+INFO:     127.0.0.1:50460 - "POST /mcp HTTP/1.1" 200 OK
+Terminating session: None
+HTTP Request: POST http://127.0.0.1:33355/mcp "HTTP/1.0 200 OK"
+Negotiated protocol version: 2025-11-25
+INFO:     127.0.0.1:50464 - "POST /mcp HTTP/1.1" 202 Accepted
+Terminating session: None
+HTTP Request: POST http://127.0.0.1:33355/mcp "HTTP/1.0 202 Accepted"
+Processing request of type CallToolRequest
+INFO:     127.0.0.1:50474 - "POST /mcp HTTP/1.1" 200 OK
+Terminating session: None
+HTTP Request: POST http://127.0.0.1:33355/mcp "HTTP/1.0 200 OK"
+Processing request of type ListToolsRequest
+INFO:     127.0.0.1:50476 - "POST /mcp HTTP/1.1" 200 OK
+Terminating session: None
+HTTP Request: POST http://127.0.0.1:33355/mcp "HTTP/1.0 200 OK"
+INFO:     127.0.0.1:50492 - "POST /mcp HTTP/1.1" 200 OK
+Terminating session: None
+HTTP Request: POST http://127.0.0.1:33355/mcp "HTTP/1.0 200 OK"
+Negotiated protocol version: 2025-11-25
+INFO:     127.0.0.1:50500 - "POST /mcp HTTP/1.1" 202 Accepted
+Terminating session: None
+HTTP Request: POST http://127.0.0.1:33355/mcp "HTTP/1.0 202 Accepted"
+Processing request of type CallToolRequest
+INFO:     127.0.0.1:50510 - "POST /mcp HTTP/1.1" 200 OK
+Terminating session: None
+HTTP Request: POST http://127.0.0.1:33355/mcp "HTTP/1.0 200 OK"
+Processing request of type ListToolsRequest
+INFO:     127.0.0.1:50518 - "POST /mcp HTTP/1.1" 200 OK
+Terminating session: None
+HTTP Request: POST http://127.0.0.1:33355/mcp "HTTP/1.0 200 OK"
+INFO:     127.0.0.1:50524 - "POST /mcp HTTP/1.1" 200 OK
+Terminating session: None
+HTTP Request: POST http://127.0.0.1:33355/mcp "HTTP/1.0 200 OK"
+Negotiated protocol version: 2025-11-25
+INFO:     127.0.0.1:50532 - "POST /mcp HTTP/1.1" 202 Accepted
+Terminating session: None
+HTTP Request: POST http://127.0.0.1:33355/mcp "HTTP/1.0 202 Accepted"
+Processing request of type ReadResourceRequest
+INFO:     127.0.0.1:50544 - "POST /mcp HTTP/1.1" 200 OK
+Terminating session: None
+HTTP Request: POST http://127.0.0.1:33355/mcp "HTTP/1.0 200 OK"
+INFO:     127.0.0.1:50554 - "POST /mcp HTTP/1.1" 200 OK
+Terminating session: None
+HTTP Request: POST http://127.0.0.1:33355/mcp "HTTP/1.0 200 OK"
+Negotiated protocol version: 2025-11-25
+INFO:     127.0.0.1:50570 - "POST /mcp HTTP/1.1" 202 Accepted
+Terminating session: None
+HTTP Request: POST http://127.0.0.1:33355/mcp "HTTP/1.0 202 Accepted"
+Processing request of type ReadResourceRequest
+INFO:     127.0.0.1:50572 - "POST /mcp HTTP/1.1" 200 OK
+Terminating session: None
+HTTP Request: POST http://127.0.0.1:33355/mcp "HTTP/1.0 200 OK"
+INFO:     127.0.0.1:50580 - "POST /mcp HTTP/1.1" 200 OK
+Terminating session: None
+HTTP Request: POST http://127.0.0.1:33355/mcp "HTTP/1.0 200 OK"
+Negotiated protocol version: 2025-11-25
+INFO:     127.0.0.1:50586 - "POST /mcp HTTP/1.1" 202 Accepted
+Terminating session: None
+HTTP Request: POST http://127.0.0.1:33355/mcp "HTTP/1.0 202 Accepted"
+Processing request of type ReadResourceRequest
+INFO:     127.0.0.1:50588 - "POST /mcp HTTP/1.1" 200 OK
+Terminating session: None
+HTTP Request: POST http://127.0.0.1:33355/mcp "HTTP/1.0 200 OK"
+INFO:     127.0.0.1:50592 - "POST /mcp HTTP/1.1" 200 OK
+Terminating session: None
+HTTP Request: POST http://127.0.0.1:33355/mcp "HTTP/1.0 200 OK"
+Negotiated protocol version: 2025-11-25
+INFO:     127.0.0.1:50594 - "POST /mcp HTTP/1.1" 202 Accepted
+Terminating session: None
+HTTP Request: POST http://127.0.0.1:33355/mcp "HTTP/1.0 202 Accepted"
+Processing request of type ReadResourceRequest
+INFO:     127.0.0.1:50600 - "POST /mcp HTTP/1.1" 200 OK
+Terminating session: None
+HTTP Request: POST http://127.0.0.1:33355/mcp "HTTP/1.0 200 OK"
+a1 http security tests passed
+mcp multi tests passed (via HTTP transport suite)
+
+=== command: /tmp/dm-venv/bin/python scripts/test-api-hardening.py ===
+exit_code=0
+api hardening tests passed
+
+=== command: /tmp/dm-venv/bin/python scripts/test-serve-pipeline.py ===
+exit_code=0
+{"event": "http.access", "message": "\"GET /api/runs/0123456789ab/pipeline HTTP/1.1\" 200 -", "path": "/api/runs/0123456789ab/pipeline", "ts": 1797627488.2584627}
+{"event": "http.access", "message": "\"GET /api/runs/0123456789ab/pipeline?tail=1024 HTTP/1.1\" 200 -", "path": "/api/runs/0123456789ab/pipeline?tail=1024", "ts": 1797627488.2600052}
+{"event": "http.access", "message": "\"GET /api/runs/ffffffffffff/pipeline HTTP/1.1\" 404 -", "path": "/api/runs/ffffffffffff/pipeline", "ts": 1797627488.2607522}
+{"event": "http.access", "message": "code 400, message Bad Request", "path": "/api/runs/..%2Fetc/pipeline", "ts": 1797627488.2613943}
+{"event": "http.access", "message": "\"GET /api/runs/..%2Fetc/pipeline HTTP/1.1\" 400 -", "path": "/api/runs/..%2Fetc/pipeline", "ts": 1797627488.2614167}
+{"event": "http.access", "message": "\"GET /api/runs/fedcba987654/pipeline HTTP/1.1\" 200 -", "path": "/api/runs/fedcba987654/pipeline", "ts": 1797627488.2629826}
+serve pipeline tests passed
+
+=== command: /tmp/dm-venv/bin/python scripts/test-semantic-report.py ===
+exit_code=0
+SKIP real-run test: set DIFFMAGIC_DATA to a data root with archived runs
+semantic report tests passed
+

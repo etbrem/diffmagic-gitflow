@@ -1,6 +1,6 @@
 # Next session — human security review for A1 only
 
-**Gate:** LIN-21 (Phase A1) on `cursor/lin-21-phase-a1-principal-identity-and-run-ownership-5161`. Owner acceptance only: cumulative diff from `54175651691e33ecaeedb831a350b38d1443195e` and [EVIDENCE.md](EVIDENCE.md) **E-008**. **A1 is not accepted.** Do **not** open a PR, merge, rebase, start A2/ZIP, or deployment unless the owner explicitly approves A1.
+**Gate:** LIN-21 (Phase A1) on `cursor/lin-21-phase-a1-principal-identity-and-run-ownership-5161`. Owner acceptance only: [A1_CUMULATIVE_REVIEW.md](A1_CUMULATIVE_REVIEW.md), [EVIDENCE.md](EVIDENCE.md) E-008, verbatim runs in [E008-test-transcript.txt](E008-test-transcript.txt). **A1 is not accepted.** No PR/merge/rebase/A2/ZIP/deploy without explicit owner approval.
 
 If and only if A1 is approved:
 

@@ -170,22 +170,71 @@ Each command runs the script `main()` (not isolated definitions).
 | Field | Value |
 |---|---|
 | Date | 2026-12-18 |
-| Parent commit | `4857f59b01bf907e00b4079389dde9bc71565c7d` |
+| HEAD at verification | `7c8fe4a6e31d2e04a61ed9401bdd81319d9c4dc4` |
 | Review base | `54175651691e33ecaeedb831a350b38d1443195e` |
 | Cumulative diff | 25 files (docker serve/API/MCP/queue/policy + A1 tests + hosted-service docs); no ZIP/A2/deployment |
 | Python | 3.12.3; venv `/tmp/dm-venv`; **mcp==1.30.0** |
 
-### Commands executed (exit 0 unless noted)
+### Commands executed — verbatim transcript
 
-- `/tmp/dm-venv/bin/python scripts/test-access-policy.py` — pass (`access policy tests passed`)
-- `/tmp/dm-venv/bin/python scripts/test-a1-concurrency.py` — pass
-- `/tmp/dm-venv/bin/python scripts/test-a1-http-security.py` — pass (includes `test_resource_error_code_rejects_false_positives`)
-- `/tmp/dm-venv/bin/python scripts/test-multi-tenant.py` — pass
-- `/tmp/dm-venv/bin/python scripts/test-mcp-api.py` — pass
-- `/tmp/dm-venv/bin/python scripts/test-mcp-multi.py` — pass (HTTP delegate)
-- `/tmp/dm-venv/bin/python scripts/test-api-hardening.py` — pass
-- `/tmp/dm-venv/bin/python scripts/test-serve-pipeline.py` — pass
-- `/tmp/dm-venv/bin/python scripts/test-semantic-report.py` — exit 0 (`semantic report tests passed`; logs `SKIP real-run test` when `DIFFMAGIC_DATA` unset)
+Environment and **full stdout/stderr** for all nine E-007 scripts (including long MCP/Uvicorn logs for `test-a1-http-security.py` and the second pass inside `test-mcp-multi.py`) are committed at:
+
+**[E008-test-transcript.txt](E008-test-transcript.txt)** (`recorded_at_utc=2026-12-18T20:57:51Z`, `git_head=7c8fe4a6e31d2e04a61ed9401bdd81319d9c4dc4`).
+
+Environment lines from that file:
+
+```
+Python 3.12.3
+Name: mcp
+Version: 1.30.0
+```
+
+Per-command summary lines extracted from the same transcript (not reconstructed):
+
+```
+=== command: /tmp/dm-venv/bin/python scripts/test-access-policy.py ===
+exit_code=0
+access policy tests passed
+
+=== command: /tmp/dm-venv/bin/python scripts/test-a1-concurrency.py ===
+exit_code=0
+a1 concurrency tests passed
+
+=== command: /tmp/dm-venv/bin/python scripts/test-a1-http-security.py ===
+exit_code=0
+… (Uvicorn/MCP HTTP log lines — see transcript file) …
+a1 http security tests passed
+
+=== command: /tmp/dm-venv/bin/python scripts/test-multi-tenant.py ===
+exit_code=0
+multi-tenant tests passed
+
+=== command: /tmp/dm-venv/bin/python scripts/test-mcp-api.py ===
+exit_code=0
+mcp api tests passed
+
+=== command: /tmp/dm-venv/bin/python scripts/test-mcp-multi.py ===
+exit_code=0
+a1 http security tests passed
+mcp multi tests passed (via HTTP transport suite)
+
+=== command: /tmp/dm-venv/bin/python scripts/test-api-hardening.py ===
+exit_code=0
+api hardening tests passed
+
+=== command: /tmp/dm-venv/bin/python scripts/test-serve-pipeline.py ===
+exit_code=0
+serve pipeline tests passed
+
+=== command: /tmp/dm-venv/bin/python scripts/test-semantic-report.py ===
+exit_code=0
+SKIP real-run test: set DIFFMAGIC_DATA to a data root with archived runs
+semantic report tests passed
+```
+
+### Independent cumulative review report
+
+Substantive review (source, tests, docs, compatibility, queue, REST/MCP, findings with file/line): **[A1_CUMULATIVE_REVIEW.md](A1_CUMULATIVE_REVIEW.md)**. The gate matrix below is a checklist only; it does not replace that report.
 
 ### Cumulative review gate matrix (base → HEAD)
 
@@ -213,3 +262,7 @@ Each command runs the script `main()` (not isolated definitions).
 | Info | `RunQueue` marks interrupted `running` jobs `failed` on startup (by design) |
 
 **Acceptance:** A1 remains **pending explicit owner approval**. No PR opened. No merge/rebase. No A2/ZIP/deployment work.
+
+### Parser follow-up (7c8fe4a)
+
+`_resource_error_code` (`scripts/test-a1-http-security.py`) parses embedded ApiError JSON only from nested `mcp.shared.exceptions.McpError.error.message`, not generic `Exception` text. Re-verified in the transcript above at HEAD `7c8fe4a`.
