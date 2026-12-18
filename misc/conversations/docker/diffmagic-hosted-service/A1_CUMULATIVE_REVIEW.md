@@ -5,7 +5,7 @@
 | Review base | `54175651691e33ecaeedb831a350b38d1443195e` (`main`) |
 | Code HEAD reviewed | `68ee637486169bb9e84b5a1f6f3ecbc642db4ec9` |
 | Evidence commit | `b538c2c` — committed [E008-test-transcript.txt](E008-test-transcript.txt) (`git_head` = code `68ee637` above); supersedes `47af257` / `7c8fe4a` transcript with queue thread noise |
-| Cumulative review doc commit | `7d950d4` — docs-only 27-path diff inventory correction (this file + EVIDENCE.md) |
+| Cumulative review doc commits | `7d950d4` — 27-path diff inventory (`EVIDENCE.md` + this file); `b093de1` — report header pin (branch tip) |
 | Branch | `cursor/lin-21-phase-a1-principal-identity-and-run-ownership-5161` |
 | Not inspected live | Docker image build, public-network deployment, TLS termination, real `DIFFMAGIC_DATA` archive runs |
 
