@@ -37,7 +37,8 @@
 - [x] Principal ownership persisted on jobs; principal-scoped dedupe in `multi`.
 - [x] REST zip/source routes and HTTP MCP tools + both resources enforce ownership.
 - [x] Legacy/orphan runs operator-only in `multi`.
-- [ ] Human review / merge (no PR opened in A1 session).
+- [x] Security remediation (request-scoped principals, credential conflicts, list/source ordering, HTTP MCP/REST proofs) — see E-004.
+- [ ] Human review / merge (no PR opened).
 
 ## Next actions
 1. Review branch `cursor/lin-21-phase-a1-principal-identity-and-run-ownership-5161` and [EVIDENCE.md](EVIDENCE.md) E-003.

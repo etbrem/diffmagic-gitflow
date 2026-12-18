@@ -53,13 +53,23 @@ class ServerConfig:
     def from_environ(cls) -> ServerConfig:
         api_key_raw = os.environ.get("DIFFMAGIC_API_KEY", "").strip()
         api_key = api_key_raw or None
-        auth_mode = os.environ.get("DIFFMAGIC_AUTH_MODE", "").strip().lower()
+        auth_mode_raw = os.environ.get("DIFFMAGIC_AUTH_MODE")
+        auth_mode = ""
+        if auth_mode_raw is not None and str(auth_mode_raw).strip():
+            auth_mode = str(auth_mode_raw).strip().lower()
+            if auth_mode not in ("local", "operator", "multi"):
+                raise SystemExit(
+                    f"Unsupported DIFFMAGIC_AUTH_MODE={auth_mode_raw!r} "
+                    "(expected local, operator, or multi)"
+                )
         session_secret = os.environ.get("DIFFMAGIC_SESSION_SECRET", "").strip() or None
         principal_ttl = _env_int(
             "DIFFMAGIC_PRINCIPAL_TTL_SEC", _DEFAULT_PRINCIPAL_TTL_SEC, minimum=3600
         )
         if not auth_mode:
             auth_mode = "operator" if api_key else "local"
+        elif auth_mode == "multi" and not session_secret:
+            pass  # validate_startup raises
         mcp_stdio_default = auth_mode == "local"
         return cls(
             api_key=api_key,

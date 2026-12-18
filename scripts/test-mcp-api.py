@@ -102,16 +102,19 @@ def test_mcp_server_http_auth() -> None:
         )
         for fake, expected in cases:
             try:
-                mcp_server._authorize(fake, api)
+                with mcp_server._mcp_scope(fake, api):
+                    pass
                 raise AssertionError("expected 401")
             except ApiError as exc:
                 assert exc.code == expected
-        mcp_server._authorize(
+        with mcp_server._mcp_scope(
             _FakeMCP(SimpleNamespace(headers={"authorization": "Bearer secret"})), api
-        )
+        ):
+            pass
         local_cfg = dataclasses.replace(_cfg(), api_key=None, auth_mode="local")
         local_api = ApiService(Path(temp), local_cfg)
-        mcp_server._authorize(_FakeMCP(None), local_api)  # stdio allowed in local mode
+        with mcp_server._mcp_scope(_FakeMCP(None), local_api):
+            pass
 
 
 def test_file_ranges_and_timing() -> None:

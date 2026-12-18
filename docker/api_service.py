@@ -7,11 +7,13 @@ import os
 import re
 import subprocess
 import time
+from contextlib import contextmanager
 from pathlib import Path
-from typing import Callable
+from typing import Callable, Iterator
 
 import github_source
 from access_policy import (
+    ANONYMOUS_OWNER_KIND,
     AuthMode,
     PolicyError,
     Principal,
@@ -19,9 +21,10 @@ from access_policy import (
     ResolvedPrincipal,
     authorize_run_access,
     auth_mode,
+    list_trusted_job_run_ids,
     resolve_principal,
-    run_visible_to_principal,
 )
+from request_scope import current_resolved, principal_scope as _principal_scope
 from rate_limit import TokenBucketLimiter
 from semantic_report import Projection, ProjectionError
 from repo_git import safe_repo_relative_path, validate_sha_label
@@ -104,30 +107,35 @@ class ApiService:
             "DIFFMAGIC_MCP_MAX_OUTPUT_BYTES", 1_048_576, minimum=1024
         )
         self.config.validate_startup()
-        self._request_ctx: RequestContext | None = None
-        self._resolved: ResolvedPrincipal | None = None
 
-    def bind_request(self, ctx: RequestContext, *, allow_mint: bool = False) -> ResolvedPrincipal:
-        self._request_ctx = ctx
+    @contextmanager
+    def principal_scope(
+        self, ctx: RequestContext, *, allow_mint: bool = False
+    ) -> Iterator[ResolvedPrincipal]:
         try:
-            self._resolved = resolve_principal(self.config, ctx, allow_mint=allow_mint)
+            with _principal_scope(self.config, ctx, allow_mint=allow_mint) as resolved:
+                yield resolved
         except PolicyError as exc:
             raise ApiError(exc.code, exc.message) from exc
-        return self._resolved
+
+    def bind_request(self, ctx: RequestContext, *, allow_mint: bool = False) -> ResolvedPrincipal:
+        """Compatibility helper: callers must still wrap the request in principal_scope()."""
+        try:
+            return resolve_principal(self.config, ctx, allow_mint=allow_mint)
+        except PolicyError as exc:
+            raise ApiError(exc.code, exc.message) from exc
 
     def current_principal(self) -> Principal:
-        if self._resolved is None:
-            return resolve_principal(
-                self.config,
-                RequestContext(),
-                allow_mint=False,
-            ).principal
-        return self._resolved.principal
+        resolved = current_resolved()
+        if resolved is not None:
+            return resolved.principal
+        return resolve_principal(self.config, RequestContext(), allow_mint=False).principal
 
     def last_mint_metadata(self) -> tuple[str | None, int | None]:
-        if self._resolved is None or not self._resolved.newly_minted:
+        resolved = current_resolved()
+        if resolved is None or not resolved.newly_minted:
             return None, None
-        return self._resolved.principal_token, self._resolved.principal_expires_at
+        return resolved.principal_token, resolved.principal_expires_at
 
     def _authorize_run_id(self, run_id: str) -> None:
         if not validate_run_id(run_id):
@@ -163,8 +171,6 @@ class ApiService:
         commit: str = "",
         client_key: str = "api",
     ) -> dict:
-        if self._resolved is None:
-            self.bind_request(RequestContext(), allow_mint=False)
         principal = self.current_principal()
         self.check_rate_limit(client_key)
         if self.queue is None or not self.queue.posts_enabled():
@@ -173,7 +179,7 @@ class ApiService:
         pkind = None
         if auth_mode(self.config) == AuthMode.MULTI and not principal.all_runs:
             pid = principal.id
-            pkind = principal.kind.value
+            pkind = ANONYMOUS_OWNER_KIND
         try:
             job = self.queue.enqueue(
                 repo_url,
@@ -216,15 +222,6 @@ class ApiService:
     def list_runs(self, limit: int = 50) -> list[dict]:
         limit = max(1, min(int(limit), 500))
         runs = self._list_runs()
-        principal = self.current_principal()
-        if auth_mode(self.config) == AuthMode.MULTI and not principal.all_runs:
-            runs = [
-                entry
-                for entry in runs
-                if run_visible_to_principal(
-                    self.config, principal, str(entry.get("id", "")), self.data_root
-                )
-            ]
         return runs[:limit]
 
     def get_results(self, run_id: str) -> dict:
@@ -721,11 +718,19 @@ class ApiService:
         data = zip_path.read_bytes()
         return __import__("base64").b64encode(data).decode("ascii"), "application/zip+base64"
 
-    def read_source_for_run(
-        self, run_id: str, repository: str, rev: str, rel_path: str
+    def fetch_run_source_at_revision(
+        self, run_id: str, rel_path: str, rev: str
     ) -> tuple[bytes, str]:
-        """Authorized source read for REST ``/api/runs/.../files/``."""
+        """REST source handler: authorize before any run discovery or manifest read."""
         self._authorize_run_id(run_id)
+        rev = validate_sha_label("ref", rev)
+        ref = resolve_run(run_id, self.data_root)
+        if ref is None or ref.manifest_path is None:
+            raise ApiError(404, "Unknown run id")
+        manifest = load_manifest(ref.manifest_path)
+        repository = manifest.get("input_references", {}).get("source_repository") if manifest else None
+        if not repository:
+            raise ApiError(404, "Unknown run id")
         found = self.read_source(repository, rev, rel_path)
         if found is None:
             raise ApiError(404, "Source not found")
@@ -742,6 +747,11 @@ class ApiService:
         return zip_path.read_bytes()
 
     def _list_runs(self) -> list[dict]:
+        principal = self.current_principal()
+        mode = auth_mode(self.config)
+        if mode == AuthMode.MULTI and not principal.all_runs:
+            return self._list_runs_multi_anonymous(principal.id)
+
         runs: list[dict] = []
         if self.queue is not None:
             for active in self.queue.list_active():
@@ -774,6 +784,28 @@ class ApiService:
             entry.update(self._timing_block(ref.run_id))
             runs.append(entry)
         return runs
+
+    def _list_runs_multi_anonymous(self, principal_id: str) -> list[dict]:
+        runs: list[dict] = []
+        if self.queue is not None:
+            for active in self.queue.list_active_for_principal(principal_id):
+                active.setdefault("artifact_name", active.get("id"))
+                runs.append(active)
+        seen = {str(r.get("id")) for r in runs}
+        for run_id in list_trusted_job_run_ids(self.data_root, principal_id):
+            if run_id in seen:
+                continue
+            payload = self._run_status_payload(run_id)
+            if payload is not None:
+                runs.append(payload)
+                seen.add(run_id)
+        def _created_epoch(item: dict) -> float:
+            raw = item.get("created_at")
+            if isinstance(raw, (int, float)):
+                return float(raw)
+            return 0.0
+
+        return sorted(runs, key=_created_epoch, reverse=True)
 
     def _run_status_payload(self, run_id: str) -> dict | None:
         if self.queue is not None:

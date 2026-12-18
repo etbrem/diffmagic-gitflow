@@ -98,6 +98,77 @@ def test_mode_inference() -> None:
         assert cfg.auth_mode == "local"
 
 
+def test_operator_key_with_invalid_cookie_rejected() -> None:
+    cfg = _multi_cfg()
+    try:
+        resolve_principal(
+            cfg,
+            RequestContext(bearer="op-key", principal_cookie="bad-token"),
+            allow_mint=False,
+        )
+        raise AssertionError("expected rejection")
+    except PolicyError as exc:
+        assert exc.code == 401
+
+
+def test_conflicting_bearer_and_cookie() -> None:
+    cfg = _multi_cfg()
+    secret = cfg.session_secret or ""
+    t1, _ = mint_principal_token(secret, "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa", ttl_sec=3600)
+    t2, _ = mint_principal_token(secret, "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb", ttl_sec=3600)
+    try:
+        resolve_principal(
+            cfg,
+            RequestContext(bearer=t1, principal_cookie=t2),
+            allow_mint=False,
+        )
+        raise AssertionError("expected conflict")
+    except PolicyError as exc:
+        assert exc.code == 401
+
+
+def test_malformed_metadata_operator_only() -> None:
+    import tempfile
+
+    cfg = _multi_cfg()
+    with tempfile.TemporaryDirectory() as temp:
+        data = Path(temp)
+        (data / ".jobs").mkdir()
+        run_id = "badmeta00001"
+        (data / ".jobs" / f"{run_id}.json").write_text(
+            '{"principal_id":"not-a-uuid","principal_kind":"anonymous","status":"done"}',
+            encoding="utf-8",
+        )
+        anon = resolve_principal(cfg, RequestContext(), allow_mint=False).principal
+        try:
+            authorize_run_access(cfg, anon, run_id, data)
+            raise AssertionError("expected deny")
+        except PolicyError as exc:
+            assert exc.code == 404
+
+
+def test_malformed_token_table() -> None:
+    secret = "fuzz-secret"
+    pid = "33333333-3333-4333-8333-333333333333"
+    for bad in ("", "a.b", "!!!.zzz", "YWJj.aaa", "notbase64.sig"):
+        try:
+            verify_principal_token(secret, bad)
+            raise AssertionError(f"expected error for {bad!r}")
+        except PrincipalTokenError:
+            pass
+    good, _ = mint_principal_token(secret, pid, ttl_sec=60)
+    verify_principal_token(secret, good)
+
+
+def test_invalid_auth_mode_fails_startup() -> None:
+    try:
+        with mock.patch.dict(os.environ, {"DIFFMAGIC_AUTH_MODE": "nope"}, clear=False):
+            ServerConfig.from_environ()
+        raise AssertionError("expected exit")
+    except SystemExit:
+        pass
+
+
 def test_legacy_run_operator_only_in_multi() -> None:
     import tempfile
 
@@ -125,6 +196,11 @@ def main() -> None:
     test_mint_on_post_only()
     test_mode_inference()
     test_legacy_run_operator_only_in_multi()
+    test_operator_key_with_invalid_cookie_rejected()
+    test_conflicting_bearer_and_cookie()
+    test_malformed_metadata_operator_only()
+    test_malformed_token_table()
+    test_invalid_auth_mode_fails_startup()
     print("access policy tests passed")
 
 

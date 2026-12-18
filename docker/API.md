@@ -6,7 +6,9 @@ Static files under `app/` (`/`, `/viewer.html`, modules, CSS) are served as usua
 
 **Security:** defaults are safe for localhost (`127.0.0.1`). For any untrusted network, set `DIFFMAGIC_API_KEY`, tune rate limits, and consider `DIFFMAGIC_GET_REQUIRES_API_KEY=1`. `POST /api/runs` accepts only `https://github.com/OWNER/REPO` (or `OWNER/REPO`); commits are validated and normalized to full SHAs when the repo is in `/cache/repos`. Path parameters are checked for traversal; source-file fetches use git cache only (no arbitrary URLs).
 
-**MCP:** implemented — see [MCP.md](MCP.md). Tools share `ApiService` with this REST API.
+**MCP:** implemented — see [MCP.md](MCP.md). Tools share `ApiService` with this REST API. Streamable HTTP `/mcp` accepts the same principal `Authorization: Bearer` token and `diffmagic_principal` cookie as REST (cookie is forwarded when the client sends a `Cookie` header).
+
+**Cookies:** `Set-Cookie` for principal tokens uses `HttpOnly`, `SameSite=Lax`, and `Secure` when `DIFFMAGIC_HTTPS=1` or `X-Forwarded-Proto: https` is present on the request.
 
 ## Authentication
 

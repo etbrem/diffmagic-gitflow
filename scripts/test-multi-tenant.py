@@ -76,23 +76,23 @@ def test_cross_principal_rest_denial() -> None:
         data = Path(temp)
         _fixture_run(data, run_id, owner)
         api = ApiService(data, _multi_cfg())
-        api.bind_request(RequestContext(bearer=_token(api, owner)), allow_mint=False)
-        assert api.get_run(run_id)["id"] == run_id
-        api.bind_request(RequestContext(bearer=_token(api, other)), allow_mint=False)
-        for method in (
-            lambda: api.get_run(run_id),
-            lambda: api.get_results(run_id),
-            lambda: api.get_pipeline(run_id),
-            lambda: api.get_output_file(run_id, "outputs/result.txt"),
-            lambda: api.read_resource(f"diffmagic://runs/{run_id}/manifest"),
-            lambda: api.artifact_zip_bytes(run_id),
-            lambda: api.get_semantic_briefing(run_id),
-        ):
-            try:
-                method()
-                raise AssertionError("expected 404 for cross-principal access")
-            except ApiError as exc:
-                assert exc.code == 404
+        with api.principal_scope(RequestContext(bearer=_token(api, owner))):
+            assert api.get_run(run_id)["id"] == run_id
+        with api.principal_scope(RequestContext(bearer=_token(api, other))):
+            for method in (
+                lambda: api.get_run(run_id),
+                lambda: api.get_results(run_id),
+                lambda: api.get_pipeline(run_id),
+                lambda: api.get_output_file(run_id, "outputs/result.txt"),
+                lambda: api.read_resource(f"diffmagic://runs/{run_id}/manifest"),
+                lambda: api.artifact_zip_bytes(run_id),
+                lambda: api.get_semantic_briefing(run_id),
+            ):
+                try:
+                    method()
+                    raise AssertionError("expected 404 for cross-principal access")
+                except ApiError as exc:
+                    assert exc.code == 404
 
 
 def test_operator_sees_legacy_and_owned() -> None:
@@ -106,9 +106,9 @@ def test_operator_sees_legacy_and_owned() -> None:
         (orphan / "outputs").mkdir(parents=True)
         (orphan / "manifest.json").write_text(json.dumps({"artifact_name": "x", "input_references": {}}))
         api = ApiService(data, _multi_cfg())
-        api.bind_request(RequestContext(bearer="op-key"), allow_mint=False)
-        assert api.get_run(owned_id)["id"] == owned_id
-        assert api.get_run(legacy_id)["id"] == legacy_id
+        with api.principal_scope(RequestContext(bearer="op-key")):
+            assert api.get_run(owned_id)["id"] == owned_id
+            assert api.get_run(legacy_id)["id"] == legacy_id
 
 
 def main() -> None:

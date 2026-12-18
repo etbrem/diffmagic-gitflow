@@ -393,6 +393,17 @@ class RunQueue:
                     out.append(job.to_public(log_tail=log_tail))
             return sorted(out, key=lambda item: item["created_at"])
 
+    def list_active_for_principal(self, principal_id: str) -> list[dict]:
+        with self._lock:
+            out = []
+            for job in self._jobs.values():
+                if job.principal_id != principal_id:
+                    continue
+                if job.status in ("queued", "resolving", "running"):
+                    log_tail = read_log_tail(Path(job.log_path) if job.log_path else None)
+                    out.append(job.to_public(log_tail=log_tail))
+            return sorted(out, key=lambda item: item["created_at"])
+
     def _worker_loop(self) -> None:
         while True:
             self._wake.wait(timeout=2.0)

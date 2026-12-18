@@ -8,8 +8,9 @@ import json
 import os
 import sys
 import threading
+from contextlib import contextmanager
 from pathlib import Path
-from typing import Any
+from typing import Any, Iterator
 
 DOCKER_DIR = Path(__file__).resolve().parent
 if str(DOCKER_DIR) not in sys.path:
@@ -35,32 +36,47 @@ def _tool_error(exc: Exception) -> "ToolError":
     return ToolError(json.dumps(payload))
 
 
-def _http_bearer(mcp: FastMCP) -> tuple[bool, str | None]:
-    """(over_http, bearer) for the current call; stdio has no HTTP transport identity."""
+def _principal_cookie_from_header(cookie_header: str, cookie_name: str) -> str | None:
+    if not cookie_header:
+        return None
+    for part in cookie_header.split(";"):
+        piece = part.strip()
+        if piece.startswith(f"{cookie_name}="):
+            return piece.split("=", 1)[1].strip()
+    return None
+
+
+def _http_request_context(mcp: FastMCP, config: ServerConfig) -> tuple[bool, RequestContext]:
     try:
         request_context = mcp.get_context().request_context
     except Exception:  # noqa: BLE001
-        return False, None
+        return False, RequestContext()
     request = getattr(request_context, "request", None)
     if request is None:
-        return False, None
+        return False, RequestContext()
     headers = getattr(request, "headers", None)
-    value = headers.get("authorization", "") if hasattr(headers, "get") else ""
-    if isinstance(value, str) and value.lower().startswith("bearer "):
-        return True, value[7:].strip()
-    return True, None
+    bearer = None
+    cookie = None
+    if headers is not None and hasattr(headers, "get"):
+        auth = headers.get("authorization", "")
+        if isinstance(auth, str) and auth.lower().startswith("bearer "):
+            bearer = auth[7:].strip()
+        cookie = _principal_cookie_from_header(
+            str(headers.get("cookie", "") or ""), config.principal_cookie_name
+        )
+    return True, RequestContext(bearer=bearer, principal_cookie=cookie)
 
 
-def _authorize(mcp: FastMCP, service: ApiService, *, for_write: bool = False) -> None:
-    """Resolve principal / operator credentials on HTTP; stdio only in trusted local mode."""
-    over_http, bearer = _http_bearer(mcp)
+@contextmanager
+def _mcp_scope(mcp: FastMCP, service: ApiService, *, for_write: bool = False) -> Iterator[None]:
+    over_http, ctx = _http_request_context(mcp, service.config)
     if not over_http:
         mode = auth_mode(service.config)
         if mode != AuthMode.LOCAL or not service.config.mcp_stdio_allow:
             raise ApiError(403, "MCP stdio is disabled for this auth mode")
-        service.bind_request(RequestContext(), allow_mint=False)
-        return
-    service.bind_request(RequestContext(bearer=bearer), allow_mint=for_write)
+        ctx = RequestContext()
+    with service.principal_scope(ctx, allow_mint=for_write):
+        yield
 
 
 def build_mcp(service: ApiService, *, host: str = "127.0.0.1", port: int = 8091) -> FastMCP:
@@ -93,10 +109,10 @@ def build_mcp(service: ApiService, *, host: str = "127.0.0.1", port: int = 8091)
     ) -> dict:
         """Enqueue a public-repo diff run (dedupe honored). Optional single commit infers its parent as before."""
         try:
-            _authorize(mcp, service, for_write=True)
-            return service.start_run(
-                repo_url, before, after, commit=commit, client_key="mcp"
-            )
+            with _mcp_scope(mcp, service, for_write=True):
+                return service.start_run(
+                    repo_url, before, after, commit=commit, client_key="mcp"
+                )
         except Exception as exc:  # noqa: BLE001
             raise _tool_error(exc) from exc
 
@@ -104,8 +120,8 @@ def build_mcp(service: ApiService, *, host: str = "127.0.0.1", port: int = 8091)
     def get_run(run_id: str) -> dict:
         """Return run status and optional log tail."""
         try:
-            _authorize(mcp, service)
-            return service.get_run(run_id)
+            with _mcp_scope(mcp, service):
+                return service.get_run(run_id)
         except Exception as exc:  # noqa: BLE001
             raise _tool_error(exc) from exc
 
@@ -113,8 +129,8 @@ def build_mcp(service: ApiService, *, host: str = "127.0.0.1", port: int = 8091)
     def wait_for_run(run_id: str, timeout_sec: int = 3600) -> dict:
         """Block until run is done/failed or timeout."""
         try:
-            _authorize(mcp, service)
-            return service.wait_for_run(run_id, timeout_sec=timeout_sec)
+            with _mcp_scope(mcp, service):
+                return service.wait_for_run(run_id, timeout_sec=timeout_sec)
         except Exception as exc:  # noqa: BLE001
             raise _tool_error(exc) from exc
 
@@ -122,8 +138,8 @@ def build_mcp(service: ApiService, *, host: str = "127.0.0.1", port: int = 8091)
     def list_runs(limit: int = 20) -> dict:
         """List recent and active runs."""
         try:
-            _authorize(mcp, service)
-            return {"runs": service.list_runs(limit=limit)}
+            with _mcp_scope(mcp, service):
+                return {"runs": service.list_runs(limit=limit)}
         except Exception as exc:  # noqa: BLE001
             raise _tool_error(exc) from exc
 
@@ -131,8 +147,8 @@ def build_mcp(service: ApiService, *, host: str = "127.0.0.1", port: int = 8091)
     def get_results(run_id: str) -> dict:
         """Manifest, output summaries, and HTTP/resource links for a completed run."""
         try:
-            _authorize(mcp, service)
-            return service.get_results(run_id)
+            with _mcp_scope(mcp, service):
+                return service.get_results(run_id)
         except Exception as exc:  # noqa: BLE001
             raise _tool_error(exc) from exc
 
@@ -153,8 +169,8 @@ def build_mcp(service: ApiService, *, host: str = "127.0.0.1", port: int = 8091)
         read over the cap returns 413, so slice instead.
         """
         try:
-            _authorize(mcp, service)
-            return service.get_output_file(run_id, path, offset=offset, max_bytes=max_bytes)
+            with _mcp_scope(mcp, service):
+                return service.get_output_file(run_id, path, offset=offset, max_bytes=max_bytes)
         except Exception as exc:  # noqa: BLE001
             raise _tool_error(exc) from exc
 
@@ -168,8 +184,8 @@ def build_mcp(service: ApiService, *, host: str = "127.0.0.1", port: int = 8091)
         clamped to 1024..4 MiB.
         """
         try:
-            _authorize(mcp, service)
-            return service.get_pipeline(run_id, tail_bytes=tail_bytes)
+            with _mcp_scope(mcp, service):
+                return service.get_pipeline(run_id, tail_bytes=tail_bytes)
         except Exception as exc:  # noqa: BLE001
             raise _tool_error(exc) from exc
 
@@ -188,15 +204,15 @@ def build_mcp(service: ApiService, *, host: str = "127.0.0.1", port: int = 8091)
         format="text" returns the same facts as compact plain text (~1/5 the tokens).
         """
         try:
-            _authorize(mcp, service)
-            briefing = service.get_semantic_briefing(
-                run_id, limit=max_components, include_imports=include_imports
-            )
+            with _mcp_scope(mcp, service):
+                briefing = service.get_semantic_briefing(
+                    run_id, limit=max_components, include_imports=include_imports
+                )
+                if format in ("text", "markdown"):
+                    return render_briefing_text(briefing)
+                return briefing
         except Exception as exc:  # noqa: BLE001
             raise _tool_error(exc) from exc
-        if format in ("text", "markdown"):
-            return render_briefing_text(briefing)
-        return briefing
 
     @mcp.tool()
     def list_components(
@@ -208,11 +224,11 @@ def build_mcp(service: ApiService, *, host: str = "127.0.0.1", port: int = 8091)
     ) -> dict:
         """Paginated change-batch inventory; kind is add, delete or rename (empty = all)."""
         try:
-            _authorize(mcp, service)
-            return service.list_semantic_components(
+            with _mcp_scope(mcp, service):
+                return service.list_semantic_components(
                 run_id, kind=component_kind or None, offset=offset, limit=limit,
-                include_imports=include_imports,
-            )
+                    include_imports=include_imports,
+                )
         except Exception as exc:  # noqa: BLE001
             raise _tool_error(exc) from exc
 
@@ -224,8 +240,8 @@ def build_mcp(service: ApiService, *, host: str = "127.0.0.1", port: int = 8091)
         sent once), plus the producer basename, raw position and parsed range.
         """
         try:
-            _authorize(mcp, service)
-            return service.get_semantic_component(run_id, ref)
+            with _mcp_scope(mcp, service):
+                return service.get_semantic_component(run_id, ref)
         except Exception as exc:  # noqa: BLE001
             raise _tool_error(exc) from exc
 
@@ -246,28 +262,28 @@ def build_mcp(service: ApiService, *, host: str = "127.0.0.1", port: int = 8091)
         it (or DIFFMAGIC_GITHUB_FETCH=0). source_origin is "cache" or "github".
         """
         try:
-            _authorize(mcp, service)
-            return service.get_source_context(
-                run_id, path, start_line=start_line, end_line=end_line, side=side
-            )
+            with _mcp_scope(mcp, service):
+                return service.get_source_context(
+                    run_id, path, start_line=start_line, end_line=end_line, side=side
+                )
         except Exception as exc:  # noqa: BLE001
             raise _tool_error(exc) from exc
 
     @mcp.resource("diffmagic://runs/{run_id}/manifest")
     def run_manifest(run_id: str) -> str:
         try:
-            _authorize(mcp, service)
-            text, _ = service.read_resource(f"diffmagic://runs/{run_id}/manifest")
-            return text
+            with _mcp_scope(mcp, service):
+                text, _ = service.read_resource(f"diffmagic://runs/{run_id}/manifest")
+                return text
         except Exception as exc:  # noqa: BLE001
             raise _tool_error(exc) from exc
 
     @mcp.resource("diffmagic://runs/{run_id}/artifact.zip")
     def run_artifact_zip(run_id: str) -> str:
         try:
-            _authorize(mcp, service)
-            text, _ = service.read_resource(f"diffmagic://runs/{run_id}/artifact.zip")
-            return text
+            with _mcp_scope(mcp, service):
+                text, _ = service.read_resource(f"diffmagic://runs/{run_id}/artifact.zip")
+                return text
         except Exception as exc:  # noqa: BLE001
             raise _tool_error(exc) from exc
 

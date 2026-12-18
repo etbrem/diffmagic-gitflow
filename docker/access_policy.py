@@ -9,10 +9,12 @@ from pathlib import Path
 
 from principal_token import (
     PrincipalTokenError,
+    is_valid_principal_id,
     mint_principal_token,
     new_principal_id,
     verify_principal_token,
 )
+from run_discovery import validate_run_id
 from server_config import ServerConfig
 
 
@@ -32,6 +34,9 @@ class AuthMode(str, Enum):
 class PrincipalKind(str, Enum):
     ANONYMOUS = "anonymous"
     OPERATOR = "operator"
+
+
+ANONYMOUS_OWNER_KIND = "anonymous"
 
 
 @dataclass(frozen=True)
@@ -73,21 +78,61 @@ def local_principal() -> Principal:
     return Principal(id="local", kind=PrincipalKind.OPERATOR, all_runs=True)
 
 
-def read_job_principal(data_root: Path, run_id: str) -> tuple[str | None, str | None]:
+def parse_trusted_anonymous_owner(record: object) -> str | None:
+    """Return principal_id only for well-formed anonymous ownership metadata."""
+    if not isinstance(record, dict):
+        return None
+    if record.get("principal_kind") != ANONYMOUS_OWNER_KIND:
+        return None
+    pid = record.get("principal_id")
+    if not isinstance(pid, str) or not is_valid_principal_id(pid):
+        return None
+    return pid
+
+
+def trusted_anonymous_owner(data_root: Path, run_id: str) -> str | None:
     job_path = data_root / ".jobs" / f"{run_id}.json"
     if not job_path.is_file():
-        return None, None
+        return None
     try:
         raw = json.loads(job_path.read_text(encoding="utf-8"))
     except (OSError, json.JSONDecodeError):
-        return None, None
-    if not isinstance(raw, dict):
-        return None, None
-    pid = raw.get("principal_id")
-    kind = raw.get("principal_kind")
-    if pid and kind:
-        return str(pid), str(kind)
-    return None, None
+        return None
+    return parse_trusted_anonymous_owner(raw)
+
+
+def list_trusted_job_run_ids(data_root: Path, principal_id: str) -> list[str]:
+    jobs_dir = data_root / ".jobs"
+    if not jobs_dir.is_dir():
+        return []
+    run_ids: list[str] = []
+    for path in sorted(jobs_dir.glob("*.json")):
+        if path.name == "dedupe-index.json":
+            continue
+        try:
+            raw = json.loads(path.read_text(encoding="utf-8"))
+        except (OSError, json.JSONDecodeError):
+            continue
+        owner = parse_trusted_anonymous_owner(raw)
+        if owner != principal_id:
+            continue
+        rid = raw.get("id") if isinstance(raw.get("id"), str) else path.stem
+        if isinstance(rid, str) and validate_run_id(rid):
+            run_ids.append(rid)
+    return run_ids
+
+
+def _principal_token_locations(
+    ctx: RequestContext, api_key: str | None
+) -> list[tuple[str, str]]:
+    out: list[tuple[str, str]] = []
+    bearer = (ctx.bearer or "").strip()
+    cookie = (ctx.principal_cookie or "").strip()
+    if bearer and bearer != (api_key or ""):
+        out.append(("bearer", bearer))
+    if cookie and cookie != (api_key or ""):
+        out.append(("cookie", cookie))
+    return out
 
 
 def resolve_principal(
@@ -99,10 +144,8 @@ def resolve_principal(
     mode = auth_mode(config)
     bearer = (ctx.bearer or "").strip()
     cookie_token = (ctx.principal_cookie or "").strip()
-    supplied = bool(bearer or cookie_token)
-
-    if config.api_key and bearer == config.api_key:
-        return ResolvedPrincipal(principal=operator_principal())
+    supplied_principal = bool(_principal_token_locations(ctx, config.api_key))
+    is_operator_bearer = bool(config.api_key and bearer == config.api_key)
 
     if mode == AuthMode.LOCAL:
         if allow_mint and config.auth_required_for_post() and config.api_key:
@@ -122,34 +165,42 @@ def resolve_principal(
                 raise PolicyError(401, "Unauthorized")
         return ResolvedPrincipal(principal=operator_principal())
 
-    # multi
     secret = config.session_secret
     if not secret:
         raise PolicyError(
             500, "Server misconfigured: DIFFMAGIC_SESSION_SECRET required in multi mode"
         )
 
-    invalid_supplied = False
-
-    for candidate in (bearer, cookie_token):
-        if not candidate or (config.api_key and candidate == config.api_key):
-            continue
+    verified_by_loc: dict[str, object] = {}
+    had_invalid = False
+    for location, candidate in _principal_token_locations(ctx, config.api_key):
         try:
-            verified = verify_principal_token(secret, candidate)
-            return ResolvedPrincipal(
-                principal=Principal(
-                    id=verified.principal_id,
-                    kind=PrincipalKind.ANONYMOUS,
-                    all_runs=False,
-                ),
-            )
+            verified_by_loc[location] = verify_principal_token(secret, candidate)
         except PrincipalTokenError:
-            invalid_supplied = True
+            had_invalid = True
 
-    if invalid_supplied:
+    if had_invalid:
         raise PolicyError(401, "Invalid or expired principal token")
 
-    if allow_mint and not supplied:
+    if verified_by_loc:
+        principal_ids = {v.principal_id for v in verified_by_loc.values()}  # type: ignore[attr-defined]
+        if len(principal_ids) > 1:
+            raise PolicyError(401, "Conflicting principal credentials")
+        if is_operator_bearer:
+            raise PolicyError(401, "Conflicting principal credentials")
+        verified = next(iter(verified_by_loc.values()))
+        return ResolvedPrincipal(
+            principal=Principal(
+                id=verified.principal_id,  # type: ignore[attr-defined]
+                kind=PrincipalKind.ANONYMOUS,
+                all_runs=False,
+            ),
+        )
+
+    if is_operator_bearer:
+        return ResolvedPrincipal(principal=operator_principal())
+
+    if allow_mint and not supplied_principal and not is_operator_bearer:
         pid = new_principal_id()
         token, exp = mint_principal_token(secret, pid, ttl_sec=config.principal_ttl_sec)
         return ResolvedPrincipal(
@@ -159,7 +210,7 @@ def resolve_principal(
             principal_expires_at=exp,
         )
 
-    if allow_mint:
+    if allow_mint and (supplied_principal or is_operator_bearer):
         raise PolicyError(401, "Invalid or expired principal token")
 
     return ResolvedPrincipal(
@@ -173,7 +224,6 @@ def authorize_run_access(
     run_id: str,
     data_root: Path,
 ) -> None:
-    """Raise ApiError(404) when the principal may not access this run id."""
     mode = auth_mode(config)
     if principal.all_runs or mode in (AuthMode.LOCAL, AuthMode.OPERATOR):
         return
@@ -181,8 +231,8 @@ def authorize_run_access(
         return
     if not principal.id:
         raise PolicyError(404, "Unknown run id")
-    owner_id, owner_kind = read_job_principal(data_root, run_id)
-    if not owner_id or not owner_kind:
+    owner_id = trusted_anonymous_owner(data_root, run_id)
+    if owner_id is None:
         raise PolicyError(404, "Unknown run id")
     if owner_id != principal.id:
         raise PolicyError(404, "Unknown run id")

@@ -56,3 +56,30 @@
 - No Docker image rebuild, network E2E, or live `diffmagic serve` HTTP harness in this session.
 - A2 public-repo admission and ambient Git credential stripping not implemented (out of A1 scope).
 - Secure cookie `Secure` flag not set (local HTTP serve); clients may use Bearer principal tokens.
+
+## E-004 — A1 security remediation (review blockers)
+
+| Field | Value |
+|---|---|
+| Date | 2026-12-18 |
+| Parent commit | `1f87072efbd2626e86fb03a199aa2ad89ea97c2b` |
+| Branch | `cursor/lin-21-phase-a1-principal-identity-and-run-ownership-5161` (follow-up commit) |
+| Python | 3.12; venv `/tmp/dm-venv`; **mcp==1.30.0** (`pip show mcp`) |
+| Method | contextvars request scope, credential validation hardening, list/source ordering, live `ThreadingHTTPServer` + streamable HTTP MCP client |
+
+### Commands and outcomes
+
+- `/tmp/dm-venv/bin/python scripts/test-access-policy.py` — **VERIFIED** pass (conflicts, malformed tokens/metadata, invalid auth mode)
+- `/tmp/dm-venv/bin/python scripts/test-a1-concurrency.py` — **VERIFIED** pass (two-thread principal isolation)
+- `/tmp/dm-venv/bin/python scripts/test-a1-http-security.py` — **VERIFIED** pass (REST handler + `streamablehttp_client` tools/resources)
+- `/tmp/dm-venv/bin/python scripts/test-multi-tenant.py` — **VERIFIED** pass (service-layer regressions)
+- `/tmp/dm-venv/bin/python scripts/test-mcp-api.py` — **VERIFIED** pass
+- `/tmp/dm-venv/bin/python scripts/test-mcp-multi.py` — **VERIFIED** pass (delegates to HTTP suite)
+- `/tmp/dm-venv/bin/python scripts/test-api-hardening.py` — **VERIFIED** pass
+- `/tmp/dm-venv/bin/python scripts/test-semantic-report.py` — **VERIFIED** pass (real-run skip only)
+- `/tmp/dm-venv/bin/python scripts/test-serve-pipeline.py` — **VERIFIED** pass
+
+### Limitations
+
+- MCP HTTP tests hit the dedicated MCP listener port (same as production sidecar), not only the `/mcp` reverse proxy path (proxy forwards headers including `Cookie`).
+- No TLS termination integration test in CI; `Secure` cookie flag relies on `DIFFMAGIC_HTTPS` / `X-Forwarded-Proto` per request.

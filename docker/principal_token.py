@@ -31,6 +31,10 @@ def new_principal_id() -> str:
     return str(uuid.uuid4())
 
 
+def is_valid_principal_id(value: str) -> bool:
+    return bool(_PRINCIPAL_ID.match(value or ""))
+
+
 def mint_principal_token(secret: str, principal_id: str, *, ttl_sec: int) -> tuple[str, int]:
     if not secret:
         raise PrincipalTokenError("session secret required")
@@ -83,7 +87,10 @@ def _verify(secret: str, token: str) -> tuple[str, int]:
         payload = base64.urlsafe_b64decode(padded.encode("ascii"))
     except (ValueError, UnicodeEncodeError) as exc:
         raise PrincipalTokenError("malformed token") from exc
-    parts = payload.decode("utf-8").split("|")
+    try:
+        parts = payload.decode("utf-8").split("|")
+    except UnicodeDecodeError as exc:
+        raise PrincipalTokenError("malformed token") from exc
     if len(parts) != 3 or parts[0] != _TOKEN_VERSION:
         raise PrincipalTokenError("malformed token")
     principal_id, exp_raw = parts[1], parts[2]
