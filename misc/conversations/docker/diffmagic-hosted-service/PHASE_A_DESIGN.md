@@ -1,6 +1,6 @@
 # Phase A implementation design (public multi-tenant MVP)
 
-**Status:** DESIGN reference for Phase A; **A1 (principal identity / run ownership) owner-accepted** on `cursor/lin-21-phase-a1-principal-identity-and-run-ownership-5161` (review base `54175651691e33ecaeedb831a350b38d1443195e`, code HEAD `7d1a7de5edaf1d0e486d557fcb758a7fd8ebe14e`, E-010 evidence; acceptance recorded 2026-12-19). A1 remains unmerged. **A2 admission** is in progress on fresh branch `cursor/lin-22-phase-a2-public-repository-admission-and-credential-isolation`; see [PROGRESS.md](PROGRESS.md).  
+**Status:** DESIGN reference for Phase A; **A1 (principal identity / run ownership) owner-accepted** on `cursor/lin-21-phase-a1-principal-identity-and-run-ownership-5161` (review base `54175651691e33ecaeedb831a350b38d1443195e`, code HEAD `7d1a7de5edaf1d0e486d557fcb758a7fd8ebe14e`, E-010 evidence; acceptance recorded 2026-12-19). A1 remains unmerged. **A2 admission** is in progress on fresh branch `cursor/lin-22-phase-a2-public-repository-admission-and-credential-isolation`; initial implementation now exists in `repo_admission.py`, `git_security.py`, `api_service.py`, `run_queue.py`, `repo_git.py`, `github_source.py`, and `materialize-public-git.py`. See [PROGRESS.md](PROGRESS.md); implementation is not yet validated.  
 **Audited base (`main`):** `e3e5c1526f15ed0a45f4052efada817b0b94fbe4`  
 **A1 review base:** `54175651691e33ecaeedb831a350b38d1443195e`
 
