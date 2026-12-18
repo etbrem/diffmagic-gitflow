@@ -57,3 +57,30 @@ Upload only pipeline outputs, a manifest and sanitized diagnostics. Do not uploa
 - build caches or toolchain sources.
 
 Use a bounded artifact retention period. Make partial/failure artifacts distinguishable from complete successful outputs.
+
+
+## Viewer authentication and GitHub App permission boundary
+
+The least-privilege permissions above apply to the pipeline analysis job and its GITHUB_TOKEN. They are not the permission set for the interactive viewer. The deployed viewer currently performs both reads and writes:
+
+- Actions workflow discovery, run/job/artifact listing and ZIP download.
+- Workflow dispatch.
+- Repository setup/install through Git Data refs, blobs, trees and commits.
+- Workflow file creation/update through Contents.
+- Pull-request creation.
+
+The current viewer therefore requires the corresponding GitHub App user-token permissions: Actions write, Contents write, Pull requests write, Workflows write and Metadata read. Verify the actual registered App permissions before staging; UI declarations are not proof of the registration. Future product work may make write capabilities optional and reduce permissions, but the initial BFF migration preserves them.
+
+The viewer uses a GitHub App user access token, not a broad installation token. Effective repository access remains constrained by both the user's own GitHub access and the App's granted permissions. Do not increase the pipeline job's GITHUB_TOKEN permissions to satisfy viewer operations.
+
+The BFF implementation is in draft PR #23 and is not deployed. Its security boundary is:
+
+- Worker-hosted same-origin application under the selected workers.dev namespace; GitHub Pages remains the static origin behind a fixed-path proxy.
+- Access and refresh tokens remain server-side in AES-256-GCM encrypted Durable Object records; no bearer token is returned to browser JavaScript.
+- Persistent host-only Secure/HttpOnly/SameSite=Lax session cookie, 30-day idle expiry and 180-day absolute expiry, capped by GitHub refresh-token expiry.
+- Normal logout revokes only the local BFF session. GitHub App grant revocation is a separate future disconnect action.
+- Typed GitHub API allowlist; writes require same-origin Fetch Metadata, exact Origin, synchronizer CSRF and durable idempotency.
+- Artifact ZIP redirects are validated and streamed by the Worker; GitHub Authorization is never forwarded to the storage host.
+- Static Pages proxy strips browser credentials and Pages cookies, rejects arbitrary upstreams and applies bounded cache behavior.
+
+No production Worker, GitHub App callback/permission, Cloudflare Access or Pages configuration changes have been made by PR #23. Staging and production cutover require separate approval.
