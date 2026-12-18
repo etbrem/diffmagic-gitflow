@@ -1,12 +1,13 @@
 # Progress
 
-**Snapshot (2026-12-18):** Source audit and Phase A design review are complete. The Phase A security refinements are now recorded in [PHASE_A_DESIGN.md](PHASE_A_DESIGN.md). Linear tracking is created: parent [LIN-20](https://linear.app/linear-personal34/issue/LIN-20/implement-phase-a-public-multi-tenant-hosted-service-mvp), with A1 [LIN-21](https://linear.app/linear-personal34/issue/LIN-21/phase-a1-principal-identity-and-run-ownership), A2 [LIN-22](https://linear.app/linear-personal34/issue/LIN-22/phase-a2-public-repository-admission-and-credential-isolation), and A3 [LIN-23](https://linear.app/linear-personal34/issue/LIN-23/phase-a3-security-integration-and-regression-verification).
+**Snapshot (2026-12-19):** Source audit and Phase A design review are complete. The Phase A security refinements are now recorded in [PHASE_A_DESIGN.md](PHASE_A_DESIGN.md). Linear tracking is created: parent [LIN-20](https://linear.app/linear-personal34/issue/LIN-20/implement-phase-a-public-multi-tenant-hosted-service-mvp), with A1 [LIN-21](https://linear.app/linear-personal34/issue/LIN-21/phase-a1-principal-identity-and-run-ownership), A2 [LIN-22](https://linear.app/linear-personal34/issue/LIN-22/phase-a2-public-repository-admission-and-credential-isolation), and A3 [LIN-23](https://linear.app/linear-personal34/issue/LIN-23/phase-a3-security-integration-and-regression-verification).
 
 ## Current state
 - Read-only audit: complete. See [AUDIT.md](AUDIT.md) and [EVIDENCE.md](EVIDENCE.md) E-001.
-- Phase A1 (LIN-21): on `cursor/lin-21-phase-a1-principal-identity-and-run-ownership-5161` from `main` @ `54175651691e33ecaeedb831a350b38d1443195e`. Evidence: E-003–**E-010** (F-01/F-02 credential follow-ups). **Awaiting owner acceptance — not complete / not merged.**
+- Phase A1 (LIN-21): **owner-accepted** on `cursor/lin-21-phase-a1-principal-identity-and-run-ownership-5161`; review base `54175651691e33ecaeedb831a350b38d1443195e`, code HEAD `7d1a7de5edaf1d0e486d557fcb758a7fd8ebe14e`, E-010 evidence, and final documentation snapshot `eca239034d6e2e79d1bccf14de1b60c977f1cba9`. A1 remains unmerged; accepted limitations are recorded in `A1_CUMULATIVE_REVIEW.md`.
 - Documentation branch `cursor/hosted-service-audit-606f` unchanged at `a0ce36555e257c071218a658c77fbcec0de627c3`.
-- A2/A3: not started.
+- Phase A2 (LIN-22): started on fresh branch `cursor/lin-22-phase-a2-public-repository-admission-and-credential-isolation`, created from the accepted A1 tip `eca239034d6e2e79d1bccf14de1b60c977f1cba9` so A1 interfaces are present without merging to `main`. Initial source audit underway; no A2 implementation commit yet.
+- A3 (LIN-23): not started.
 
 ## Accepted constraints
 - Public GitHub repositories must work without sign-in, OAuth, GitHub App installation, or a supplied GitHub token.
@@ -44,11 +45,12 @@
 - [x] Final review gate (strict resource error parsing, E-007 suite re-run, cumulative matrix) — E-008.
 - [x] Owner review F-01 — duplicate principal cookie + API-key-as-cookie fail-closed; E-009 transcript — **not acceptance**.
 - [x] Owner review F-02 — multi `Cookie` header fields + expired-token regressions; E-010 transcript — **not acceptance**.
-- [ ] **Owner acceptance** (no PR opened; **do not start A2/ZIP** until explicit sign-off).
+- [x] **Owner acceptance** — explicitly approved by the owner in this conversation on 2026-12-19; acceptance applies to the reviewed A1 scope and documented limitations. No PR or merge is implied.
 
 ## Next actions
-1. Owner review: branch `cursor/lin-21-phase-a1-principal-identity-and-run-ownership-5161`, diff from `54175651691e33ecaeedb831a350b38d1443195e`, [A1_CUMULATIVE_REVIEW.md](A1_CUMULATIVE_REVIEW.md), [EVIDENCE.md](EVIDENCE.md) E-010 + [E010-test-transcript.txt](E010-test-transcript.txt).
-2. Explicit approval required before A2; no merge assumed.
+1. Complete A2 source audit and implementation on `cursor/lin-22-phase-a2-public-repository-admission-and-credential-isolation`.
+2. Add focused mocked tests for admission, TOCTOU, ambient credential isolation, dedupe scope, and local/operator compatibility.
+3. Run the full available regression suite and record exact environment/commands/results. A3 remains a separate phase.
 
 ## Gates
 - No cross-principal run/result/source/artifact/MCP disclosure.
