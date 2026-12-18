@@ -143,9 +143,10 @@ def list_trusted_job_run_ids(data_root: Path, principal_id: str) -> list[str]:
     return run_ids
 
 
-def job_record_trusted_owner(record: object) -> str | None:
-    """Trusted anonymous owner for an in-memory queue job record."""
-    return parse_trusted_anonymous_owner(record)
+def job_record_trusted_owner(record: object, *, path_stem: str) -> str | None:
+    """Trusted anonymous owner when record is bound to its on-disk filename stem."""
+    parsed = _trusted_job_record(record, path_stem=path_stem)
+    return parsed[1] if parsed else None
 
 
 def _principal_token_locations(

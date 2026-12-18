@@ -21,7 +21,8 @@ from repo_git import (
     validate_sha_label,
 )
 from retention import apply_retention
-from access_policy import AuthMode, auth_mode, job_record_trusted_owner
+from access_policy import AuthMode, auth_mode, trusted_anonymous_owner
+from run_discovery import validate_run_id
 from server_config import ServerConfig
 
 GITHUB_HTTPS = re.compile(
@@ -198,12 +199,17 @@ class RunQueue:
         for path in sorted(self.jobs_dir.glob("*.json")):
             if path.name == "dedupe-index.json":
                 continue
+            stem = path.stem
+            if not validate_run_id(stem):
+                continue
             try:
                 raw = json.loads(path.read_text(encoding="utf-8"))
                 job = RunJob(**{k: raw[k] for k in RunJob.__dataclass_fields__ if k in raw})
-                self._jobs[job.id] = job
             except (OSError, json.JSONDecodeError, TypeError, KeyError):
                 continue
+            if job.id != stem:
+                continue
+            self._jobs[stem] = job
 
     def _recover_interrupted(self) -> None:
         changed = False
@@ -397,7 +403,7 @@ class RunQueue:
         with self._lock:
             out = []
             for job in self._jobs.values():
-                if job_record_trusted_owner(asdict(job)) != principal_id:
+                if trusted_anonymous_owner(self.data_root, job.id) != principal_id:
                     continue
                 if job.status in ("queued", "resolving", "running"):
                     log_tail = read_log_tail(Path(job.log_path) if job.log_path else None)

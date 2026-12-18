@@ -181,6 +181,21 @@ def test_malformed_authorization_header_rejects_mint() -> None:
             assert exc.code == 401
 
 
+def _minimal_job_record(
+    run_id: str, principal_id: str, *, status: str = "running", principal_kind: str = "anonymous"
+) -> dict:
+    return {
+        "id": run_id,
+        "repo": "acme/demo",
+        "before": "a" * 40,
+        "after": "b" * 40,
+        "status": status,
+        "created_at": 1.0,
+        "principal_id": principal_id,
+        "principal_kind": principal_kind,
+    }
+
+
 def test_queue_active_ignores_wrong_principal_kind() -> None:
     import tempfile
 
@@ -205,6 +220,53 @@ def test_queue_active_ignores_wrong_principal_kind() -> None:
         )
         q = RunQueue(data, config=cfg)
         assert q.list_active_for_principal(owner) == []
+
+
+def test_queue_mismatched_filename_cannot_overwrite_active() -> None:
+    import tempfile
+
+    from run_queue import RunQueue
+
+    victim = "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb"
+    attacker = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa"
+    run_id = "victimrun001"
+    cfg = _multi_cfg()
+    with tempfile.TemporaryDirectory() as temp:
+        data = Path(temp)
+        (data / ".jobs").mkdir()
+        (data / ".jobs" / f"{run_id}.json").write_text(
+            json.dumps(_minimal_job_record(run_id, victim)),
+            encoding="utf-8",
+        )
+        # Lexically later file; JSON claims same run id but different owner.
+        (data / ".jobs" / "zzzzforged01.json").write_text(
+            json.dumps(_minimal_job_record(run_id, attacker)),
+            encoding="utf-8",
+        )
+        q = RunQueue(data, config=cfg)
+        loaded = q.get(run_id)
+        assert loaded is not None
+        assert loaded.principal_id == victim
+        assert q.list_active_for_principal(attacker) == []
+        active = q.list_active_for_principal(victim)
+        assert len(active) == 1 and active[0]["id"] == run_id
+
+
+def test_queue_skips_invalid_job_filename() -> None:
+    import tempfile
+
+    from run_queue import RunQueue
+
+    cfg = _multi_cfg()
+    with tempfile.TemporaryDirectory() as temp:
+        data = Path(temp)
+        (data / ".jobs").mkdir()
+        (data / ".jobs" / "not-valid-id.json").write_text(
+            json.dumps(_minimal_job_record("victimrun001", "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa")),
+            encoding="utf-8",
+        )
+        q = RunQueue(data, config=cfg)
+        assert q.get("victimrun001") is None
 
 
 def test_forged_job_filename_not_listed() -> None:
