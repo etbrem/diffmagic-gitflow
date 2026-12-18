@@ -33,6 +33,16 @@ Static files under `app/` (`/`, `/viewer.html`, modules, CSS) are served as usua
 
 Legacy jobs and on-disk runs without trustworthy `principal_id` metadata are **operator-only** in `multi`.
 
+## Public repository admission and credential isolation
+
+In `multi` mode, `POST /api/runs` admits only repositories whose unauthenticated GitHub repository metadata confirms `private: false` and, when supplied, `visibility: "public"`. The check runs before enqueue and is repeated by the worker before commit resolution and again immediately before launching the pipeline. A repository that becomes private or unavailable after enqueue fails closed.
+
+Private, unknown, rate-limited, unavailable, malformed, redirected, and timed-out metadata requests return the same generic client error: `400 Repository is not available for anonymous analysis`. Server structured logs retain only a sanitized reason code (`visibility_denied`, `rate_limited`, `upstream_outage`, `timeout`, `malformed_response`, `redirect_rejected`, or `malformed_repository`); upstream response bodies and credentials are not logged. Admission metadata requests have an 8-second timeout and send no Authorization header.
+
+Multi-mode Git operations use a separate `multi-public` repository cache. Git subprocesses receive a sanitized environment with system/global Git configuration disabled, terminal prompting and askpass disabled, SSH agent/command overrides removed, and the credential helper explicitly cleared. The materializer uses the same isolation policy. Per-file GitHub source fallback omits `GITHUB_TOKEN` and `GH_TOKEN` in multi mode. Local/operator modes retain their existing credential and cache behavior.
+
+This is public-repository admission only; it does not enable private-repository access or GitHub App authentication.
+
 | Endpoint | Default | Override |
 |---|---|---|
 | `POST /api/runs` | Mode-specific (see above) | always when key set in `local`/`operator` |
