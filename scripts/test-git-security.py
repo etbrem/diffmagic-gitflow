@@ -21,6 +21,7 @@ def test_multi_environment_removes_ambient_credentials_and_git_overrides():
         "DIFFMAGIC_AUTH_MODE": "multi",
         "GITHUB_TOKEN": "secret-a",
         "GH_TOKEN": "secret-b",
+        "GH_ENTERPRISE_TOKEN": "secret-c",
         "GIT_ASKPASS": "/tmp/askpass",
         "SSH_ASKPASS": "/tmp/ssh-askpass",
         "SSH_AUTH_SOCK": "/tmp/agent.sock",
@@ -32,7 +33,7 @@ def test_multi_environment_removes_ambient_credentials_and_git_overrides():
         "OTHER": "kept",
     }
     env = sanitized_git_environment(source)
-    for key in ("GITHUB_TOKEN", "GH_TOKEN", "GIT_ASKPASS", "SSH_ASKPASS",
+    for key in ("GITHUB_TOKEN", "GH_TOKEN", "GH_ENTERPRISE_TOKEN", "GIT_ASKPASS", "SSH_ASKPASS",
                 "SSH_AUTH_SOCK", "GIT_CONFIG_COUNT", "GIT_CONFIG_KEY_0",
                 "GIT_CONFIG_VALUE_0", "GIT_DIR", "GIT_SSH_COMMAND"):
         assert key not in env, key
