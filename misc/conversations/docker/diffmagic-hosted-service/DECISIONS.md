@@ -8,12 +8,12 @@ Status vocabulary: ACCEPTED REQUIREMENT, PROPOSED, OPEN. A proposal is not an ac
 Anyone can use Diffmagic against a public GitHub repository without an account, sign-in, App installation or supplied token. Authentication is optional and is required only for private repositories and account-scoped features.
 
 ## D-002 — Separate public and private access paths
-**Status:** PROPOSED.
+**Status:** PROPOSED (public path only in code; see [AUDIT.md](AUDIT.md)).
 
 Public repositories use unauthenticated GitHub API and HTTPS Git access. Private repositories require a verified user session and App-backed repository authorization. Determine visibility server-side; never trust a client-provided visibility flag.
 
 ## D-003 — Anonymous runs have an anonymous principal
-**Status:** PROPOSED.
+**Status:** PROPOSED (**not implemented** — run id is only client secret; see [AUDIT.md](AUDIT.md) G-01).
 
 Issue an opaque server-managed anonymous session identifier and associate public runs with it. Anonymous users can access their own run data only. Run IDs alone are not authorization.
 
@@ -33,7 +33,7 @@ Sign-in establishes GitHub user identity. App installation grants the App access
 Require a valid Diffmagic session, valid user authorization, an App installation covering the repository with required read-only permissions, and the user's own current repository access. Contents and Metadata read are core; Actions read is needed only if workflow artifacts are accessed. No write permission is required for the described service.
 
 ## D-007 — Resolve credentials per job, not process-global user token
-**Status:** PROPOSED.
+**Status:** PROPOSED (queue has no tokens; `github_source._token()` is still process-global — [AUDIT.md](AUDIT.md) G-04).
 
 Use a credential provider. Installation tokens are suitable for server-side background fetches after enqueue-time user authorization; user access tokens are used when an operation needs user-context semantics. Keep global GITHUB_TOKEN/GH_TOKEN only for explicit local/single-operator compatibility, never as implicit multi-user identity.
 

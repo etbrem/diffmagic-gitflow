@@ -8,11 +8,12 @@
 ## Task profiles
 | Task | Read |
 |---|---|
+| **Current source audit** | [AUDIT.md](AUDIT.md), [EVIDENCE.md](EVIDENCE.md), PROGRESS |
 | Overall architecture | ARCHITECTURE, DECISIONS |
-| Anonymous public access | ARCHITECTURE §2; DECISIONS D-001–D-004 |
-| Private repository authorization | ARCHITECTURE §3–5; DECISIONS D-005–D-008 |
-| Tenancy, runs and artifacts | ARCHITECTURE §6–9 |
-| Implementation planning | PROGRESS, then inspect source |
+| Anonymous public access | AUDIT § Status matrix; ARCHITECTURE §2; DECISIONS D-001–D-004 |
+| Private repository authorization | AUDIT gaps G-02–G-04; ARCHITECTURE §3–5; DECISIONS D-005–D-008 |
+| Tenancy, runs and artifacts | AUDIT G-01, G-05; ARCHITECTURE §6–9 |
+| Implementation planning | AUDIT § Minimal plan; PROGRESS, NEXT_PROMPT |
 | Existing Docker behavior | ../diffmagic-docker/README.md and DESIGN/DECISIONS as needed |
 | Existing GitHub App POC | ../../engineering/diffmagic-gitflow/README.md and SECURITY/GITHUB_PAGES as needed |
 

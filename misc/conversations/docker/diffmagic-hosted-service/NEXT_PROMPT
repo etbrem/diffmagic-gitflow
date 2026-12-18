@@ -1,5 +1,7 @@
-Continue the Diffmagic hosted-service architecture.
+Bounded implementation task (Phase A — public multi-tenant isolation only).
 
-Read this workspace's README.md, PROGRESS.md and NEXT_PROMPT, then use INDEX.md to load ARCHITECTURE.md and DECISIONS.md. The central requirement is that public GitHub repositories remain usable anonymously; GitHub sign-in is optional and private-repository access is the gated capability.
+Read [AUDIT.md](AUDIT.md) § Minimal implementation plan Phase A and [EVIDENCE.md](EVIDENCE.md). Do not change the Diffmagic pipeline engine, Java/Difftastic, or report projection semantics.
 
-Next task: inspect the current Docker/API/viewer/MCP implementation on the active branch and reconcile the proposed flows with actual routes, storage and source-fetch paths. Do not implement yet. Separate verified code facts from proposals, identify security gaps and propose a minimal phased implementation. Preserve local/single-operator modes and the serialized queue unless source evidence requires otherwise.
+Implement anonymous (or session) principal attachment at `POST /api/runs` and enforce the same principal on `GET /api/runs`, `GET /api/runs/{id}` (including artifact.zip, files, pipeline), and MCP read/write tools over HTTP. Preserve existing `DIFFMAGIC_API_KEY` single-operator behavior behind an explicit auth mode flag. Add automated tests for: anonymous submit without token; cross-principal run read denied; optional GET list scoped to principal.
+
+Out of scope for this task: GitHub App, private repositories, Docker/CI/deploy changes, concurrency/worker pool changes.

@@ -26,4 +26,4 @@ No semantic-pipeline changes, no requirement for distributed execution, no authe
 - [Conversation workspace playbook](../../../playbooks/conversations.md)
 
 ## Status
-DESIGN / OPEN. Anonymous public access is a firm product requirement. Implementation contracts and deployment choices require review against the current source tree.
+AUDIT COMPLETE (2026-12-18, `main` @ `e3e5c15`). Serving code lives in `docker/`; anonymous **submission** works; **multi-tenant read isolation and private GitHub App auth are not implemented**. Canonical findings: [AUDIT.md](AUDIT.md). Next work: [NEXT_PROMPT](NEXT_PROMPT).
