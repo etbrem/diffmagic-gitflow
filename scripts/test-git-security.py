@@ -103,7 +103,7 @@ def test_local_repo_credentials_and_rewrites_are_removed():
                         "http.https://github.com/.extraheader", "Authorization: Bearer secret"], check=True)
         env = {"PATH": os.environ.get("PATH", "/usr/bin"), "HOME": str(root),
                "DIFFMAGIC_AUTH_MODE": "multi"}
-        sanitize_public_repository(repo, "https://github.com/octo/demo.git")
+        sanitize_public_repository(repo, "https://github.com/octo/demo.git", mode="multi")
         config = (repo / ".git" / "config").read_text(encoding="utf-8").lower()
         assert "credential" not in config
         assert "insteadof" not in config
