@@ -66,12 +66,12 @@ New `docker/repo_admission.py`:
 | `canonicalize_slug(repo_url) -> str` | Delegate `run_queue.normalize_public_repo` |
 | `fetch_repo_metadata_unauthenticated(slug) -> RepoMeta` | `GET /repos/{slug}` via stdlib; **no** `_token()` |
 | `classify_public(meta) -> bool` | True only if `private is False` and `visibility == "public"` (GitHub API); if `visibility` absent, `private is False` sufficient |
-| `admit_public_repository(slug, phase)` | Fail closed: 404/403/401/5xx/timeout → `ApiError(400, "Repository is not available for anonymous analysis")` generic message |
+| `admit_public_repository(slug, phase)` | Fail closed with a sanitized `AdmissionError`; `ApiService` maps it to generic `ApiError(400, "Repository is not available for anonymous analysis")` |
 
 **When:**
 
 1. **`enqueue`** — `ApiService.start_run` → after normalize, before `RunQueue.enqueue`.
-2. **`execute`** — `RunQueue._execute` / `_resolve_job_shas` → before `coalesce_run_shas` and before `subprocess` pipeline (TOCTOU mitigation).
+2. **`execute`** — `RunQueue._execute` → before `coalesce_run_shas` and again immediately before launching the pipeline subprocess (TOCTOU mitigation).
 
 **Redirects:** only accept `https://github.com/OWNER/REPO` or `OWNER/REPO` (existing); no follow of arbitrary redirects in admission HTTP client (single GET to api.github.com).
 
@@ -81,11 +81,11 @@ New `docker/repo_admission.py`:
 
 | Location | Change |
 |---|---|
-| `github_source._token()` | Accept `ServerConfig` or thread-local mode; return `None` in `multi` |
-| `ApiService.__init__` | Pass config into fetcher wrapper `public_only_fetch_file` |
-| `ApiService.git_show_file` | Unchanged (cache only) |
-| `run_queue.RunQueue._execute` | `env = sanitized_env_for_mode(config)` strips `GITHUB_TOKEN`, `GH_TOKEN`, `GIT_ASKPASS`, etc. before `subprocess.run(diffmagic run …)` |
-| Pipeline | `entrypoint.sh` already uses `materialize-public-git.py` (no token); stripping env prevents git from picking credentials |
+| `github_source._token()` | Read `DIFFMAGIC_AUTH_MODE`; return `None` in `multi` while preserving local/operator token behavior |
+| `ApiService` / `github_source` | Source fallback omits global GitHub token headers in `multi` |
+| `ApiService.git_show_file` | Uses the isolated multi cache and sanitized Git subprocess environment |
+| `run_queue.RunQueue._execute` | Rechecks public visibility before resolution and immediately before pipeline launch; passes a sanitized Git environment to the pipeline subprocess |
+| `repo_git.py` + `materialize-public-git.py` | Multi mode uses a separate `multi-public` cache, disables system/global Git config and credential helpers, removes local credential/include/URL-rewrite/extra-header settings, and resets `origin` to the canonical HTTPS GitHub URL |
 
 **operator/local:** unchanged token behavior.
 
