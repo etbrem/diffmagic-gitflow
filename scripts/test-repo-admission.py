@@ -197,21 +197,28 @@ def test_queue_rechecks_visibility_before_pipeline():
         queue = RunQueue(root, config=cfg, allow_post=False, diffmagic_bin="/bin/true")
         job = RunJob(
             id="run-execute", repo="octo/demo", before="a" * 40, after="b" * 40,
-            status="running", created_at=1.0, log_path=str(root / ".jobs" / "run-execute.log"),
+            status="resolving", created_at=1.0, log_path=str(root / ".jobs" / "run-execute.log"),
             principal_id="11111111-1111-4111-8111-111111111111", principal_kind="anonymous",
         )
         checks = []
+        events = []
         captured = {}
         def fake_admit(repo, *, phase):
             checks.append((repo, phase))
+            events.append("admission")
             return repo
+        def fake_coalesce(cache_root, slug, *, before="", after="", commit=""):
+            events.append("resolve")
+            return before, after, {"inferred": [], "notes": []}
         def fake_run(cmd, **kwargs):
             captured.update(kwargs.get("env") or {})
             return SimpleNamespace(returncode=0)
         with mock.patch.object(rq, "admit_public_repository", side_effect=fake_admit), \
+             mock.patch.object(rq, "coalesce_run_shas", side_effect=fake_coalesce), \
              mock.patch.object(rq.subprocess, "run", side_effect=fake_run):
             queue._execute(job)
         assert checks == [("octo/demo", "execute"), ("octo/demo", "execute")], checks
+        assert events == ["admission", "resolve", "admission"], events
         assert captured.get("DIFFMAGIC_AUTH_MODE") == "multi"
         assert "GITHUB_TOKEN" not in captured and "GH_TOKEN" not in captured
 
