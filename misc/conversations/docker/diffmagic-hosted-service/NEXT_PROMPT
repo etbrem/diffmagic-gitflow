@@ -1,48 +1,36 @@
-# Continue: Phase A2 — Public Repository Admission and Credential Isolation
+# Continue: Independently Review and Validate Phase A2
 
-**Accepted prerequisite:** Phase A1 (LIN-21) was explicitly owner-accepted on 2026-12-19, with the documented limitations in [A1_CUMULATIVE_REVIEW.md](A1_CUMULATIVE_REVIEW.md). A1 is not merged.
+**Accepted prerequisite:** A1 (LIN-21) was explicitly owner-accepted on 2026-12-19 with the limitations in [A1_CUMULATIVE_REVIEW.md](A1_CUMULATIVE_REVIEW.md). A1 remains unmerged.
 
 **Repository:** `etbrem/diffmagic-gitflow`  
 **Branch:** `cursor/lin-22-phase-a2-public-repository-admission-and-credential-isolation`  
-**Branch base:** accepted A1 documentation tip `eca239034d6e2e79d1bccf14de1b60c977f1cba9` (includes A1 code HEAD `7d1a7de5edaf1d0e486d557fcb758a7fd8ebe14e`).
+**A2 current implementation snapshot:** see the branch tip; initial implementation was committed through `facf7fa09b6a8db5f5a5a37fee1b241cc6472fe7` before the final doc reconciliation.
 
 ## Objective
 
-Implement only Phase A2 / [LIN-22](https://linear.app/linear-personal34/issue/LIN-22/phase-a2-public-repository-admission-and-credential-isolation): public GitHub repository admission and comprehensive ambient Git credential isolation in `multi` mode.
+Finish LIN-22 by independently reviewing, correcting, and executing the initial A2 implementation. Do not start A3.
 
-Read before editing:
-- [PROGRESS.md](PROGRESS.md)
-- [PHASE_A_DESIGN.md](PHASE_A_DESIGN.md), including all review amendments
-- [AUDIT.md](AUDIT.md)
-- [EVIDENCE.md](EVIDENCE.md), including E-010
-- [A1_CUMULATIVE_REVIEW.md](A1_CUMULATIVE_REVIEW.md)
-- Linear LIN-22 acceptance criteria
+Read [PROGRESS.md](PROGRESS.md), [PHASE_A_DESIGN.md](PHASE_A_DESIGN.md) (including amendments), [AUDIT.md](AUDIT.md), [EVIDENCE.md](EVIDENCE.md), [A1_CUMULATIVE_REVIEW.md](A1_CUMULATIVE_REVIEW.md), and Linear [LIN-22](https://linear.app/linear-personal34/issue/LIN-22/phase-a2-public-repository-admission-and-credential-isolation).
 
-## Mandatory implementation requirements
+## Implementation to review
 
-1. Canonicalize supported GitHub `OWNER/REPO` and `https://github.com/OWNER/REPO` inputs using existing validation.
-2. Perform unauthenticated GitHub repository metadata visibility checks before enqueue and again immediately before execution. Only verified public repositories are admitted. Fail closed on private, unknown, 401/403/404, rate limit, 5xx, malformed response, redirect, timeout, and network failure. Keep client errors generic.
-3. Preserve sanitized server-side reason codes for visibility denial, rate limiting, upstream outage, timeout, and malformed response. Never log credentials or sensitive upstream response bodies.
-4. Audit and isolate every ambient credential/configuration source in `multi`: environment variables, Git credential helpers/stores/caches, system/global/repository config, askpass, URL-embedded credentials, URL rewrite rules, remotes, subprocess inheritance, and alternate Git transport/fetch paths. Prove both source-file fallback and materialization/pipeline fetches are unauthenticated.
-5. Keep local/operator credential behavior compatible.
-6. Preserve principal-scoped dedupe: same-principal hits may reuse; cross-principal requests must not share job/result state.
-7. Add focused tests for the complete LIN-22 acceptance matrix, including enqueue + execute TOCTOU, no Authorization header, configured ambient credentials that cannot authenticate multi-mode fetches/subprocesses, and local/operator compatibility.
+- `docker/repo_admission.py`: unauthenticated metadata lookup, no redirects, strict visibility classification, timeout and reason mapping.
+- `docker/api_service.py`: enqueue admission, generic client error, source reads from isolated cache.
+- `docker/run_queue.py`: execute-phase rechecks and sanitized pipeline environment.
+- `docker/git_security.py`: Git environment and local repository config isolation.
+- `docker/repo_git.py`, `scripts/materialize-public-git.py`: all clone/fetch/show paths and separate cache behavior.
+- `docker/github_source.py`: no global token in multi mode.
+- `scripts/test-repo-admission.py`, `scripts/test-git-security.py`, `scripts/test-github-source.py`: new and extended tests.
+
+## Required next steps
+
+1. Perform a line-by-line review of every Git subprocess and credential source. Pay particular attention to config precedence, local includes, URL rewrite keys, credential-bearing remotes, askpass, proxy/alternate transport, cached clone reuse, and source fallback.
+2. Fix any correctness, compatibility, or security defects. Verify local/operator behavior remains unchanged.
+3. Run `test-repo-admission.py`, `test-git-security.py`, `test-github-source.py`, `test-source-fallback.py`, queue/deferred-resolution tests, API hardening, multi-tenant, REST/MCP tests, and the relevant full regression suite. Record interpreter/dependency versions and verbatim outcomes.
+4. Ensure coverage for public/private/unknown, 401/403/404/429/5xx, timeout, malformed JSON, redirects, no Authorization header, enqueue and execute rechecks, configured ambient credential helper, URL rewrites, credential-bearing remotes, principal-scoped dedupe, and local/operator compatibility.
+5. Update EVIDENCE.md and progress only with verified results. Do not claim a test passed unless it was executed.
 
 ## Boundaries
 
-- Do not implement A3; do not add GitHub App/private-repository support.
-- No engine, Java/JDT, Difftastic, report schema/projection, viewer UX, Docker deployment redesign, concurrency, ZIP workflow, or deployment/release work.
-- Do not merge A1 or A2, open a PR, rebase, force-push, deploy, or change unrelated work without explicit authorization.
-- Keep changes confined to A2 serving-layer code, targeted tests, API/design/progress/evidence docs.
-- Run tests where possible; if execution is unavailable, state that limitation precisely and do not claim tests passed.
-
-## Initial audit observations (verify before relying)
-
-- `ApiService.start_run` currently normalizes/enqueues without repository visibility admission.
-- `RunQueue._execute` resolves SHAs and invokes `diffmagic run` without a second public-visibility check.
-- `github_source._token()` reads `GITHUB_TOKEN` / `GH_TOKEN` unconditionally.
-- `RunQueue._execute` copies the entire parent environment to the pipeline subprocess.
-- `scripts/materialize-public-git.py` invokes Git without a sanitized environment or isolated Git configuration; it reuses cached repository configuration.
-- Existing principal-scoped dedupe logic is present and must be preserved.
-
-Start by independently validating these observations and producing a requirement-to-source/test matrix. Then implement the smallest robust A2 change set.
+- No A3, GitHub App, private-repository feature, ZIP workflow, engine/pipeline/report/viewer redesign, Docker deployment redesign, concurrency, PR, merge, rebase, force-push, deployment, or release.
+- Keep all changes on the A2 branch and confined to LIN-22 serving-layer code, tests, and supporting docs.
