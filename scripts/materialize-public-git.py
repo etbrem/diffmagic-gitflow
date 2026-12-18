@@ -11,6 +11,10 @@ import subprocess
 import sys
 from pathlib import Path, PurePosixPath
 
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT / "docker"))
+from git_security import git_command, sanitized_git_environment, public_cache_root  # noqa: E402
+
 SHA_RE = re.compile(r"^[0-9a-fA-F]{40}$")
 SHA_SHORT_RE = re.compile(r"^[0-9a-fA-F]{7,40}$")
 
@@ -41,11 +45,13 @@ def parse_repository(value: str) -> tuple[str, str]:
 
 
 def run_git(repo_dir: Path, *args: str) -> str:
+    env = sanitized_git_environment()
     result = subprocess.run(
-        ["git", "-C", str(repo_dir), *args],
+        git_command(["-C", str(repo_dir), *args], env=env),
         check=False,
         text=True,
         capture_output=True,
+        env=env,
     )
     if result.returncode != 0:
         raise MaterializeError(result.stderr.strip() or result.stdout.strip() or "git failed")
@@ -77,6 +83,7 @@ def enforce_repo_size_limit(repo_dir: Path, max_bytes: int) -> None:
 
 
 def ensure_clone(owner: str, repo: str, cache_root: Path) -> Path:
+    cache_root = public_cache_root(cache_root)
     dest = cache_root / owner / repo
     url = f"https://github.com/{owner}/{repo}.git"
     dest.parent.mkdir(parents=True, exist_ok=True)
@@ -84,7 +91,12 @@ def ensure_clone(owner: str, repo: str, cache_root: Path) -> Path:
     if not (dest / ".git").is_dir():
         if dest.exists():
             shutil.rmtree(dest)
-        subprocess.run(["git", "clone", "--filter=blob:none", url, str(dest)], check=True)
+        env = sanitized_git_environment()
+        subprocess.run(
+            git_command(["clone", "--filter=blob:none", "--template=", url, str(dest)], env=env),
+            check=True,
+            env=env,
+        )
         enforce_repo_size_limit(dest, max_bytes)
     run_git(dest, "fetch", "--tags", "origin")
     enforce_repo_size_limit(dest, max_bytes)
@@ -112,10 +124,12 @@ def file_mode(repo_dir: Path, commit: str, rel: str) -> str | None:
 
 def export_blob(repo_dir: Path, commit: str, rel: str, dest: Path) -> int:
     dest.parent.mkdir(parents=True, exist_ok=True)
+    env = sanitized_git_environment()
     blob = subprocess.run(
-        ["git", "-C", str(repo_dir), "show", f"{commit}:{rel}"],
+        git_command(["-C", str(repo_dir), "show", f"{commit}:{rel}"], env=env),
         check=False,
         stdout=subprocess.PIPE,
+        env=env,
     )
     if blob.returncode != 0:
         raise MaterializeError(f"Missing blob {commit}:{rel}")
