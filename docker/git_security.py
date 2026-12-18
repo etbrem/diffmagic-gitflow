@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import os
+import subprocess
 from pathlib import Path
 
 
@@ -60,7 +61,7 @@ def sanitize_public_repository(repo_dir: str | Path, expected_url: str) -> None:
     if not is_multi_mode(env):
         return
     root = str(repo_dir)
-    listed = __import__("subprocess").run(
+    listed = subprocess.run(
         git_command(["-C", root, "config", "--local", "--no-includes", "--name-only", "--list"], env=env),
         check=False, text=True, capture_output=True, env=env,
     )
