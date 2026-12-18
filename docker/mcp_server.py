@@ -15,6 +15,7 @@ DOCKER_DIR = Path(__file__).resolve().parent
 if str(DOCKER_DIR) not in sys.path:
     sys.path.insert(0, str(DOCKER_DIR))
 
+from access_policy import AuthMode, RequestContext, auth_mode  # noqa: E402
 from api_service import ApiError, ApiService  # noqa: E402
 from semantic_report import render_briefing_text  # noqa: E402
 from server_config import ServerConfig  # noqa: E402
@@ -51,11 +52,15 @@ def _http_bearer(mcp: FastMCP) -> tuple[bool, str | None]:
 
 
 def _authorize(mcp: FastMCP, service: ApiService, *, for_write: bool = False) -> None:
-    """Enforce DIFFMAGIC_API_KEY on streamable HTTP calls (stdio is trusted)."""
+    """Resolve principal / operator credentials on HTTP; stdio only in trusted local mode."""
     over_http, bearer = _http_bearer(mcp)
     if not over_http:
+        mode = auth_mode(service.config)
+        if mode != AuthMode.LOCAL or not service.config.mcp_stdio_allow:
+            raise ApiError(403, "MCP stdio is disabled for this auth mode")
+        service.bind_request(RequestContext(), allow_mint=False)
         return
-    service.check_auth(bearer, for_write=for_write)
+    service.bind_request(RequestContext(bearer=bearer), allow_mint=for_write)
 
 
 def build_mcp(service: ApiService, *, host: str = "127.0.0.1", port: int = 8091) -> FastMCP:
@@ -250,13 +255,21 @@ def build_mcp(service: ApiService, *, host: str = "127.0.0.1", port: int = 8091)
 
     @mcp.resource("diffmagic://runs/{run_id}/manifest")
     def run_manifest(run_id: str) -> str:
-        text, _ = service.read_resource(f"diffmagic://runs/{run_id}/manifest")
-        return text
+        try:
+            _authorize(mcp, service)
+            text, _ = service.read_resource(f"diffmagic://runs/{run_id}/manifest")
+            return text
+        except Exception as exc:  # noqa: BLE001
+            raise _tool_error(exc) from exc
 
     @mcp.resource("diffmagic://runs/{run_id}/artifact.zip")
     def run_artifact_zip(run_id: str) -> str:
-        text, _ = service.read_resource(f"diffmagic://runs/{run_id}/artifact.zip")
-        return text
+        try:
+            _authorize(mcp, service)
+            text, _ = service.read_resource(f"diffmagic://runs/{run_id}/artifact.zip")
+            return text
+        except Exception as exc:  # noqa: BLE001
+            raise _tool_error(exc) from exc
 
     return mcp
 

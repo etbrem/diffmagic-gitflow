@@ -1,82 +1,52 @@
 # Progress
 
-**Snapshot: 2026-12-18.** Scope clarified with I B: this workstream is solely about serving the existing Diffmagic pipeline as a hosted/self-hostable service. Diffmagic engine reliability and report/viewer product development are explicitly excluded and remain with their respective owners.
+**Snapshot (2026-12-18):** Source audit and Phase A design review are complete. The Phase A security refinements are now recorded in [PHASE_A_DESIGN.md](PHASE_A_DESIGN.md). Linear tracking is created: parent [LIN-20](https://linear.app/linear-personal34/issue/LIN-20/implement-phase-a-public-multi-tenant-hosted-service-mvp), with A1 [LIN-21](https://linear.app/linear-personal34/issue/LIN-21/phase-a1-principal-identity-and-run-ownership), A2 [LIN-22](https://linear.app/linear-personal34/issue/LIN-22/phase-a2-public-repository-admission-and-credential-isolation), and A3 [LIN-23](https://linear.app/linear-personal34/issue/LIN-23/phase-a3-security-integration-and-regression-verification).
 
-## Product boundary
+## Current state
+- Read-only audit: complete. See [AUDIT.md](AUDIT.md) and [EVIDENCE.md](EVIDENCE.md) E-001.
+- Phase A1 (LIN-21): implemented on `cursor/lin-21-phase-a1-principal-identity-and-run-ownership-5161` from `main` @ `54175651691e33ecaeedb831a350b38d1443195e`. Evidence: E-003.
+- Documentation branch `cursor/hosted-service-audit-606f` unchanged at `a0ce36555e257c071218a658c77fbcec0de627c3`.
+- A2/A3: not started.
 
-- [x] Own the execution-serving platform, not the analysis engine.
-- [x] Treat the existing pipeline invocation and artifact contract as dependencies.
-- [x] Exclude semantic correctness fixes, Java/JDT/Difftastic changes, report schema/projection work and rich report UX.
-- [x] Preserve public-repository use without login.
-- [x] Preserve local and single-operator deployment compatibility.
-- [x] Do not make simultaneous pipeline execution a prerequisite for multi-user support.
-- [x] Use the existing Docker/API/MCP foundation rather than starting a replacement implementation.
+## Accepted constraints
+- Public GitHub repositories must work without sign-in, OAuth, GitHub App installation, or a supplied GitHub token.
+- Preserve local and single-operator behavior.
+- Phase A multi mode is public-repository-only; private GitHub App access is a later, separate phase.
+- Serving layer only: existing pipeline is an opaque dependency.
+- No engine, Java/JDT, Difftastic, semantic pipeline, report schema/projection, viewer UX redesign, Docker deployment redesign, or concurrency work.
+- Keep the serialized queue; no evidence currently justifies multi-worker execution.
+- No deployment or release work.
 
-## Existing foundation (reported by repository docs; source audit pending)
+## Phase A delivery
+1. **A1 — Principal identity and run ownership** ([LIN-21](https://linear.app/linear-personal34/issue/LIN-21/phase-a1-principal-identity-and-run-ownership)): auth modes, token lifecycle, principal propagation, centralized REST/MCP ownership checks, operator compatibility, legacy/orphan isolation.
+2. **A2 — Public repository admission and credential isolation** ([LIN-22](https://linear.app/linear-personal34/issue/LIN-22/phase-a2-public-repository-admission-and-credential-isolation)): enqueue/execute public visibility checks, fail-closed behavior, complete ambient Git credential audit/isolation, principal-scoped dedupe, sanitized diagnostics. Depends on A1.
+3. **A3 — Security integration and regression verification** ([LIN-23](https://linear.app/linear-personal34/issue/LIN-23/phase-a3-security-integration-and-regression-verification)): real REST + HTTP MCP tests, migration/legacy/orphan coverage, public anonymous E2E, compatibility and final security review. Depends on A1 and A2.
 
-- [x] Docker CLI and local serve mode documented/implemented.
-- [x] Shared pipeline script used by Docker and GitHub Actions.
-- [x] REST API, health endpoint, API-key option, rate limiting, queue cap, dedupe, retention and persisted job state.
-- [x] Browser-started run submission and worker queue.
-- [x] MCP stdio and HTTP integration via the API service.
-- [x] Public Git repository materialization and cache.
-- [ ] Re-verify each item against current main source, tests and deployment configuration.
+## Mandatory review refinements
+- Invalid/expired supplied principal tokens are rejected, not silently replaced. Document expiry, renewal, loss, stateless revocation limits, and secret-rotation effects.
+- Operator API key is an administrative all-runs credential, distinct from anonymous principal tokens.
+- Audit Git credential helpers, system/global/repository config, askpass, credential stores, URL credentials, rewrites, and subprocess inheritance—not just environment variables.
+- Orphaned artifact data and legacy jobs without trustworthy ownership metadata are operator-only in multi mode.
+- MCP tests must run with the declared dependency installed; skipped auth coverage is not a pass.
+- Client errors remain generic while server diagnostics retain sanitized reason codes for visibility denial, rate limit, outage, timeout, and malformed response.
 
-## Work remaining
+## Phase A1 (LIN-21)
+- [x] Auth modes `local` / `operator` / `multi` with unset→operator-when-key inference.
+- [x] Signed principal token lifecycle (`docker/principal_token.py`, documented in `docker/API.md`).
+- [x] Central `access_policy` choke point; run authorization before queue/filesystem reads.
+- [x] Principal ownership persisted on jobs; principal-scoped dedupe in `multi`.
+- [x] REST zip/source routes and HTTP MCP tools + both resources enforce ownership.
+- [x] Legacy/orphan runs operator-only in `multi`.
+- [ ] Human review / merge (no PR opened in A1 session).
 
-### T0 — Reconcile implementation truth
-- [ ] Inspect current main HEAD, working tree/branch context and repository layout.
-- [ ] Audit API routes, service layer, queue/worker, job persistence/restart behavior, workspace lifecycle, source fetch, caches, artifacts and MCP authorization.
-- [ ] Identify exact current concurrency semantics and hard-coded pipeline constraints; do not infer from old docs.
-- [ ] Reconcile the Docker and hosted-service workspaces; link canonical details rather than duplicate them.
-- [ ] Produce a gap matrix: implemented + tested, implemented but unverified, missing, and deliberately deferred/out of scope.
-
-### T1 — Production execution service
-- [ ] Define durable job state transitions and crash/restart recovery.
-- [ ] Define cancellation, timeout, retry and idempotency semantics.
-- [ ] Enforce per-run workspace isolation and cleanup.
-- [ ] Set CPU, memory, disk, process and wall-clock limits.
-- [ ] Make queue backpressure and admission control explicit.
-- [ ] Establish service health/readiness and operational metrics.
-- [ ] Preserve the current pipeline invocation and artifact contract.
-
-### T2 — Multi-user identity and access
-- [ ] Anonymous principal/session for public runs.
-- [ ] Per-principal run ownership across REST, MCP, status, logs and artifact downloads.
-- [ ] Optional GitHub App user authentication and private repository authorization.
-- [ ] Per-job credential resolution; no implicit process-global token in multi-user mode.
-- [ ] Per-user API keys, scopes and revocation where appropriate.
-- [ ] Quotas, abuse controls, retention and private-cache isolation.
-
-### T3 — Hosting and developer integration
-- [ ] Choose a first deployment topology and supported operational envelope.
-- [ ] Document secrets, TLS/reverse proxy, storage, backups, upgrades and restore.
-- [ ] Provide a thin developer workflow for submit/status/result; do not take on report UX.
-- [ ] Keep web, REST and MCP on one service/job implementation.
-- [ ] Add integration tests against a deployed-like instance.
-- [ ] Establish release/versioning and security-response basics.
-
-## Current open decisions
-
-1. Primary initial deployment target and whether the first public instance is single-host.
-2. Persistence choice and migration strategy (current persisted job state needs source audit).
-3. Anonymous session lifecycle and public-run retention/visibility.
-4. Private GitHub credential flow: user access token versus installation token by operation.
-5. Revocation behavior for already-created private runs and artifacts.
-6. Whether/when measured demand justifies more than one active pipeline process.
-7. Whether API-backed materialization is materially better than the existing Git-backed materializer (issue #36).
+## Next actions
+1. Review branch `cursor/lin-21-phase-a1-principal-identity-and-run-ownership-5161` and [EVIDENCE.md](EVIDENCE.md) E-003.
+2. Start A2 on a fresh branch only after A1 review sign-off.
 
 ## Gates
-
-- No public/private cross-principal data access.
-- No private-repository access without verified user permission plus App installation coverage.
-- No global-token fallback for private requests in multi-user mode.
-- Anonymous public execution requires no GitHub login, App installation or supplied token.
-- A process restart cannot silently lose or falsely complete accepted jobs.
-- Resource exhaustion or malicious repository input cannot compromise other runs or the host.
-- Local CLI and single-operator mode remain compatible.
-- Engine and report changes remain outside this workstream.
-
-## Next action
-
-Perform T0 as a read-only source audit on current main; do not implement, deploy, dispatch workflows or publish images during that audit.
+- No cross-principal run/result/source/artifact/MCP disclosure.
+- Authorization precedes queue lookup, discovery, and filesystem artifact access.
+- Legacy/orphan data is not exposed to anonymous principals in multi mode.
+- Existing local/operator behavior remains compatible.
+- Public admission and no ambient credentials in multi mode are A2 gates.
+- End-to-end REST/MCP and anonymous public path are A3 gates.

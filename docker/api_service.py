@@ -11,6 +11,17 @@ from pathlib import Path
 from typing import Callable
 
 import github_source
+from access_policy import (
+    AuthMode,
+    PolicyError,
+    Principal,
+    RequestContext,
+    ResolvedPrincipal,
+    authorize_run_access,
+    auth_mode,
+    resolve_principal,
+    run_visible_to_principal,
+)
 from rate_limit import TokenBucketLimiter
 from semantic_report import Projection, ProjectionError
 from repo_git import safe_repo_relative_path, validate_sha_label
@@ -92,6 +103,40 @@ class ApiService:
         self.max_output_bytes = max_output_bytes if max_output_bytes is not None else _env_int(
             "DIFFMAGIC_MCP_MAX_OUTPUT_BYTES", 1_048_576, minimum=1024
         )
+        self.config.validate_startup()
+        self._request_ctx: RequestContext | None = None
+        self._resolved: ResolvedPrincipal | None = None
+
+    def bind_request(self, ctx: RequestContext, *, allow_mint: bool = False) -> ResolvedPrincipal:
+        self._request_ctx = ctx
+        try:
+            self._resolved = resolve_principal(self.config, ctx, allow_mint=allow_mint)
+        except PolicyError as exc:
+            raise ApiError(exc.code, exc.message) from exc
+        return self._resolved
+
+    def current_principal(self) -> Principal:
+        if self._resolved is None:
+            return resolve_principal(
+                self.config,
+                RequestContext(),
+                allow_mint=False,
+            ).principal
+        return self._resolved.principal
+
+    def last_mint_metadata(self) -> tuple[str | None, int | None]:
+        if self._resolved is None or not self._resolved.newly_minted:
+            return None, None
+        return self._resolved.principal_token, self._resolved.principal_expires_at
+
+    def _authorize_run_id(self, run_id: str) -> None:
+        if not validate_run_id(run_id):
+            raise ApiError(400, "Invalid run id")
+        principal = self.current_principal()
+        try:
+            authorize_run_access(self.config, principal, run_id, self.data_root)
+        except PolicyError as exc:
+            raise ApiError(exc.code, exc.message) from exc
 
     def check_auth(self, bearer: str | None, *, for_write: bool) -> None:
         required = (
@@ -118,11 +163,26 @@ class ApiService:
         commit: str = "",
         client_key: str = "api",
     ) -> dict:
+        if self._resolved is None:
+            self.bind_request(RequestContext(), allow_mint=False)
+        principal = self.current_principal()
         self.check_rate_limit(client_key)
         if self.queue is None or not self.queue.posts_enabled():
             raise ApiError(403, "POST runs disabled (DIFFMAGIC_ALLOW_POST_RUNS=0)")
+        pid = None
+        pkind = None
+        if auth_mode(self.config) == AuthMode.MULTI and not principal.all_runs:
+            pid = principal.id
+            pkind = principal.kind.value
         try:
-            job = self.queue.enqueue(repo_url, before, after, commit=commit)
+            job = self.queue.enqueue(
+                repo_url,
+                before,
+                after,
+                commit=commit,
+                principal_id=pid,
+                principal_kind=pkind,
+            )
         except PermissionError as exc:
             raise ApiError(403, str(exc)) from exc
         except OverflowError as exc:
@@ -131,11 +191,14 @@ class ApiService:
             raise ApiError(400, str(exc)) from exc
         public = self.queue.get_public(job.id) or job.to_public()
         public["_http_status"] = 200 if public.get("cached") else 202
+        token, exp = self.last_mint_metadata()
+        if token:
+            public["principal_token"] = token
+            public["principal_expires_at"] = exp
         return public
 
     def get_run(self, run_id: str) -> dict:
-        if not validate_run_id(run_id):
-            raise ApiError(400, "Invalid run id")
+        self._authorize_run_id(run_id)
         payload = self._run_status_payload(run_id)
         if payload is None:
             raise ApiError(404, "Unknown run id")
@@ -153,6 +216,15 @@ class ApiService:
     def list_runs(self, limit: int = 50) -> list[dict]:
         limit = max(1, min(int(limit), 500))
         runs = self._list_runs()
+        principal = self.current_principal()
+        if auth_mode(self.config) == AuthMode.MULTI and not principal.all_runs:
+            runs = [
+                entry
+                for entry in runs
+                if run_visible_to_principal(
+                    self.config, principal, str(entry.get("id", "")), self.data_root
+                )
+            ]
         return runs[:limit]
 
     def get_results(self, run_id: str) -> dict:
@@ -267,8 +339,7 @@ class ApiService:
 
     def get_pipeline(self, run_id: str, tail_bytes: int = PIPELINE_LOG_TAIL_BYTES) -> dict:
         """Step timings and logs for one run (local serve viewer "Pipeline" panel)."""
-        if not validate_run_id(run_id):
-            raise ApiError(400, "Invalid run id")
+        self._authorize_run_id(run_id)
         status = self._run_status_payload(run_id)
         if status is None:
             raise ApiError(404, "Unknown run id")
@@ -394,8 +465,7 @@ class ApiService:
         hitting the whole-file cap; the returned slice never exceeds
         ``max_output_bytes``.
         """
-        if not validate_run_id(run_id):
-            raise ApiError(400, "Invalid run id")
+        self._authorize_run_id(run_id)
         try:
             rel = safe_repo_relative_path(relative_path)
         except ValueError as exc:
@@ -466,8 +536,7 @@ class ApiService:
         Raises ApiError 400/404/409 exactly like get_results so REST and MCP
         report the same failure modes.
         """
-        if not validate_run_id(run_id):
-            raise ApiError(400, "Invalid run id")
+        self._authorize_run_id(run_id)
         payload = self.get_run(run_id)
         if payload.get("status") != "done":
             raise ApiError(409, f"Run not complete (status={payload.get('status')})")
@@ -598,13 +667,17 @@ class ApiService:
             raise ApiError(400, str(exc)) from exc
 
     def config_payload(self) -> dict:
+        mode = auth_mode(self.config)
         return {
-            "mode": "local",
+            "mode": mode.value,
+            "auth_mode": mode.value,
             "schema_version": 2,
             "allow_post_runs": bool(self.queue and self.queue.posts_enabled()),
             "auth_required_post": self.config.auth_required_for_post(),
             "auth_required_get": self.config.auth_required_for_get(),
             "api_key_configured": bool(self.config.api_key),
+            "operator_key_configured": bool(self.config.api_key),
+            "principal_cookie_name": self.config.principal_cookie_name,
             "mcp_enabled": True,
         }
 
@@ -632,6 +705,7 @@ class ApiService:
         if not match:
             raise ApiError(404, "Unknown resource URI")
         run_id, kind = match.group(1), match.group(2)
+        self._authorize_run_id(run_id)
         ref = resolve_run(run_id, self.data_root)
         if ref is None:
             raise ApiError(404, "Unknown run")
@@ -646,6 +720,26 @@ class ApiService:
             raise ApiError(404, "Artifact zip missing")
         data = zip_path.read_bytes()
         return __import__("base64").b64encode(data).decode("ascii"), "application/zip+base64"
+
+    def read_source_for_run(
+        self, run_id: str, repository: str, rev: str, rel_path: str
+    ) -> tuple[bytes, str]:
+        """Authorized source read for REST ``/api/runs/.../files/``."""
+        self._authorize_run_id(run_id)
+        found = self.read_source(repository, rev, rel_path)
+        if found is None:
+            raise ApiError(404, "Source not found")
+        return found
+
+    def artifact_zip_bytes(self, run_id: str) -> bytes:
+        self._authorize_run_id(run_id)
+        ref = resolve_run(run_id, self.data_root)
+        if ref is None:
+            raise ApiError(404, "Unknown run id")
+        zip_path = artifact_zip_path(self.data_root, ref)
+        if zip_path is None or not zip_path.is_file():
+            raise ApiError(404, "Artifact zip missing")
+        return zip_path.read_bytes()
 
     def _list_runs(self) -> list[dict]:
         runs: list[dict] = []

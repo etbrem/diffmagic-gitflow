@@ -10,15 +10,33 @@ Static files under `app/` (`/`, `/viewer.html`, modules, CSS) are served as usua
 
 ## Authentication
 
-When `DIFFMAGIC_API_KEY` is set:
+`DIFFMAGIC_AUTH_MODE` selects behavior. When unset: **operator** if `DIFFMAGIC_API_KEY` is set, otherwise **local**.
+
+| Mode | Run visibility | Client credential |
+|---|---|---|
+| `local` | All runs on disk | Optional API key on `POST` when configured |
+| `operator` | All runs | API key on `POST` (and on `GET` when `DIFFMAGIC_GET_REQUIRES_API_KEY=1`) |
+| `multi` | Per anonymous principal; operator key sees all | Signed **principal token** (cookie or `Authorization: Bearer`); operator uses the API key |
+
+**Principal token contract (`multi` only):**
+
+- Requires `DIFFMAGIC_SESSION_SECRET`. TTL defaults to 30 days (`DIFFMAGIC_PRINCIPAL_TTL_SEC`).
+- A new client with **no** credential may receive a token on the first `POST /api/runs` only (also `Set-Cookie: diffmagic_principal=…`).
+- A supplied malformed, invalid, or **expired** token is rejected with `401`; the server never silently mints a replacement on that request.
+- Tokens are stateless HMAC bearers: there is no per-token revocation; losing a token loses access to that principal's runs unless you use the operator key.
+- Rotating `DIFFMAGIC_SESSION_SECRET` invalidates all outstanding principal tokens.
+- No refresh endpoint in Phase A; re-authenticate by obtaining a new principal on a later `POST` when no valid token is sent.
+- The operator API key is administrative (all runs). It is never returned in responses and must not be stored as a principal token.
+
+Legacy jobs and on-disk runs without trustworthy `principal_id` metadata are **operator-only** in `multi`.
 
 | Endpoint | Default | Override |
 |---|---|---|
-| `POST /api/runs` | Requires `Authorization: Bearer <key>` | always when key set |
-| `GET /api/*` | Public | `DIFFMAGIC_GET_REQUIRES_API_KEY=1` requires Bearer |
+| `POST /api/runs` | Mode-specific (see above) | always when key set in `local`/`operator` |
+| `GET /api/*` | Mode-specific | `DIFFMAGIC_GET_REQUIRES_API_KEY=1` in `operator` |
 | `GET /healthz` | Public | no auth |
 
-`/api/config` reports `auth_required_post`, `auth_required_get`, and `api_key_configured`.
+`/api/config` reports `auth_mode`, `auth_required_post`, `auth_required_get`, `operator_key_configured`, and `principal_cookie_name`.
 
 ## Rate limiting and queue
 

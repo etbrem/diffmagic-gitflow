@@ -21,6 +21,7 @@ from repo_git import (
     validate_sha_label,
 )
 from retention import apply_retention
+from access_policy import AuthMode, auth_mode
 from server_config import ServerConfig
 
 GITHUB_HTTPS = re.compile(
@@ -50,6 +51,8 @@ class RunJob:
     request_before: str = ""
     request_after: str = ""
     request_commit: str = ""
+    principal_id: str | None = None
+    principal_kind: str | None = None
 
     def to_public(self, log_tail: str | None = None) -> dict:
         payload = {
@@ -249,7 +252,7 @@ class RunQueue:
             commit=job.request_commit,
         )
         key = dedupe_key(job.repo, before_sha, after_sha)
-        existing = self._find_dedupe_job(key)
+        existing = self._find_dedupe_job(key, principal_id=job.principal_id)
         with self._lock:
             if existing is not None and existing.id != job.id:
                 job.status = "done"
@@ -269,7 +272,13 @@ class RunQueue:
             job.dedupe_key = key
             self._persist(job)
 
-    def _find_dedupe_job(self, key: str) -> RunJob | None:
+    def _scope_dedupe_key(self, key: str, principal_id: str | None) -> str:
+        if auth_mode(self.config) == AuthMode.MULTI and principal_id:
+            return f"{principal_id}:{key}"
+        return key
+
+    def _find_dedupe_job(self, key: str, *, principal_id: str | None = None) -> RunJob | None:
+        key = self._scope_dedupe_key(key, principal_id)
         job_id = self._dedupe_index.get(key)
         if job_id:
             job = self._jobs.get(job_id)
@@ -301,6 +310,8 @@ class RunQueue:
         after: str = "",
         *,
         commit: str = "",
+        principal_id: str | None = None,
+        principal_kind: str | None = None,
     ) -> RunJob:
         if not self.allow_post:
             raise PermissionError("POST /api/runs is disabled (DIFFMAGIC_ALLOW_POST_RUNS=0)")
@@ -321,7 +332,7 @@ class RunQueue:
             before_sha = validate_sha("before", before_v)
             after_sha = validate_sha("after", after_v)
             key = dedupe_key(repo, before_sha, after_sha)
-            existing = self._find_dedupe_job(key)
+            existing = self._find_dedupe_job(key, principal_id=principal_id)
             if existing is not None:
                 return existing
 
@@ -351,6 +362,8 @@ class RunQueue:
             request_before=before_v,
             request_after=after_v,
             request_commit=commit_v,
+            principal_id=principal_id,
+            principal_kind=principal_kind,
         )
         with self._lock:
             self._jobs[job_id] = job
@@ -471,7 +484,8 @@ class RunQueue:
                 job.finished_at = time.time()
                 job.artifact_name = artifact_name
                 if job.dedupe_key:
-                    self._dedupe_index[job.dedupe_key] = job.id
+                    scoped = self._scope_dedupe_key(job.dedupe_key, job.principal_id)
+                    self._dedupe_index[scoped] = job.id
                     self._save_dedupe_index()
                 self._persist(job)
             protect = {

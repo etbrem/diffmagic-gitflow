@@ -16,6 +16,7 @@ from urllib.parse import parse_qs, unquote, urlparse
 DOCKER_DIR = Path(__file__).resolve().parent
 if str(DOCKER_DIR) not in sys.path:
     sys.path.insert(0, str(DOCKER_DIR))
+from access_policy import RequestContext  # noqa: E402
 from api_service import ApiError, ApiService  # noqa: E402
 from mcp_http_proxy import forward_mcp_request  # noqa: E402
 from mcp_server import start_streamable_http_thread  # noqa: E402
@@ -60,19 +61,40 @@ class Handler(BaseHTTPRequestHandler):
             return auth[7:].strip()
         return None
 
+    def _principal_cookie(self) -> str | None:
+        cookie_header = self.headers.get("Cookie", "")
+        if not cookie_header:
+            return None
+        name = self.server_config.principal_cookie_name
+        for part in cookie_header.split(";"):
+            piece = part.strip()
+            if piece.startswith(f"{name}="):
+                return piece.split("=", 1)[1].strip()
+        return None
+
+    def _request_context(self) -> RequestContext:
+        return RequestContext(
+            client_ip=self._client_ip(),
+            bearer=self._bearer(),
+            principal_cookie=self._principal_cookie(),
+        )
+
+    def _json_response(self, status: int, payload: object, extra_headers: list[tuple[str, str]] | None = None) -> None:
+        body = json.dumps(payload, indent=2).encode("utf-8")
+        self.send_response(status)
+        self.send_header("Content-Type", "application/json; charset=utf-8")
+        self.send_header("Content-Length", str(len(body)))
+        if extra_headers:
+            for key, value in extra_headers:
+                self.send_header(key, value)
+        self.end_headers()
+        self.wfile.write(body)
+
     def _read_body(self) -> bytes:
         length = int(self.headers.get("Content-Length", "0"))
         if length <= 0:
             return b""
         return self.rfile.read(length)
-
-    def _json_response(self, status: int, payload: object) -> None:
-        body = json.dumps(payload, indent=2).encode("utf-8")
-        self.send_response(status)
-        self.send_header("Content-Type", "application/json; charset=utf-8")
-        self.send_header("Content-Length", str(len(body)))
-        self.end_headers()
-        self.wfile.write(body)
 
     def _redirect(self, location: str, query: str = "") -> None:
         target = location
@@ -96,11 +118,11 @@ class Handler(BaseHTTPRequestHandler):
         if self.mcp_upstream_port is None:
             self.send_error(404)
             return
-        if self.server_config.api_key:
-            token = self._bearer()
-            if not token or token != self.server_config.api_key:
-                self._json_response(401, {"error": "Unauthorized"})
-                return
+        try:
+            self.api.bind_request(self._request_context(), allow_mint=False)
+        except ApiError as exc:
+            self._handle_api_error(exc)
+            return
         body = self._read_body() if method in ("POST", "PUT", "PATCH") else None
         headers = list(self.headers.items())
         try:
@@ -132,7 +154,7 @@ class Handler(BaseHTTPRequestHandler):
             self.send_error(404)
             return
         try:
-            self.api.check_auth(self._bearer(), for_write=True)
+            self.api.bind_request(self._request_context(), allow_mint=True)
         except ApiError as exc:
             self._handle_api_error(exc)
             return
@@ -151,7 +173,19 @@ class Handler(BaseHTTPRequestHandler):
                 client_key=self._client_ip(),
             )
             status = int(result.pop("_http_status", 202))
-            self._json_response(status, result)
+            extra: list[tuple[str, str]] = []
+            token = result.get("principal_token")
+            exp = result.get("principal_expires_at")
+            if token and exp:
+                max_age = max(0, int(exp) - int(__import__("time").time()))
+                extra.append(
+                    (
+                        "Set-Cookie",
+                        f"{self.server_config.principal_cookie_name}={token}; "
+                        f"HttpOnly; Path=/; SameSite=Lax; Max-Age={max_age}",
+                    )
+                )
+            self._json_response(status, result, extra_headers=extra or None)
         except ApiError as exc:
             self._handle_api_error(exc)
         except json.JSONDecodeError as exc:
@@ -168,7 +202,7 @@ class Handler(BaseHTTPRequestHandler):
             return
         if path.startswith("/api/"):
             try:
-                self.api.check_auth(self._bearer(), for_write=False)
+                self.api.bind_request(self._request_context(), allow_mint=False)
             except ApiError as exc:
                 self._handle_api_error(exc)
                 return
@@ -205,15 +239,11 @@ class Handler(BaseHTTPRequestHandler):
             if not validate_run_id(run_id):
                 self.send_error(400)
                 return
-            ref = resolve_run(run_id, self.data_root)
-            if ref is None:
-                self.send_error(404)
+            try:
+                data = self.api.artifact_zip_bytes(run_id)
+            except ApiError as exc:
+                self._handle_api_error(exc)
                 return
-            artifact = artifact_zip_path(self.data_root, ref)
-            if artifact is None or not artifact.is_file():
-                self.send_error(404)
-                return
-            data = artifact.read_bytes()
             self.send_response(200)
             self.send_header("Content-Type", "application/zip")
             self.send_header("Content-Length", str(len(data)))
@@ -257,11 +287,11 @@ class Handler(BaseHTTPRequestHandler):
                 self.send_error(404)
                 return
             rev = validate_sha_label("ref", rev)
-            found = self.api.read_source(repository, rev, rel_path)
-            if found is None:
-                self.send_error(404)
+            try:
+                content, origin = self.api.read_source_for_run(run_id, repository, rev, rel_path)
+            except ApiError as exc:
+                self._handle_api_error(exc)
                 return
-            content, origin = found
             self.send_response(200)
             self.send_header("Content-Type", "text/plain; charset=utf-8")
             self.send_header("X-Diffmagic-Source", origin)
@@ -312,6 +342,7 @@ def main() -> None:
     parser.add_argument("--app", type=Path, required=True)
     args = parser.parse_args()
     config = ServerConfig.from_environ()
+    config.validate_startup()
     data_root = args.data.resolve()
     rate_limiter = (
         TokenBucketLimiter(rate_per_min=config.rate_limit_per_min, burst=config.rate_limit_burst)

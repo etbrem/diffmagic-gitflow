@@ -1,14 +1,9 @@
-Continue the Diffmagic Pipeline Serving Service workstream.
+# Next session — review A1, then start A2 only when approved
 
-Read README.md, PROGRESS.md and this NEXT_PROMPT first. Follow INDEX.md only for the documents needed by the assigned audit.
+**Assigned gate:** LIN-21 (Phase A1) implementation is on branch `cursor/lin-21-phase-a1-principal-identity-and-run-ownership-5161`. Review the full diff and evidence (E-003) before merging or starting A2.
 
-Scope is strictly serving the existing Diffmagic pipeline as a hosted/self-hostable service. The user is not responsible for Diffmagic itself. Do NOT work on:
-- semantic engine/Java/JDT/Difftastic correctness or stress-test failures;
-- report schema/projection, rich viewer or report UX;
-- changing pipeline behavior or output format.
+If approved to continue:
 
-Next bounded task: perform a read-only audit of current main implementation. Inspect the Docker/API/MCP source, routes, service layer, queue/worker, persisted state and restart behavior, materialization/source fetching, caches, per-run filesystem lifecycle, artifacts, auth, and deployment configuration. Verify the actual tests and distinguish code facts from docs/proposals and unverified claims.
+Read [README.md](README.md), [PROGRESS.md](PROGRESS.md), [PHASE_A_DESIGN.md](PHASE_A_DESIGN.md) (A2 sections), and Linear [LIN-22](https://linear.app/linear-personal34/issue/LIN-22/phase-a2-public-repository-admission-and-credential-isolation).
 
-Produce a concise gap matrix with four statuses: implemented and tested; implemented but not adequately verified; missing; deliberately deferred/out of scope. Then propose the smallest phased plan to make the existing service production-hostable. Preserve public-repository anonymous access, local/single-operator compatibility, and serialized pipeline execution unless code evidence or measurements justify a change.
-
-Do not modify application code, run cloud workloads, dispatch GitHub workflows, publish images, deploy, merge or push. Documentation-only audit findings may be committed only when explicitly authorized.
+Implement **only** A2 (public repository admission, ambient Git credential isolation). Do not begin A3 integration until A2 acceptance criteria pass.

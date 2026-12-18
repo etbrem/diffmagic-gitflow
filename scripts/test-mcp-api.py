@@ -30,6 +30,7 @@ def _cfg() -> ServerConfig:
         max_repo_bytes=0,
         repo_cache="/cache",
         structured_logs=False,
+        auth_mode="operator",
     )
 
 
@@ -108,7 +109,9 @@ def test_mcp_server_http_auth() -> None:
         mcp_server._authorize(
             _FakeMCP(SimpleNamespace(headers={"authorization": "Bearer secret"})), api
         )
-        mcp_server._authorize(_FakeMCP(None), api)  # stdio
+        local_cfg = dataclasses.replace(_cfg(), api_key=None, auth_mode="local")
+        local_api = ApiService(Path(temp), local_cfg)
+        mcp_server._authorize(_FakeMCP(None), local_api)  # stdio allowed in local mode
 
 
 def test_file_ranges_and_timing() -> None:
