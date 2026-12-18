@@ -101,6 +101,10 @@ def test_local_repo_credentials_and_rewrites_are_removed():
                         "url.https://evil.example/.insteadOf", "https://github.com/"], check=True)
         subprocess.run(["git", "-C", str(repo), "config", "--local",
                         "http.https://github.com/.extraheader", "Authorization: Bearer secret"], check=True)
+        subprocess.run(["git", "-C", str(repo), "config", "--local",
+                        "http.https://github.com/.netrc", "true"], check=True)
+        subprocess.run(["git", "-C", str(repo), "config", "--local",
+                        "http.proxy", "http://user:password@proxy.example:8080"], check=True)
         env = {"PATH": os.environ.get("PATH", "/usr/bin"), "HOME": str(root),
                "DIFFMAGIC_AUTH_MODE": "multi"}
         sanitize_public_repository(repo, "https://github.com/octo/demo.git", mode="multi")
@@ -108,6 +112,8 @@ def test_local_repo_credentials_and_rewrites_are_removed():
         assert "credential" not in config
         assert "insteadof" not in config
         assert "extraheader" not in config
+        assert ".netrc" not in config
+        assert "proxy" not in config
         assert "https://user:password@" not in config
         assert "https://github.com/octo/demo.git" in config
 
