@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import sys
+import tempfile
 from email.message import Message
 from urllib import error
 from unittest import mock
