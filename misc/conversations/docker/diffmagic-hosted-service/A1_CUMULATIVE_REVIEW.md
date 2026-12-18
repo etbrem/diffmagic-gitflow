@@ -4,13 +4,13 @@
 |---|---|
 | Review base | `54175651691e33ecaeedb831a350b38d1443195e` (`main`) |
 | Code HEAD reviewed | `68ee637486169bb9e84b5a1f6f3ecbc642db4ec9` |
-| Evidence transcript commit | Same tree as code HEAD above; prior docs-only pin `47af2574a7ace5c7bb00e8231696ed174f837113` (transcript at `7c8fe4a`, no queue worker teardown) superseded by [E008-test-transcript.txt](E008-test-transcript.txt) at `68ee637` |
+| Evidence commit | `b538c2c` — committed [E008-test-transcript.txt](E008-test-transcript.txt) (`git_head` = code `68ee637` above); supersedes `47af257` / `7c8fe4a` transcript with queue thread noise. Path-count fix in this file is a later docs-only commit on the same branch. |
 | Branch | `cursor/lin-21-phase-a1-principal-identity-and-run-ownership-5161` |
 | Not inspected live | Docker image build, public-network deployment, TLS termination, real `DIFFMAGIC_DATA` archive runs |
 
 ### Review method and coverage (not a line-by-line audit of every hunk)
 
-- **Diff inventory:** Full `git diff --stat` and path list from review base through code HEAD (`25` paths in the cumulative branch diff: `docker/*`, A1 `scripts/test-*`, hosted-service docs).
+- **Diff inventory:** Full `git diff --stat` and path list from review base through code HEAD (`27` paths: ten `docker/*`, seven `scripts/*` A1 tests/fixtures, ten `misc/conversations/docker/diffmagic-hosted-service/*` docs including this report and E008 transcript).
 - **Source reviewed (read in depth, security-relevant paths):** `docker/access_policy.py`, `docker/http_credentials.py`, `docker/principal_token.py`, `docker/request_scope.py`, `docker/run_queue.py` (including load/active-list and `shutdown_and_join`), `docker/api_service.py` (principal scope, list/authorize/source/queue paths), `docker/mcp_server.py` (scope wrappers), `docker/serve.py` (handler auth + `/mcp` proxy; not every static asset route), `docker/server_config.py`.
 - **Tests reviewed (read + executed via E008):** `scripts/test-access-policy.py`, `scripts/test-a1-http-security.py`, `scripts/test-a1-concurrency.py`, `scripts/test-multi-tenant.py`, `scripts/test-mcp-api.py`, `scripts/test-mcp-multi.py`, `scripts/test-api-hardening.py`, `scripts/test-serve-pipeline.py`, `scripts/test-semantic-report.py`, `scripts/test_a1_fixtures.py` (fixture semantics only).
 - **Docs-only review:** `misc/conversations/docker/diffmagic-hosted-service/*` (EVIDENCE, PROGRESS, API cross-checks); consistency with code claims, not a second code audit.
@@ -19,7 +19,7 @@
 
 ## Scope and unrelated work
 
-The cumulative diff touches **25 paths**: ten `docker/*` implementation modules, seven A1 test scripts/fixtures, and eight hosted-service documentation files under `misc/conversations/docker/diffmagic-hosted-service/`. There is **no** ZIP planning branch change, A2 admission logic, deployment manifests, or CI workflow edits in this diff. Audit branch `cursor/hosted-service-audit-606f` is referenced in docs only.
+The cumulative diff touches **27 paths** (verified `git diff --name-only` review base → code HEAD `68ee637`): **10** `docker/*` modules (incl. `API.md`), **7** `scripts/*` A1 tests/fixtures, **10** hosted-service files under `misc/conversations/docker/diffmagic-hosted-service/` (`A1_CUMULATIVE_REVIEW.md`, `AUDIT.md`, `E008-test-transcript.txt`, `EVIDENCE.md`, `INDEX.md`, `NEXT_PROMPT`, `PHASE_A_DESIGN.md`, `PROGRESS.md`, `README.md`, `TRACKING.md`). There is **no** ZIP planning branch change, A2 admission logic, deployment manifests, or CI workflow edits in this diff. Audit branch `cursor/hosted-service-audit-606f` is referenced in docs only.
 
 ## Source — principal identity and request scope
 

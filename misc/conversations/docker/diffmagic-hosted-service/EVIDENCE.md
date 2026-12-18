@@ -172,7 +172,7 @@ Each command runs the script `main()` (not isolated definitions).
 | Date | 2026-12-18 |
 | HEAD at verification | `68ee637486169bb9e84b5a1f6f3ecbc642db4ec9` |
 | Review base | `54175651691e33ecaeedb831a350b38d1443195e` |
-| Cumulative diff | 25 files (docker serve/API/MCP/queue/policy + A1 tests + hosted-service docs); no ZIP/A2/deployment |
+| Cumulative diff | 27 paths (10 `docker/*`, 7 `scripts/*` A1 tests, 10 hosted-service docs incl. E008 transcript and cumulative review); no ZIP/A2/deployment |
 | Python | 3.12.3; venv `/tmp/dm-venv`; **mcp==1.30.0** |
 
 ### Commands executed — verbatim transcript
