@@ -39,6 +39,9 @@ def enabled() -> bool:
 
 
 def _token() -> str | None:
+    # Public multi-tenant requests must never inherit a server-wide GitHub credential.
+    if (os.environ.get("DIFFMAGIC_AUTH_MODE") or "").strip().lower() == "multi":
+        return None
     for name in ("GITHUB_TOKEN", "GH_TOKEN"):
         value = (os.environ.get(name) or "").strip()
         if value:
