@@ -157,7 +157,12 @@ def _init_bare_remote_repo(dest: Path, slug: str) -> None:
     if dest.exists():
         remove_corrupt_repo_cache(dest)
     dest.mkdir(parents=True, exist_ok=True)
-    _run_git(dest, "init")
+    mode = _git_mode_for_path(dest)
+    if mode:
+        with tempfile.TemporaryDirectory(prefix="diffmagic-empty-git-template-") as template_dir:
+            _run_git(dest, "init", f"--template={template_dir}")
+    else:
+        _run_git(dest, "init")
     try:
         _run_git(dest, "remote", "add", "origin", _git_remote_url(slug))
     except ValueError:
