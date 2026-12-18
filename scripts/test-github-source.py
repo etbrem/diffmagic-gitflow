@@ -162,6 +162,7 @@ def test_token_header() -> None:
         os.environ["GITHUB_TOKEN"] = " tok "
         headers = github_source._headers("application/vnd.github.v3+json")
         assert headers["Authorization"] == "Bearer tok", headers
+        assert "Authorization" not in github_source._headers("x", public_only=True)
         os.environ.pop("GITHUB_TOKEN")
         os.environ["GH_TOKEN"] = "alt"
         assert github_source._headers("x")["Authorization"] == "Bearer alt"
