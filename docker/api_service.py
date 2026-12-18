@@ -13,6 +13,7 @@ from typing import Callable, Iterator
 
 import github_source
 from repo_admission import AdmissionError, admit_public_repository
+from git_security import git_command, sanitized_git_environment, public_cache_root
 from request_log import log_event
 from access_policy import (
     ANONYMOUS_OWNER_KIND,
@@ -866,14 +867,21 @@ class ApiService:
         rev = validate_sha_label("ref", rev)
         safe_repo_relative_path(rel_path)
         owner, repo = repository.split("/", 1)
-        repo_dir = CACHE_ROOT / owner / repo
+        cache_root = public_cache_root(
+            self.config.repo_cache, mode=auth_mode(self.config).value
+        )
+        repo_dir = cache_root / owner / repo
         if not (repo_dir / ".git").is_dir():
             return None
+        env = sanitized_git_environment()
+        if auth_mode(self.config) == AuthMode.MULTI:
+            env["DIFFMAGIC_AUTH_MODE"] = "multi"
         result = subprocess.run(
-            ["git", "-C", str(repo_dir), "show", f"{rev}:{rel_path}"],
+            git_command(["-C", str(repo_dir), "show", f"{rev}:{rel_path}"], env=env),
             check=False,
             stdout=subprocess.PIPE,
             stderr=subprocess.PIPE,
+            env=env,
         )
         if result.returncode != 0:
             return None
