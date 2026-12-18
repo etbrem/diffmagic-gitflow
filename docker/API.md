@@ -196,6 +196,8 @@ opens this payload from the report header ("Pipeline" button).
 
 | Name | Default | Effect |
 |---|---|---|
+| `DIFFMAGIC_AUTH_MODE` | inferred (`operator` with key, else `local`) | `local`, `operator`, or `multi`; `multi` requires a session secret and enables public-only admission |
+| `DIFFMAGIC_SESSION_SECRET` | (unset) | Required in `multi`; rotating it invalidates all outstanding principal tokens |
 | `DIFFMAGIC_API_KEY` | (unset) | Bearer token for protected routes |
 | `DIFFMAGIC_GET_REQUIRES_API_KEY` | `0` | When `1` and key set, all `GET /api/*` need Bearer |
 | `DIFFMAGIC_ALLOW_POST_RUNS` | `1` | `0` disables `POST /api/runs` |
