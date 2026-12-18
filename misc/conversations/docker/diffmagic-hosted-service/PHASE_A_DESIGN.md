@@ -1,3 +1,5 @@
+> **Historical roadmap notice (2026-12-18):** This document preserves the earlier Phase A proposal, including A2 public-repository admission and later private-repository authentication. It is not the current near-term task order. GitHub login/private-repository authentication is deferred; focus next on reviewing/accepting A1 anonymous ownership, then implementing manual LHS/RHS ZIP input as specified in [ANONYMOUS_ZIP_DESIGN.md](ANONYMOUS_ZIP_DESIGN.md). Do not start A2 automatically.
+
 # Phase A implementation design (public multi-tenant MVP)
 
 **Status:** DESIGN — no implementation yet.  
@@ -202,4 +204,3 @@ The HTTP MCP authentication, every relevant tool, and both resources must be exe
 Return generic client-facing responses for unknown/private/inaccessible repositories. In server-side structured diagnostics, preserve sanitized reason codes that distinguish at least visibility denial, GitHub rate limiting, upstream outage, timeout, and malformed response. Never log credentials or sensitive response bodies.
 
 
-> **Historical roadmap notice (2026-12-18):** This document preserves the earlier Phase A proposal, including A2 public-repository admission and later private-repository authentication. It is not the current near-term task order. GitHub login/private-repository authentication is deferred; focus next on reviewing/accepting A1 anonymous ownership, then implementing manual LHS/RHS ZIP input as specified in [ANONYMOUS_ZIP_DESIGN.md](ANONYMOUS_ZIP_DESIGN.md). Do not start A2 automatically.
