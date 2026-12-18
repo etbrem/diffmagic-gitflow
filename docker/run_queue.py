@@ -24,6 +24,9 @@ from retention import apply_retention
 from access_policy import AuthMode, auth_mode, trusted_anonymous_owner
 from run_discovery import validate_run_id
 from server_config import ServerConfig
+from git_security import sanitized_git_environment, public_cache_root
+from repo_admission import AdmissionError, admit_public_repository
+from request_log import log_event
 
 GITHUB_HTTPS = re.compile(
     r"^https://github\.com/(?P<owner>[A-Za-z0-9_.-]+)/(?P<repo>[A-Za-z0-9_.-]+?)(?:\.git)?/?$",
@@ -259,7 +262,7 @@ class RunQueue:
             )
 
     def _resolve_job_shas(self, job: RunJob) -> None:
-        cache_root = Path(self.config.repo_cache)
+        cache_root = public_cache_root(self.config.repo_cache)
         log_path = Path(job.log_path) if job.log_path else self.jobs_dir / f"{job.id}.log"
         with log_path.open("ab") as log_fp:
             log_fp.write(b"\n--- resolving commit range (git) ---\n")
@@ -455,6 +458,12 @@ class RunQueue:
         out_dir = self.data_root / job.id
         log_path = Path(job.log_path) if job.log_path else self.jobs_dir / f"{job.id}.log"
         try:
+            if auth_mode(self.config) == AuthMode.MULTI:
+                try:
+                    admit_public_repository(job.repo, phase="execute")
+                except AdmissionError as exc:
+                    log_event("repository.admission.denied", phase="execute", reason=exc.reason)
+                    raise
             if job.status == "resolving":
                 try:
                     self._resolve_job_shas(job)
@@ -475,6 +484,13 @@ class RunQueue:
                 with self._lock:
                     job.status = "running"
                     self._persist(job)
+        except AdmissionError:
+            with self._lock:
+                job.status = "failed"
+                job.finished_at = time.time()
+                job.error = "Repository is not available for anonymous analysis"
+                self._persist(job)
+            return
         except Exception as exc:
             with self._lock:
                 job.status = "failed"
@@ -483,8 +499,22 @@ class RunQueue:
                 self._persist(job)
             return
 
+        if auth_mode(self.config) == AuthMode.MULTI:
+            try:
+                admit_public_repository(job.repo, phase="execute")
+            except AdmissionError as exc:
+                log_event("repository.admission.denied", phase="execute", reason=exc.reason)
+                with self._lock:
+                    job.status = "failed"
+                    job.finished_at = time.time()
+                    job.error = "Repository is not available for anonymous analysis"
+                    self._persist(job)
+                return
+
         out_dir.mkdir(parents=True, exist_ok=True)
-        env = os.environ.copy()
+        env = sanitized_git_environment(os.environ.copy())
+        env["DIFFMAGIC_AUTH_MODE"] = auth_mode(self.config).value
+        env["DIFFMAGIC_REPO_CACHE"] = str(public_cache_root(self.config.repo_cache))
         if self.config.max_repo_bytes > 0:
             env["DIFFMAGIC_MAX_REPO_BYTES"] = str(self.config.max_repo_bytes)
         cmd = [
