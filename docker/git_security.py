@@ -78,11 +78,13 @@ def sanitize_public_repository(
             or "extraheader" in lower
             or lower == "remote.origin.pushurl"
         ):
-            __import__("subprocess").run(
+            removed = subprocess.run(
                 git_command(["-C", root, "config", "--local", "--no-includes", "--unset-all", key], env=env),
                 check=False, text=True, capture_output=True, env=env,
             )
-    __import__("subprocess").run(
+            if removed.returncode != 0:
+                raise RuntimeError("Unable to remove unsafe public repository Git configuration")
+    subprocess.run(
         git_command(["-C", root, "config", "--local", "--no-includes", "remote.origin.url", expected_url], env=env),
         check=True, text=True, capture_output=True, env=env,
     )
