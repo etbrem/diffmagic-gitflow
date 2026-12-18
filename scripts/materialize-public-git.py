@@ -8,6 +8,7 @@ import os
 import re
 import shutil
 import subprocess
+import tempfile
 import sys
 from pathlib import Path, PurePosixPath
 
@@ -92,11 +93,15 @@ def ensure_clone(owner: str, repo: str, cache_root: Path) -> Path:
         if dest.exists():
             shutil.rmtree(dest)
         env = sanitized_git_environment()
-        subprocess.run(
-            git_command(["clone", "--filter=blob:none", "--template=", url, str(dest)], env=env),
-            check=True,
-            env=env,
-        )
+        with tempfile.TemporaryDirectory(prefix="diffmagic-empty-git-template-") as template_dir:
+            subprocess.run(
+                git_command([
+                    "clone", "--filter=blob:none", f"--template={template_dir}",
+                    url, str(dest),
+                ], env=env),
+                check=True,
+                env=env,
+            )
         enforce_repo_size_limit(dest, max_bytes)
     if (os.environ.get("DIFFMAGIC_AUTH_MODE") or "").strip().lower() == "multi":
         sanitize_public_repository(dest, url, mode="multi")
