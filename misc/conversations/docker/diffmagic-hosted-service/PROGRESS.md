@@ -6,7 +6,7 @@
 - Read-only audit: complete. See [AUDIT.md](AUDIT.md) and [EVIDENCE.md](EVIDENCE.md) E-001.
 - Phase A1 (LIN-21): **owner-accepted** on `cursor/lin-21-phase-a1-principal-identity-and-run-ownership-5161`; review base `54175651691e33ecaeedb831a350b38d1443195e`, code HEAD `7d1a7de5edaf1d0e486d557fcb758a7fd8ebe14e`, E-010 evidence, and final documentation snapshot `eca239034d6e2e79d1bccf14de1b60c977f1cba9`. A1 remains unmerged; accepted limitations are recorded in `A1_CUMULATIVE_REVIEW.md`.
 - Documentation branch `cursor/hosted-service-audit-606f` unchanged at `a0ce36555e257c071218a658c77fbcec0de627c3`.
-- Phase A2 (LIN-22): started on fresh branch `cursor/lin-22-phase-a2-public-repository-admission-and-credential-isolation`, created from the accepted A1 tip `eca239034d6e2e79d1bccf14de1b60c977f1cba9` so A1 interfaces are present without merging to `main`. Initial A2 implementation is committed through `8cdd4755ef4edc273a30d7eda538c63430c6b8df`; admission gates, Git environment isolation, and focused tests are added. Static review and executable test verification remain outstanding.
+- Phase A2 (LIN-22): started on fresh branch `cursor/lin-22-phase-a2-public-repository-admission-and-credential-isolation`, created from the accepted A1 tip `eca239034d6e2e79d1bccf14de1b60c977f1cba9` so A1 interfaces are present without merging to `main`. Initial A2 implementation is committed through `6b4f87140973bc9b4034f4ecff7c1033bfd6ef4f`; admission gates, Git environment isolation, and focused tests are added. Static review and executable test verification remain outstanding.
 - A3 (LIN-23): not started.
 
 ## Accepted constraints
@@ -54,7 +54,7 @@
 - [x] Added generic client-facing denial and reason-only structured server diagnostics.
 - [x] Disabled ambient GitHub token headers in multi-mode source fallback.
 - [x] Added multi-mode Git environment isolation, a separate public cache, local Git config scrubbing (credential helpers, includes, URL rewrites, extra headers, credential-bearing remotes), and pipeline/materializer environment sanitization.
-- [x] Added focused admission and Git isolation tests, including a configured credential-helper sentinel test and local/operator preservation checks.
+- [x] Added focused admission and Git isolation tests, including a configured credential-helper sentinel test, local config/remote credential scrubbing, explicit public-only source fallback, principal-scoped dedupe, and local/operator preservation checks.
 - [ ] Execute tests and independently review all Git transport/configuration paths. No test pass is claimed yet.
 
 ## Next actions
