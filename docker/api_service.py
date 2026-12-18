@@ -12,6 +12,8 @@ from pathlib import Path
 from typing import Callable, Iterator
 
 import github_source
+from repo_admission import AdmissionError, admit_public_repository
+from request_log import log_event
 from access_policy import (
     ANONYMOUS_OWNER_KIND,
     AuthMode,
@@ -173,6 +175,12 @@ class ApiService:
     ) -> dict:
         principal = self.current_principal()
         self.check_rate_limit(client_key)
+        if auth_mode(self.config) == AuthMode.MULTI:
+            try:
+                admit_public_repository(repo_url, phase="enqueue")
+            except AdmissionError as exc:
+                log_event("repository.admission.denied", phase="enqueue", reason=exc.reason)
+                raise ApiError(400, "Repository is not available for anonymous analysis") from None
         if self.queue is None or not self.queue.posts_enabled():
             raise ApiError(403, "POST runs disabled (DIFFMAGIC_ALLOW_POST_RUNS=0)")
         pid = None
