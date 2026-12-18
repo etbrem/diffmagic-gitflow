@@ -170,7 +170,7 @@ Each command runs the script `main()` (not isolated definitions).
 | Field | Value |
 |---|---|
 | Date | 2026-12-18 |
-| HEAD at verification | `7c8fe4a6e31d2e04a61ed9401bdd81319d9c4dc4` |
+| HEAD at verification | `68ee637486169bb9e84b5a1f6f3ecbc642db4ec9` |
 | Review base | `54175651691e33ecaeedb831a350b38d1443195e` |
 | Cumulative diff | 25 files (docker serve/API/MCP/queue/policy + A1 tests + hosted-service docs); no ZIP/A2/deployment |
 | Python | 3.12.3; venv `/tmp/dm-venv`; **mcp==1.30.0** |
@@ -179,7 +179,7 @@ Each command runs the script `main()` (not isolated definitions).
 
 Environment and **full stdout/stderr** for all nine E-007 scripts (including long MCP/Uvicorn logs for `test-a1-http-security.py` and the second pass inside `test-mcp-multi.py`) are committed at:
 
-**[E008-test-transcript.txt](E008-test-transcript.txt)** (`recorded_at_utc=2026-12-18T20:57:51Z`, `git_head=7c8fe4a6e31d2e04a61ed9401bdd81319d9c4dc4`).
+**[E008-test-transcript.txt](E008-test-transcript.txt)** (`recorded_at_utc=2026-12-18T21:06:12Z`, `git_head=68ee637486169bb9e84b5a1f6f3ecbc642db4ec9`). Commit `47af257` committed the prior transcript at `7c8fe4a`; that run showed an uncaught `diffmagic-run-queue` thread `FileNotFoundError` after harness temp-dir teardown. Code fix `68ee637` adds `RunQueue.shutdown_and_join` and harness cleanup; re-run transcript contains no queue thread traceback.
 
 Environment lines from that file:
 
@@ -265,4 +265,8 @@ Substantive review (source, tests, docs, compatibility, queue, REST/MCP, finding
 
 ### Parser follow-up (7c8fe4a)
 
-`_resource_error_code` (`scripts/test-a1-http-security.py`) parses embedded ApiError JSON only from nested `mcp.shared.exceptions.McpError.error.message`, not generic `Exception` text. Re-verified in the transcript above at HEAD `7c8fe4a`.
+`_resource_error_code` (`scripts/test-a1-http-security.py`) parses embedded ApiError JSON only from nested `mcp.shared.exceptions.McpError.error.message`, not generic `Exception` text. Re-verified in the transcript above at HEAD `68ee637`.
+
+### Test harness teardown (68ee637)
+
+`HttpHarness.stop()` joins the REST thread then `api.queue.shutdown_and_join()` when `allow_post_runs` started a worker. Access-policy queue tests use the same join in `finally` blocks. Not a production `serve` lifecycle change in this commit; production graceful queue stop remains a follow-up if desired.

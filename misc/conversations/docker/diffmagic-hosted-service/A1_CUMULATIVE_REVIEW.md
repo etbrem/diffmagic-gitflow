@@ -3,10 +3,19 @@
 | Field | Value |
 |---|---|
 | Review base | `54175651691e33ecaeedb831a350b38d1443195e` (`main`) |
-| HEAD reviewed | `7c8fe4a6e31d2e04a61ed9401bdd81319d9c4dc4` |
+| Code HEAD reviewed | `68ee637486169bb9e84b5a1f6f3ecbc642db4ec9` |
+| Evidence transcript commit | Same tree as code HEAD above; prior docs-only pin `47af2574a7ace5c7bb00e8231696ed174f837113` (transcript at `7c8fe4a`, no queue worker teardown) superseded by [E008-test-transcript.txt](E008-test-transcript.txt) at `68ee637` |
 | Branch | `cursor/lin-21-phase-a1-principal-identity-and-run-ownership-5161` |
-| Method | Full `git diff` stat/name list, targeted file reads, executed test transcript `E008-test-transcript.txt` |
 | Not inspected live | Docker image build, public-network deployment, TLS termination, real `DIFFMAGIC_DATA` archive runs |
+
+### Review method and coverage (not a line-by-line audit of every hunk)
+
+- **Diff inventory:** Full `git diff --stat` and path list from review base through code HEAD (`25` paths in the cumulative branch diff: `docker/*`, A1 `scripts/test-*`, hosted-service docs).
+- **Source reviewed (read in depth, security-relevant paths):** `docker/access_policy.py`, `docker/http_credentials.py`, `docker/principal_token.py`, `docker/request_scope.py`, `docker/run_queue.py` (including load/active-list and `shutdown_and_join`), `docker/api_service.py` (principal scope, list/authorize/source/queue paths), `docker/mcp_server.py` (scope wrappers), `docker/serve.py` (handler auth + `/mcp` proxy; not every static asset route), `docker/server_config.py`.
+- **Tests reviewed (read + executed via E008):** `scripts/test-access-policy.py`, `scripts/test-a1-http-security.py`, `scripts/test-a1-concurrency.py`, `scripts/test-multi-tenant.py`, `scripts/test-mcp-api.py`, `scripts/test-mcp-multi.py`, `scripts/test-api-hardening.py`, `scripts/test-serve-pipeline.py`, `scripts/test-semantic-report.py`, `scripts/test_a1_fixtures.py` (fixture semantics only).
+- **Docs-only review:** `misc/conversations/docker/diffmagic-hosted-service/*` (EVIDENCE, PROGRESS, API cross-checks); consistency with code claims, not a second code audit.
+- **Not independently traced:** Every `api_service` method and artifact edge case; full `run_queue` worker execution/`subprocess` paths in production; `serve.py` graceful shutdown wiring for `RunQueue` (new `shutdown_and_join` exists but is not hooked from `serve` in this branch); Docker/compose deploy.
+- **Execution evidence:** Verbatim nine-command transcript [E008-test-transcript.txt](E008-test-transcript.txt) at code HEAD above (Python 3.12.3, mcp 1.30.0).
 
 ## Scope and unrelated work
 
@@ -33,6 +42,8 @@ Legacy jobs without trustworthy metadata return no owner; `authorize_run_access`
 `RunQueue._load_jobs_from_disk` (`run_queue.py` ~198–211) loads a `.jobs/*.json` file only when `validate_run_id(path.stem)` and `job.id == path.stem`, preventing a mismatched filename from occupying another run’s in-memory slot.
 
 `list_active_for_principal` (~402+) filters with `trusted_anonymous_owner(self.data_root, job.id)`, re-reading the canonical `.jobs/{id}.json` rather than trusting only in-memory `principal_id` fields.
+
+`shutdown_and_join` (~240+) sets `_shutdown`, wakes the worker, and joins the `diffmagic-run-queue` thread. HTTP security harnesses and access-policy queue unit tests call this before deleting temp data dirs so workers do not race `TemporaryDirectory` cleanup (prior E008 at `7c8fe4a` showed `FileNotFoundError` in stderr while tests still exited 0).
 
 `_recover_interrupted` (~214+) marks jobs that were `running`/`resolving` at startup as **failed** (“Interrupted by server restart”). Active-listing tests use `queued` status to avoid this recovery path; operationally, a restart clears false “running” state but does not replay worker execution (pre-existing single-worker design).
 
@@ -74,7 +85,7 @@ Executed transcript with **verbatim stdout/stderr** for all nine E-007 commands:
 
 `docker/API.md` documents auth modes and principal token lifecycle. Hosted-service `EVIDENCE.md` ledger entries E-003–E-008 trace implementation and verification history. `PROGRESS.md` / `NEXT_PROMPT` state **owner acceptance pending** and forbid A2/ZIP without sign-off.
 
-## Remaining findings (post–7c8fe4a)
+## Remaining findings (post–68ee637)
 
 | Severity | Location | Finding |
 |---|---|---|
