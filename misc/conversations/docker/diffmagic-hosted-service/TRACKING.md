@@ -17,3 +17,8 @@ Dependency graph: A1 → A2 → A3 (A3 also depends directly on A1). All phase i
 - [Conversation workspace playbook](../../../playbooks/conversations.md)
 
 Linear issue descriptions contain the detailed scope, acceptance criteria, boundaries, and relevant GitHub links. Keep this file as the compact navigation map; do not duplicate issue descriptions here.
+
+
+## Near-term scope update (2026-12-18)
+
+The immediate next feature is anonymous manual LHS/RHS ZIP input, not GitHub authentication. A1 / LIN-21 remains subject to human security review and explicit acceptance. LIN-22 / A2 (public repository admission and credential isolation) is deferred and must not be treated as the next automatic task. Create a separate ZIP-upload issue under LIN-20 after the archive/API/worker contract is finalized; do not repurpose LIN-22. See [ANONYMOUS_ZIP_DESIGN.md](ANONYMOUS_ZIP_DESIGN.md).
