@@ -53,6 +53,42 @@ def git_command(args: list[str], *, env: dict[str, str] | None = None) -> list[s
     ]
 
 
+
+def sanitize_public_repository(repo_dir: str | Path, expected_url: str) -> None:
+    """Remove credential-bearing/local rewrite config from a multi-mode cache clone."""
+    env = sanitized_git_environment()
+    if not is_multi_mode(env):
+        return
+    root = str(repo_dir)
+    listed = __import__("subprocess").run(
+        git_command(["-C", root, "config", "--local", "--no-includes", "--name-only", "--list"], env=env),
+        check=False, text=True, capture_output=True, env=env,
+    )
+    if listed.returncode != 0:
+        raise RuntimeError("Unable to inspect public repository Git configuration")
+    keys = set(listed.stdout.splitlines())
+    for key in keys:
+        lower = key.lower()
+        if (
+            lower.startswith(("credential.", "url.", "include.", "includeif."))
+            or "extraheader" in lower
+            or lower == "remote.origin.pushurl"
+        ):
+            __import__("subprocess").run(
+                git_command(["-C", root, "config", "--local", "--no-includes", "--unset-all", key], env=env),
+                check=False, text=True, capture_output=True, env=env,
+            )
+    __import__("subprocess").run(
+        git_command(["-C", root, "config", "--local", "--no-includes", "remote.origin.url", expected_url], env=env),
+        check=True, text=True, capture_output=True, env=env,
+    )
+    actual = __import__("subprocess").run(
+        git_command(["-C", root, "config", "--local", "--no-includes", "--get", "remote.origin.url"], env=env),
+        check=True, text=True, capture_output=True, env=env,
+    ).stdout.strip()
+    if actual != expected_url:
+        raise RuntimeError("Public repository remote URL failed validation")
+
 def public_cache_root(configured: str | Path, *, mode: str | None = None) -> Path:
     root = Path(configured)
     active_mode = mode or (os.environ.get("DIFFMAGIC_AUTH_MODE") or "").strip().lower()
