@@ -11,7 +11,7 @@
 
 ### Review method and coverage (not a line-by-line audit of every hunk)
 
-- **Diff inventory:** The current branch-tip comparison against the review base reports **29 changed paths**: 10 `docker/*`, 7 `scripts/*`, and 12 hosted-service documentation/evidence paths. The 12 include the E-008, E-009, and E-010 transcripts. The code review remains anchored to code HEAD `7d1a7de`; the later commits through branch tip `50c2bcd` are documentation-only.
+- **Diff inventory:** The current branch-tip comparison against the review base reports **29 changed paths**: 10 `docker/*`, 7 `scripts/*`, and 12 hosted-service documentation/evidence paths. The 12 include the E-008, E-009, and E-010 transcripts. The code review remains anchored to code HEAD `7d1a7de`; all later commits inspected in this review were documentation-only.
 - **Source reviewed (read in depth, security-relevant paths):** `docker/access_policy.py`, `docker/http_credentials.py`, `docker/principal_token.py`, `docker/request_scope.py`, `docker/run_queue.py` (including load/active-list and `shutdown_and_join`), `docker/api_service.py` (principal scope, list/authorize/source/queue paths), `docker/mcp_server.py` (scope wrappers), `docker/serve.py` (handler auth + `/mcp` proxy; not every static asset route), `docker/server_config.py`.
 - **Tests reviewed (read + executed via E010):** `scripts/test-access-policy.py` (duplicate cookies, API-key-as-cookie, **expired** token mint block), `scripts/test-a1-http-security.py` (single-field + **multi Cookie header field** REST/MCP raw HTTP, expired POST), `scripts/test-a1-concurrency.py`, `scripts/test-multi-tenant.py`, `scripts/test-mcp-api.py`, `scripts/test-mcp-multi.py`, `scripts/test-api-hardening.py`, `scripts/test-serve-pipeline.py`, `scripts/test-semantic-report.py`, `scripts/test_a1_fixtures.py` (fixture semantics only).
 - **Docs-only review:** `misc/conversations/docker/diffmagic-hosted-service/*` (EVIDENCE, PROGRESS, API cross-checks); consistency with code claims, not a second code audit.
@@ -20,7 +20,7 @@
 
 ## Scope and unrelated work
 
-The cumulative branch-tip diff against `54175651691e33ecaeedb831a350b38d1443195e` contains **29 paths**: **10** `docker/*` files (including `API.md`), **7** `scripts/*` tests/fixtures, and **12** files under `misc/conversations/docker/diffmagic-hosted-service/` (`A1_CUMULATIVE_REVIEW.md`, `AUDIT.md`, E-008/E-009/E-010 transcripts, `EVIDENCE.md`, `INDEX.md`, `NEXT_PROMPT`, `PHASE_A_DESIGN.md`, `PROGRESS.md`, `README.md`, `TRACKING.md`). A separate compare from code HEAD `7d1a7de5edaf1d0e486d557fcb758a7fd8ebe14e` to current tip `ceb6fd2c37eed8056eaa7a5d398e9a7d64eaa286` reports seven commits and seven changed paths, all documentation/evidence; no application code or tests changed after E-010. There is **no** ZIP planning branch change, A2 admission logic, deployment manifests, or CI workflow edits in the cumulative diff. Audit branch `cursor/hosted-service-audit-606f` is referenced in docs only.
+The cumulative branch-tip diff against `54175651691e33ecaeedb831a350b38d1443195e` contains **29 paths**: **10** `docker/*` files (including `API.md`), **7** `scripts/*` tests/fixtures, and **12** files under `misc/conversations/docker/diffmagic-hosted-service/` (`A1_CUMULATIVE_REVIEW.md`, `AUDIT.md`, E-008/E-009/E-010 transcripts, `EVIDENCE.md`, `INDEX.md`, `NEXT_PROMPT`, `PHASE_A_DESIGN.md`, `PROGRESS.md`, `README.md`, `TRACKING.md`). A separate compare from code HEAD `7d1a7de5edaf1d0e486d557fcb758a7fd8ebe14e` to review snapshot `50c2bcd978a061345a5c2863ed208e494357efa1` reported four commits and seven changed paths, all documentation/evidence. Additional final-reconciliation commits also touched documentation only. No application code or tests changed after E-010. There is **no** ZIP planning branch change, A2 admission logic, deployment manifests, or CI workflow edits in the cumulative diff. Audit branch `cursor/hosted-service-audit-606f` is referenced in docs only.
 
 ## Source — principal identity and request scope
 
@@ -129,7 +129,7 @@ No **medium** or **high** unresolved security issues were identified in the revi
 
 | Field | Value |
 |---|---|
-| Reviewed branch tip | `ceb6fd2c37eed8056eaa7a5d398e9a7d64eaa286` |
+| Review snapshot before final documentation reconciliation | `50c2bcd978a061345a5c2863ed208e494357efa1` |
 | Code/test HEAD | `7d1a7de5edaf1d0e486d557fcb758a7fd8ebe14e` |
 | Evidence commit | `2e22ff5b55734421180e0df0eb78479774c44818` |
 | Current base-to-tip inventory | 29 paths (10 docker, 7 scripts, 12 hosted-service docs/evidence) |
