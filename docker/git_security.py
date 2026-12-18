@@ -51,8 +51,9 @@ def git_command(args: list[str], *, env: dict[str, str] | None = None) -> list[s
     ]
 
 
-def public_cache_root(configured: str | Path) -> Path:
+def public_cache_root(configured: str | Path, *, mode: str | None = None) -> Path:
     root = Path(configured)
-    if is_multi_mode():
+    active_mode = mode or (os.environ.get("DIFFMAGIC_AUTH_MODE") or "").strip().lower()
+    if active_mode == "multi":
         return root / "multi-public"
     return root
