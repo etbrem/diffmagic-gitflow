@@ -15,6 +15,7 @@ When `DIFFMAGIC_API_KEY` is set:
 | Endpoint | Default | Override |
 |---|---|---|
 | `POST /api/runs` | Requires `Authorization: Bearer <key>` | always when key set |
+| `DELETE /api/runs/{id}` | Requires `Authorization: Bearer <key>` | always when key set |
 | `GET /api/*` | Public | `DIFFMAGIC_GET_REQUIRES_API_KEY=1` requires Bearer |
 | `GET /healthz` | Public | no auth |
 
@@ -87,6 +88,21 @@ paths:
   /api/runs/{id}:
     get:
       summary: Job or completed run status
+    delete:
+      summary: Delete one finished run (artifacts, job record, dedupe entry)
+      description: |
+        Removes the run directory, its artifact ZIP, the `.jobs` record/log and any dedupe
+        entry pointing at it, then returns `{"deleted": "<id>", "freed_bytes": N}`.
+        A run that is `queued`, `resolving` or `running` returns `409`; an unknown id
+        returns `404`. Deletion is permanent.
+      security:
+        - bearerAuth: []
+      responses:
+        "200": { description: Run deleted }
+        "400": { description: Invalid run id }
+        "401": { description: Missing or invalid API key }
+        "404": { description: Unknown run id }
+        "409": { description: Run is queued, resolving or running }
   /api/runs/{id}/pipeline:
     get:
       summary: Step timings and captured logs for one run (?tail=BYTES)

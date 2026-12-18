@@ -17,6 +17,7 @@ Thin [Model Context Protocol](https://modelcontextprotocol.io/) layer over the s
 | `list_components` | Paginated change-batch inventory; `component_kind` is `add`, `delete` or `rename`, `include_imports` |
 | `get_component` | One batch: members with relation family and before/after locations, per-side scored nodes, semantic line coverage |
 | `get_source` | Numbered source lines for a path at the run's pinned revision: `path`, `start_line`, `end_line`, `side` (`before`/`after`) |
+| `delete_run` | Delete one finished run (artifacts, job record, dedupe entry) → `{"deleted", "freed_bytes"}`; `409` while queued/resolving/running, `404` for an unknown id |
 
 ### Semantic tools (agent path)
 

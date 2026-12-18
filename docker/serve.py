@@ -157,6 +157,25 @@ class Handler(BaseHTTPRequestHandler):
         except json.JSONDecodeError as exc:
             self._handle_api_error(ApiError(400, str(exc)))
 
+    def do_DELETE(self) -> None:  # noqa: N802
+        parsed = urlparse(self.path)
+        if self._mcp_path(parsed.path):
+            self._proxy_mcp("DELETE")
+            return
+        if not parsed.path.startswith("/api/runs/"):
+            self.send_error(404)
+            return
+        try:
+            self.api.check_auth(self._bearer(), for_write=True)
+        except ApiError as exc:
+            self._handle_api_error(exc)
+            return
+        run_id = unquote(parsed.path[len("/api/runs/") :].rstrip("/"))
+        try:
+            self._json_response(200, self.api.delete_run(run_id))
+        except ApiError as exc:
+            self._handle_api_error(exc)
+
     def do_GET(self) -> None:  # noqa: N802
         parsed = urlparse(self.path)
         path = parsed.path

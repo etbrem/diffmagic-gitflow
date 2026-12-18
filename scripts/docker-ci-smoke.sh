@@ -52,6 +52,7 @@ python3 scripts/test-run-queue.py
 python3 scripts/test-repo-git-resolution.py
 python3 scripts/test-run-queue-defer.py
 python3 scripts/test-api-hardening.py
+python3 scripts/test-run-delete.py
 python3 scripts/test-mcp-api.py
 python3 scripts/test-github-source.py
 python3 scripts/test-source-fallback.py

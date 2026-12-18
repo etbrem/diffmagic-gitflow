@@ -371,6 +371,28 @@ class RunQueue:
             log_tail = read_log_tail(Path(job.log_path) if job.log_path else None)
             return job.to_public(log_tail=log_tail)
 
+    def forget(self, job_id: str) -> int:
+        """Drop one finished job's records (json, log, dedupe entries). Returns bytes freed."""
+        paths = [self.jobs_dir / f"{job_id}.json", self.jobs_dir / f"{job_id}.log"]
+        with self._lock:
+            job = self._jobs.pop(job_id, None)
+            if job is not None and job.log_path:
+                paths.append(Path(job.log_path))
+            stale = [key for key, value in self._dedupe_index.items() if value == job_id]
+            for key in stale:
+                self._dedupe_index.pop(key, None)
+            if stale:
+                self._save_dedupe_index()
+        freed = 0
+        for path in paths:
+            try:
+                if path.is_file():
+                    freed += path.stat().st_size
+                    path.unlink()
+            except OSError:
+                continue
+        return freed
+
     def list_active(self) -> list[dict]:
         with self._lock:
             out = []

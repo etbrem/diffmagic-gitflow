@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 import os
 import re
+import shutil
 import subprocess
 import time
 from pathlib import Path
@@ -195,6 +196,39 @@ class ApiService:
             "output_summaries": summaries,
             "links": links,
         }
+
+    def delete_run(self, run_id: str) -> dict:
+        """Delete one run's artifacts and job records. Refuses runs still in progress."""
+        if not validate_run_id(run_id):
+            raise ApiError(400, "Invalid run id")
+        job = self.queue.get(run_id) if self.queue is not None else None
+        if job is not None and job.status in ("queued", "resolving", "running"):
+            raise ApiError(409, f"Run is {job.status}; wait for it to finish or fail")
+        ref = resolve_run(run_id, self.data_root)
+        if ref is None and job is None:
+            raise ApiError(404, "Unknown run id")
+        targets: list[Path] = [self.data_root / run_id]
+        if ref is not None:
+            if ref.artifact_dir is not None:
+                targets.append(ref.artifact_dir)
+                # artifact.zip is written next to the artifact dir on demand
+                targets.append(ref.artifact_dir.parent / f"{ref.artifact_dir.name}.zip")
+            if ref.zip_path is not None:
+                targets.append(ref.zip_path)
+        freed = 0
+        seen: set[str] = set()
+        for path in targets:
+            key = str(path)
+            if key in seen:
+                continue
+            seen.add(key)
+            if path == self.data_root or path.name in ("", ".jobs"):
+                continue
+            freed += _path_bytes(path)
+            _remove_path(path)
+        if self.queue is not None:
+            freed += self.queue.forget(run_id)
+        return {"deleted": run_id, "freed_bytes": freed}
 
     def _run_dir(self, run_id: str) -> Path:
         """Directory holding run-level metadata (timings.json, job log)."""
@@ -744,6 +778,34 @@ class ApiService:
         if result.returncode != 0:
             return None
         return result.stdout
+
+
+def _path_bytes(path: Path) -> int:
+    if path.is_file():
+        try:
+            return path.stat().st_size
+        except OSError:
+            return 0
+    if not path.is_dir():
+        return 0
+    total = 0
+    for child in path.rglob("*"):
+        if child.is_file():
+            try:
+                total += child.stat().st_size
+            except OSError:
+                continue
+    return total
+
+
+def _remove_path(path: Path) -> None:
+    try:
+        if path.is_dir():
+            shutil.rmtree(path)
+        elif path.exists():
+            path.unlink()
+    except OSError as exc:
+        raise ApiError(500, f"Could not delete {path.name}: {exc}") from exc
 
 
 def _env_int(name: str, default: int, *, minimum: int = 0) -> int:
