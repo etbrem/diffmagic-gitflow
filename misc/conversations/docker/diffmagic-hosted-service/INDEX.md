@@ -18,6 +18,9 @@
 | Existing Docker behavior | ../diffmagic-docker/README.md and DESIGN/DECISIONS as needed |
 | Existing GitHub App POC | ../../engineering/diffmagic-gitflow/README.md and SECURITY/GITHUB_PAGES as needed |
 
+- Linear tracking and issue map: [TRACKING.md](TRACKING.md)
+- Phase A design amendments: [PHASE_A_DESIGN.md](PHASE_A_DESIGN.md) — mandatory review refinements
+
 ## Canonical ownership
 - Purpose/scope: README.md
 - Navigation: INDEX.md
