@@ -11,7 +11,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "docker"))
 
-from git_security import git_command, public_cache_root, sanitized_git_environment  # noqa: E402
+from git_security import git_command, public_cache_root, sanitized_git_environment, sanitize_public_repository  # noqa: E402
 
 
 def test_multi_environment_removes_ambient_credentials_and_git_overrides():
@@ -86,11 +86,37 @@ def test_configured_git_credential_helper_cannot_run():
         assert not marker.exists(), "ambient credential helper executed in multi mode"
 
 
+
+def test_local_repo_credentials_and_rewrites_are_removed():
+    with tempfile.TemporaryDirectory() as temp:
+        root = Path(temp)
+        repo = root / "repo"
+        subprocess.run(["git", "init", "-q", str(repo)], check=True)
+        subprocess.run(["git", "-C", str(repo), "remote", "add", "origin",
+                        "https://user:password@github.com/octo/demo.git"], check=True)
+        subprocess.run(["git", "-C", str(repo), "config", "--local", "credential.helper",
+                        "!touch " + str(root / "helper-ran")], check=True)
+        subprocess.run(["git", "-C", str(repo), "config", "--local",
+                        "url.https://evil.example/.insteadOf", "https://github.com/"], check=True)
+        subprocess.run(["git", "-C", str(repo), "config", "--local",
+                        "http.https://github.com/.extraheader", "Authorization: Bearer secret"], check=True)
+        env = {"PATH": os.environ.get("PATH", "/usr/bin"), "HOME": str(root),
+               "DIFFMAGIC_AUTH_MODE": "multi"}
+        sanitize_public_repository(repo, "https://github.com/octo/demo.git")
+        config = (repo / ".git" / "config").read_text(encoding="utf-8").lower()
+        assert "credential" not in config
+        assert "insteadof" not in config
+        assert "extraheader" not in config
+        assert "https://user:password@" not in config
+        assert "https://github.com/octo/demo.git" in config
+
+
 def main():
     test_multi_environment_removes_ambient_credentials_and_git_overrides()
     test_non_multi_environment_is_preserved()
     test_multi_cache_is_separate()
     test_configured_git_credential_helper_cannot_run()
+    test_local_repo_credentials_and_rewrites_are_removed()
     print("Git security tests passed")
 
 
