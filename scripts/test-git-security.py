@@ -1,0 +1,66 @@
+#!/usr/bin/env python3
+"""Multi-mode Git subprocess isolation tests."""
+from __future__ import annotations
+
+import os
+import sys
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT / "docker"))
+
+from git_security import git_command, public_cache_root, sanitized_git_environment  # noqa: E402
+
+
+def test_multi_environment_removes_ambient_credentials_and_git_overrides():
+    source = {
+        "PATH": "/usr/bin",
+        "HOME": "/home/operator",
+        "DIFFMAGIC_AUTH_MODE": "multi",
+        "GITHUB_TOKEN": "secret-a",
+        "GH_TOKEN": "secret-b",
+        "GIT_ASKPASS": "/tmp/askpass",
+        "SSH_ASKPASS": "/tmp/ssh-askpass",
+        "SSH_AUTH_SOCK": "/tmp/agent.sock",
+        "GIT_CONFIG_COUNT": "1",
+        "GIT_CONFIG_KEY_0": "credential.helper",
+        "GIT_CONFIG_VALUE_0": "evil-helper",
+        "GIT_DIR": "/tmp/evil.git",
+        "GIT_SSH_COMMAND": "evil-ssh",
+        "OTHER": "kept",
+    }
+    env = sanitized_git_environment(source)
+    for key in ("GITHUB_TOKEN", "GH_TOKEN", "GIT_ASKPASS", "SSH_ASKPASS",
+                "SSH_AUTH_SOCK", "GIT_CONFIG_COUNT", "GIT_CONFIG_KEY_0",
+                "GIT_CONFIG_VALUE_0", "GIT_DIR", "GIT_SSH_COMMAND"):
+        assert key not in env, key
+    assert env["GIT_CONFIG_NOSYSTEM"] == "1"
+    assert env["GIT_CONFIG_GLOBAL"] == os.devnull
+    assert env["GIT_TERMINAL_PROMPT"] == "0"
+    assert env["OTHER"] == "kept"
+    cmd = git_command(["fetch", "origin"], env=env)
+    assert cmd[:2] == ["git", "-c"]
+    assert "credential.helper=" in cmd
+    assert "core.sshCommand=/bin/false" in cmd
+
+
+def test_non_multi_environment_is_preserved():
+    source = {"PATH": "/usr/bin", "GITHUB_TOKEN": "operator-token", "DIFFMAGIC_AUTH_MODE": "operator"}
+    assert sanitized_git_environment(source) == source
+    assert git_command(["status"], env=source) == ["git", "status"]
+
+
+def test_multi_cache_is_separate():
+    assert public_cache_root("/cache/repos", mode="multi") == Path("/cache/repos/multi-public")
+    assert public_cache_root("/cache/repos", mode="operator") == Path("/cache/repos")
+
+
+def main():
+    test_multi_environment_removes_ambient_credentials_and_git_overrides()
+    test_non_multi_environment_is_preserved()
+    test_multi_cache_is_separate()
+    print("Git security tests passed")
+
+
+if __name__ == "__main__":
+    main()
