@@ -76,3 +76,14 @@ The roadmap begins with source audit and productionization of execution serving,
 **Status:** PROPOSED.
 
 Web, REST and MCP should call the same service/job layer and share authentication, authorization, quota and lifecycle behavior. Avoid separate execution implementations per interface.
+
+
+## D-016 — Defer GitHub login/private-repository authentication
+**Status:** ACCEPTED DIRECTION (I B, 2026-12-18).
+
+The immediate product is anonymous-first. GitHub OAuth, GitHub App installation, private repository access and user-account authentication are deferred. An anonymous principal/session token exists only to establish ownership of a visitor's runs and uploads; it is not a GitHub identity, login requirement or repository credential. Public Git comparisons remain unauthenticated.
+
+## D-017 — Manual LHS/RHS ZIPs are a second run input mode
+**Status:** ACCEPTED PRODUCT REQUIREMENT; implementation details remain proposed.
+
+Visitors must be able to upload two source snapshots, LHS and RHS, without logging in. The upload path must join the same run ownership, serialized queue, pipeline and result/artifact lifecycle as Git-based comparisons. A ZIP materializer should produce the existing `FILES_DIR/lhs` and `FILES_DIR/rhs` layout; the analysis pipeline remains unchanged. See [ANONYMOUS_ZIP_DESIGN.md](ANONYMOUS_ZIP_DESIGN.md) for the proposed API, security contract and open implementation details.
