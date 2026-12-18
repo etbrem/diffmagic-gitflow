@@ -92,9 +92,14 @@ class ApiService:
         if source_fetcher is not None:
             self.source_fetcher = source_fetcher
         else:
-            self.source_fetcher = (
-                github_source.fetch_file if self.config.github_fetch else None
-            )
+            if not self.config.github_fetch:
+                self.source_fetcher = None
+            elif auth_mode(self.config) == AuthMode.MULTI:
+                self.source_fetcher = lambda repository, rev, path: github_source.fetch_file(
+                    repository, rev, path, public_only=True
+                )
+            else:
+                self.source_fetcher = github_source.fetch_file
         self.queue = queue
         if self.queue is None and self.config.allow_post_runs:
             self.queue = RunQueue(self.data_root, config=self.config)
