@@ -110,3 +110,57 @@
 
 - No Docker image rebuild or public-network E2E.
 - **A1 not accepted** — awaiting human security review; do not start A2.
+
+## E-006 — A1 queue binding + MCP denial test tightening
+
+| Field | Value |
+|---|---|
+| Date | 2026-12-18 |
+| Parent commit | `f1cb0a42a9acf162885d5d339d0e0da2af3a48ae` |
+| Branch | `cursor/lin-21-phase-a1-principal-identity-and-run-ownership-5161` (follow-up commit) |
+| Python | 3.12.3; venv `/tmp/dm-venv`; **mcp==1.30.0** |
+| Method | Queue load stem/id binding; principal active list reads canonical `.jobs/{id}.json`; MCP HTTP tests require exact `404` tool denials and JSON `404` resource denials |
+
+### Commands and outcomes
+
+- `/tmp/dm-venv/bin/python scripts/test-access-policy.py` — **VERIFIED** pass (mismatched job filename cannot overwrite in-memory job or appear in `list_active_for_principal`; invalid job filenames skipped)
+- `/tmp/dm-venv/bin/python scripts/test-a1-http-security.py` — **VERIFIED** pass (REST list/get for forged queue metadata; all run-derived MCP tools assert `code==404` cross-principal; manifest+artifact resource `404`; full exercise via sidecar and REST `/mcp` with bearer+cookie)
+- `/tmp/dm-venv/bin/python scripts/test-a1-concurrency.py` — **VERIFIED** pass
+- `/tmp/dm-venv/bin/python scripts/test-multi-tenant.py` — **VERIFIED** pass
+- `/tmp/dm-venv/bin/python scripts/test-mcp-api.py` — **VERIFIED** pass
+- `/tmp/dm-venv/bin/python scripts/test-mcp-multi.py` — **VERIFIED** pass
+- `/tmp/dm-venv/bin/python scripts/test-api-hardening.py` — **VERIFIED** pass
+- `/tmp/dm-venv/bin/python scripts/test-serve-pipeline.py` — **VERIFIED** pass
+- `/tmp/dm-venv/bin/python scripts/test-semantic-report.py` — **VERIFIED** pass (real-run skip only)
+
+### Limitations
+
+- MCP Streamable HTTP may reject `Authorization: Bearer ` at the client stack; malformed Authorization is still proven on REST POST and for `Basic`/`Bearer` over MCP HTTP.
+- **A1 not accepted** — awaiting owner acceptance; do not start A2 or ZIP work.
+
+## E-007 — MCP test helper + fixture hardening; evidence alignment
+
+| Field | Value |
+|---|---|
+| Date | 2026-12-18 |
+| Parent commit | `1c843f14964893ecc95a854f04c9d152822bdcfe` |
+| Branch | `cursor/lin-21-phase-a1-principal-identity-and-run-ownership-5161` (follow-up commit) |
+| Python | 3.12.3; venv `/tmp/dm-venv`; **mcp==1.30.0** |
+
+### Commands and outcomes
+
+Each command runs the script `main()` (not isolated definitions).
+
+- `/tmp/dm-venv/bin/python scripts/test-access-policy.py` — **VERIFIED** pass; includes `test_queue_mismatched_filename_cannot_overwrite_active`, `test_queue_skips_invalid_job_filename` (registered in `main()`)
+- `/tmp/dm-venv/bin/python scripts/test-a1-http-security.py` — **VERIFIED** pass; `test_non_json_tool_error_does_not_fake_404`; foreign tool denials parse structured MCP errors and require explicit `code==404`; owner bearer success exercised per tool in `RUN_DERIVED_TOOL_CASES`; fixtures seed semantic artifacts + injected source fetcher for `get_source`
+- `/tmp/dm-venv/bin/python scripts/test-a1-concurrency.py` — **VERIFIED** pass
+- `/tmp/dm-venv/bin/python scripts/test-multi-tenant.py` — **VERIFIED** pass
+- `/tmp/dm-venv/bin/python scripts/test-mcp-api.py` — **VERIFIED** pass
+- `/tmp/dm-venv/bin/python scripts/test-mcp-multi.py` — **VERIFIED** pass (delegates to HTTP suite)
+- `/tmp/dm-venv/bin/python scripts/test-api-hardening.py` — **VERIFIED** pass
+- `/tmp/dm-venv/bin/python scripts/test-serve-pipeline.py` — **VERIFIED** pass
+- `/tmp/dm-venv/bin/python scripts/test-semantic-report.py` — **VERIFIED** pass (real-run skip only)
+
+### Limitations
+
+- **A1 not accepted** — awaiting owner acceptance.

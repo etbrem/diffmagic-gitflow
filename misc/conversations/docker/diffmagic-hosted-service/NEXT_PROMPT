@@ -1,6 +1,6 @@
 # Next session — human security review for A1 only
 
-**Gate:** LIN-21 (Phase A1) on `cursor/lin-21-phase-a1-principal-identity-and-run-ownership-5161`. Review the full diff against `main` and [EVIDENCE.md](EVIDENCE.md) **E-005** (and E-003/E-004). **A1 is not accepted yet.** Do **not** open a PR, merge, or start A2 unless the human owner explicitly approves A1 after this review.
+**Gate:** LIN-21 (Phase A1) on `cursor/lin-21-phase-a1-principal-identity-and-run-ownership-5161`. Review the full diff against `main` and [EVIDENCE.md](EVIDENCE.md) **E-007** (and E-003–E-006). **A1 is not accepted yet.** Do **not** open a PR, merge, or start A2 unless the human owner explicitly approves A1 after this review.
 
 If and only if A1 is approved:
 

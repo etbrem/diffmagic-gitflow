@@ -21,7 +21,12 @@ sys.path.insert(0, str(ROOT / "scripts"))
 
 from principal_token import mint_principal_token  # noqa: E402
 from server_config import ServerConfig  # noqa: E402
-from test_a1_fixtures import write_multi_run, write_orphan_run  # noqa: E402
+from test_a1_fixtures import (  # noqa: E402
+    FIXTURE_COMPONENT_REF,
+    FIXTURE_SOURCE_PATH,
+    write_multi_run,
+    write_orphan_run,
+)
 
 RUN_DERIVED_TOOL_CASES: tuple[tuple[str, dict], ...] = (
     ("get_run", {"run_id": "{run_id}"}),
@@ -31,9 +36,15 @@ RUN_DERIVED_TOOL_CASES: tuple[tuple[str, dict], ...] = (
     ("get_pipeline", {"run_id": "{run_id}"}),
     ("get_briefing", {"run_id": "{run_id}"}),
     ("list_components", {"run_id": "{run_id}"}),
-    ("get_component", {"run_id": "{run_id}", "ref": "root"}),
-    ("get_source", {"run_id": "{run_id}", "path": "Main.java"}),
+    ("get_component", {"run_id": "{run_id}", "ref": FIXTURE_COMPONENT_REF}),
+    ("get_source", {"run_id": "{run_id}", "path": FIXTURE_SOURCE_PATH}),
 )
+
+
+def _fixture_source_fetcher(_repository: str, _rev: str, path: str) -> bytes | None:
+    if path == FIXTURE_SOURCE_PATH:
+        return b"class Main {}\n"
+    return None
 
 
 def load_serve():
@@ -72,14 +83,20 @@ def multi_cfg(secret: str = "http-a1-secret") -> ServerConfig:
 
 
 class HttpHarness:
-    def __init__(self, data: Path, config: ServerConfig) -> None:
+    def __init__(
+        self,
+        data: Path,
+        config: ServerConfig,
+        *,
+        source_fetcher=_fixture_source_fetcher,
+    ) -> None:
         serve = load_serve()
         self.serve = serve
         self.data = data
         self.config = config
         self.rest_port = free_port()
         self.mcp_port = free_port()
-        self.api = serve.ApiService(data, config)
+        self.api = serve.ApiService(data, config, source_fetcher=source_fetcher)
         serve.Handler.data_root = data
         serve.Handler.app_root = (ROOT / "app").resolve()
         serve.Handler.server_config = config
@@ -130,14 +147,74 @@ def _tool_args(template: dict, run_id: str) -> dict:
     }
 
 
-def _tool_payload(result) -> dict:  # noqa: ANN001
-    if not result.content:
-        return {"code": 500, "error": "empty tool result"}
-    text = result.content[0].text or ""
+def _parse_mcp_tool_json(text: str, *, error: bool) -> dict:
     try:
-        return json.loads(text)
+        parsed = json.loads(text)
+        if isinstance(parsed, dict):
+            if error and "code" not in parsed:
+                raise AssertionError(f"MCP tool error JSON missing code: {text[:300]!r}")
+            return parsed
     except json.JSONDecodeError:
-        return {"code": 404 if getattr(result, "isError", False) else 200, "error": text}
+        if not error:
+            raise AssertionError(f"expected JSON MCP tool payload, got {text[:300]!r}") from None
+    if error and text.startswith("Error executing tool ") and ": " in text:
+        tail = text.split(": ", 1)[1].strip()
+        try:
+            nested = json.loads(tail)
+        except json.JSONDecodeError as exc:
+            raise AssertionError(f"unrecognized MCP tool error payload: {text[:300]!r}") from exc
+        if not isinstance(nested, dict) or "code" not in nested:
+            raise AssertionError(f"MCP tool error JSON missing code: {tail[:300]!r}")
+        return nested
+    raise AssertionError(f"unrecognized MCP tool payload: {text[:300]!r}")
+
+
+def _tool_payload_json(result, *, expect_error: bool) -> dict:  # noqa: ANN001
+    assert bool(getattr(result, "isError", False)) == expect_error, result
+    assert result.content, "empty MCP tool content"
+    text = result.content[0].text or ""
+    return _parse_mcp_tool_json(text, error=expect_error)
+
+
+def _assert_owner_tool_success(tool: str, payload: dict, run_id: str) -> None:
+    if tool == "get_run":
+        assert payload.get("id") == run_id, payload
+    elif tool == "wait_for_run":
+        assert payload.get("status") == "done", payload
+    elif tool == "get_results":
+        assert "output_summaries" in payload, payload
+    elif tool == "get_file":
+        assert payload.get("encoding") == "utf-8" or "content" in payload, payload
+    elif tool == "get_pipeline":
+        assert payload.get("timings_available") is True or payload.get("steps"), payload
+    elif tool == "get_briefing":
+        assert "counts" in payload or "highlights" in payload, payload
+    elif tool == "list_components":
+        items = payload.get("items")
+        assert isinstance(items, list) and items, payload
+    elif tool == "get_component":
+        assert payload.get("ref") == FIXTURE_COMPONENT_REF, payload
+    elif tool == "get_source":
+        assert payload.get("path") == FIXTURE_SOURCE_PATH and payload.get("lines"), payload
+    else:
+        raise AssertionError(f"no owner success rule for {tool!r}")
+
+
+def test_non_json_tool_error_does_not_fake_404() -> None:
+    class _Block:
+        def __init__(self, text: str) -> None:
+            self.text = text
+
+    class _Result:
+        isError = True
+        content = [_Block("plain transport failure not json")]
+
+    try:
+        _parse_mcp_tool_json(_Result.content[0].text, error=True)
+        raise AssertionError("expected parse failure")
+    except AssertionError as exc:
+        assert "unrecognized MCP tool" in str(exc)
+        assert "404" not in str(exc)
 
 
 def _assert_auth_error_payload(payload: dict, *, code: int) -> None:
@@ -205,8 +282,7 @@ async def _assert_tool_denied_404(
     url: str, headers: dict[str, str], tool: str, args: dict
 ) -> None:
     result = await _mcp_tool(url, headers, tool, args)
-    payload = _tool_payload(result)
-    assert result.isError, (tool, payload)
+    payload = _tool_payload_json(result, expect_error=True)
     assert payload.get("code") == 404, (tool, payload)
 
 
@@ -242,7 +318,7 @@ def test_queue_forged_job_not_in_rest_list() -> None:
             "repo": "acme/demo",
             "before": "a" * 40,
             "after": "b" * 40,
-            "status": "running",
+            "status": "queued",
             "created_at": 1.0,
             "principal_id": victim,
             "principal_kind": "anonymous",
@@ -344,23 +420,15 @@ async def _mcp_exercise_cross_principal(
     cookie_headers: dict[str, str],
 ) -> None:
     for tool, arg_template in RUN_DERIVED_TOOL_CASES:
-        await _assert_tool_denied_404(
-            url, foreign_headers, tool, _tool_args(arg_template, owner_run)
-        )
+        args = _tool_args(arg_template, owner_run)
+        await _assert_tool_denied_404(url, foreign_headers, tool, args)
+        owner_result = await _mcp_tool(url, owner_headers, tool, args)
+        owner_payload = _tool_payload_json(owner_result, expect_error=False)
+        _assert_owner_tool_success(tool, owner_payload, owner_run)
 
-    owner_run_payload = _tool_payload(
-        await _mcp_tool(url, owner_headers, "get_run", {"run_id": owner_run})
-    )
-    assert owner_run_payload.get("id") == owner_run, owner_run_payload
-    owner_wait = _tool_payload(
-        await _mcp_tool(
-            url, owner_headers, "wait_for_run", {"run_id": owner_run, "timeout_sec": 1}
-        )
-    )
-    assert owner_wait.get("status") == "done", owner_wait
-
-    cookie_run = _tool_payload(
-        await _mcp_tool(url, cookie_headers, "get_run", {"run_id": owner_run})
+    cookie_run = _tool_payload_json(
+        await _mcp_tool(url, cookie_headers, "get_run", {"run_id": owner_run}),
+        expect_error=False,
     )
     assert cookie_run.get("id") == owner_run, cookie_run
 
@@ -422,8 +490,7 @@ def test_streamable_mcp_tools_and_resources() -> None:
                     "get_run",
                     {"run_id": run_a},
                 )
-                payload = _tool_payload(result)
-                assert result.isError, (auth, payload)
+                payload = _tool_payload_json(result, expect_error=True)
                 _assert_auth_error_payload(payload, code=401)
             # Empty bearer is rejected on REST POST; HTTP clients may refuse the header outright.
 
@@ -461,6 +528,7 @@ def test_mcp_through_rest_proxy() -> None:
 
 
 def main() -> None:
+    test_non_json_tool_error_does_not_fake_404()
     test_post_malformed_authorization_does_not_mint()
     test_queue_forged_job_not_in_rest_list()
     test_rest_cross_principal_and_source_order()

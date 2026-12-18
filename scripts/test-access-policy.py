@@ -182,7 +182,7 @@ def test_malformed_authorization_header_rejects_mint() -> None:
 
 
 def _minimal_job_record(
-    run_id: str, principal_id: str, *, status: str = "running", principal_kind: str = "anonymous"
+    run_id: str, principal_id: str, *, status: str = "queued", principal_kind: str = "anonymous"
 ) -> dict:
     return {
         "id": run_id,
@@ -360,6 +360,8 @@ def main() -> None:
     test_invalid_auth_mode_fails_startup()
     test_malformed_authorization_header_rejects_mint()
     test_queue_active_ignores_wrong_principal_kind()
+    test_queue_mismatched_filename_cannot_overwrite_active()
+    test_queue_skips_invalid_job_filename()
     test_forged_job_filename_not_listed()
     print("access policy tests passed")
 
