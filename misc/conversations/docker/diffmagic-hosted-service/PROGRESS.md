@@ -47,6 +47,16 @@
 - [x] Owner review F-02 — multi `Cookie` header fields + expired-token regressions; E-010 transcript — **not acceptance**.
 - [x] **Owner acceptance** — explicitly approved by the owner in this conversation on 2026-12-19; acceptance applies to the reviewed A1 scope and documented limitations. No PR or merge is implied.
 
+## Phase A2 initial implementation (not yet validated)
+
+- [x] Added unauthenticated GitHub metadata admission with redirect rejection, bounded response size, timeout, strict public visibility classification, and sanitized failure reasons.
+- [x] Enforced admission before enqueue; worker checks again before SHA resolution and immediately before pipeline launch.
+- [x] Added generic client-facing denial and reason-only structured server diagnostics.
+- [x] Disabled ambient GitHub token headers in multi-mode source fallback.
+- [x] Added multi-mode Git environment isolation, a separate public cache, local Git config scrubbing (credential helpers, includes, URL rewrites, extra headers, credential-bearing remotes), and pipeline/materializer environment sanitization.
+- [x] Added focused admission and Git isolation tests, including a configured credential-helper sentinel test and local/operator preservation checks.
+- [ ] Execute tests and independently review all Git transport/configuration paths. No test pass is claimed yet.
+
 ## Next actions
 1. Independently review the cumulative A2 diff, especially Git config precedence, cache isolation, source fallback, and every subprocess path.
 2. Run the new admission/Git isolation tests plus existing source, queue, API, multi-tenant, and MCP suites in a local checkout; fix all failures and record exact evidence.
