@@ -39,7 +39,7 @@ from run_discovery import (
     resolve_run,
     validate_run_id,
 )
-from run_queue import RunQueue
+from run_queue import RunQueue, normalize_run_request
 from server_config import ServerConfig
 
 CACHE_ROOT = Path(os.environ.get("DIFFMAGIC_REPO_CACHE", "/cache/repos"))
@@ -178,10 +178,15 @@ class ApiService:
         self.check_rate_limit(client_key)
         if auth_mode(self.config) == AuthMode.MULTI:
             try:
-                admit_public_repository(repo_url, phase="enqueue")
+                normalized_repo = normalize_run_request(
+                    repo_url, before, after, commit=commit
+                )[0]
+                admit_public_repository(normalized_repo, phase="enqueue")
             except AdmissionError as exc:
                 log_event("repository.admission.denied", phase="enqueue", reason=exc.reason)
                 raise ApiError(400, "Repository is not available for anonymous analysis") from None
+            except ValueError as exc:
+                raise ApiError(400, str(exc)) from exc
         if self.queue is None or not self.queue.posts_enabled():
             raise ApiError(403, "POST runs disabled (DIFFMAGIC_ALLOW_POST_RUNS=0)")
         pid = None
