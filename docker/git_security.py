@@ -19,10 +19,12 @@ def is_multi_mode(environ: dict[str, str] | None = None) -> bool:
     return (env.get("DIFFMAGIC_AUTH_MODE") or "").strip().lower() == "multi"
 
 
-def sanitized_git_environment(base: dict[str, str] | None = None) -> dict[str, str]:
+def sanitized_git_environment(
+    base: dict[str, str] | None = None, *, mode: str | None = None
+) -> dict[str, str]:
     """Return a public-only Git environment that cannot consult ambient credentials."""
     env = dict(os.environ if base is None else base)
-    if not is_multi_mode(env):
+    if not is_multi_mode(env) and (mode or "").strip().lower() != "multi":
         return env
     for key in list(env):
         if key in _SECRET_ENV or key.startswith("GIT_"):
