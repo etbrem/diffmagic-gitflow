@@ -4,7 +4,7 @@
 
 **Repository:** `etbrem/diffmagic-gitflow`  
 **Branch:** `cursor/lin-22-phase-a2-public-repository-admission-and-credential-isolation`  
-**A2 current implementation snapshot:** see the branch tip; initial implementation was committed through `facf7fa09b6a8db5f5a5a37fee1b241cc6472fe7` before the final doc reconciliation.
+**A2 current implementation snapshot:** see the branch tip; initial implementation was committed through `6b4f87140973bc9b4034f4ecff7c1033bfd6ef4f` before the final doc reconciliation.
 
 ## Objective
 
@@ -20,7 +20,7 @@ Read [PROGRESS.md](PROGRESS.md), [PHASE_A_DESIGN.md](PHASE_A_DESIGN.md) (includi
 - `docker/git_security.py`: Git environment and local repository config isolation.
 - `docker/repo_git.py`, `scripts/materialize-public-git.py`: all clone/fetch/show paths and separate cache behavior.
 - `docker/github_source.py`: no global token in multi mode.
-- `scripts/test-repo-admission.py`, `scripts/test-git-security.py`, `scripts/test-github-source.py`: new and extended tests.
+- `scripts/test-repo-admission.py`, `scripts/test-git-security.py`, `scripts/test-github-source.py`, `scripts/test-source-fallback.py`, `scripts/test-run-queue.py`: new and extended tests.
 
 ## Required next steps
 
