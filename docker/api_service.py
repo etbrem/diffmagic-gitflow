@@ -176,6 +176,8 @@ class ApiService:
     ) -> dict:
         principal = self.current_principal()
         self.check_rate_limit(client_key)
+        if self.queue is None or not self.queue.posts_enabled():
+            raise ApiError(403, "POST runs disabled (DIFFMAGIC_ALLOW_POST_RUNS=0)")
         if auth_mode(self.config) == AuthMode.MULTI:
             try:
                 normalized_repo = normalize_run_request(
@@ -187,8 +189,6 @@ class ApiService:
                 raise ApiError(400, "Repository is not available for anonymous analysis") from None
             except ValueError as exc:
                 raise ApiError(400, str(exc)) from exc
-        if self.queue is None or not self.queue.posts_enabled():
-            raise ApiError(403, "POST runs disabled (DIFFMAGIC_ALLOW_POST_RUNS=0)")
         pid = None
         pkind = None
         if auth_mode(self.config) == AuthMode.MULTI and not principal.all_runs:
