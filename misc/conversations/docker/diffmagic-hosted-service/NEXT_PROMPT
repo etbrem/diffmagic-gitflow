@@ -1,9 +1,45 @@
-# Next session — human security review for A1 only
+# Next session — A1 security review, then anonymous ZIP input
 
-**Gate:** LIN-21 (Phase A1) on `cursor/lin-21-phase-a1-principal-identity-and-run-ownership-5161`. Review the full diff against `main` and [EVIDENCE.md](EVIDENCE.md) **E-005** (and E-003/E-004). **A1 is not accepted yet.** Do **not** open a PR, merge, or start A2 unless the human owner explicitly approves A1 after this review.
+You are continuing the Diffmagic hosted-service work in `etbrem/diffmagic-gitflow`.
 
-If and only if A1 is approved:
+## Product direction
 
-Read [README.md](README.md), [PROGRESS.md](PROGRESS.md), [PHASE_A_DESIGN.md](PHASE_A_DESIGN.md) (A2 sections), and Linear [LIN-22](https://linear.app/linear-personal34/issue/LIN-22/phase-a2-public-repository-admission-and-credential-isolation).
+The near-term goal is **anonymous sessions plus manual LHS/RHS source ZIP upload**, alongside the existing public Git comparison path. GitHub OAuth, GitHub App, private-repository access and account login are deferred. The anonymous principal token is only a run-ownership/session credential; it is not GitHub authentication.
 
-Implement **only** A2 on a fresh branch.
+Canonical design: [ANONYMOUS_ZIP_DESIGN.md](ANONYMOUS_ZIP_DESIGN.md).
+
+## Bootstrap
+
+1. Read [README.md](README.md), [PROGRESS.md](PROGRESS.md), this file and [INDEX.md](INDEX.md).
+2. Read [ANONYMOUS_ZIP_DESIGN.md](ANONYMOUS_ZIP_DESIGN.md).
+3. Read [EVIDENCE.md](EVIDENCE.md) E-005 and the relevant A1 design/audit sections.
+4. Read the full Linear LIN-21 issue and inspect the actual current GitHub refs/source; do not rely on this prompt as proof of current HEAD.
+
+## Gate 1 — A1 review
+
+A1 is on `cursor/lin-21-phase-a1-principal-identity-and-run-ownership-5161`, last reported at `f1cb0a42a9acf162885d5d339d0e0da2af3a48ae`. Verify live branch HEAD and inspect the complete cumulative diff against its intended base. Independently review the token/session lifecycle, request-scoped identity, credential parsing, ownership metadata, authorization-before-lookup/open ordering, all REST routes, every run-derived MCP tool and both resources, plus the actual `/mcp` proxy path and E-005 tests.
+
+**Do not self-approve A1.** Report findings and stop for explicit owner acceptance if any remain. Do not open a PR, merge, or start A2.
+
+## Gate 2 — ZIP input implementation (only after A1 is explicitly accepted)
+
+After acceptance, create a fresh implementation branch from the agreed current base. Implement only the manual LHS/RHS ZIP input feature described in [ANONYMOUS_ZIP_DESIGN.md](ANONYMOUS_ZIP_DESIGN.md).
+
+Before coding:
+- Inspect current source and tests for multipart/body parsing, request-size limits, queue input persistence, worker invocation, CLI orchestration and artifact packaging.
+- Confirm the pipeline contract: `scripts/diffmagic-pipeline.sh` requires `FILES_DIR/lhs` and `FILES_DIR/rhs`; Git input currently creates them via `scripts/materialize-public-git.py`.
+- Finalize archive-root semantics, compressed/expanded size limits, entry count/ratio/path limits, duplicate/symlink/special-file policy, atomic pair staging, cleanup and restart/retry behavior.
+- Create a dedicated Linear issue under LIN-20 for ZIP uploads; do not repurpose LIN-22, which is the deferred A2 public-repository admission/credential-isolation issue.
+
+Implementation requirements:
+- Keep existing JSON Git `POST /api/runs` behavior unchanged.
+- Add a two-file LHS/RHS ZIP input path; stream uploads rather than buffering them in memory.
+- Validate both archives and stage the pair atomically before queueing.
+- Persist only server-generated upload references and safe metadata in job records; never trust client paths.
+- Add a ZIP materializer that produces the exact existing `FILES_DIR/lhs` and `FILES_DIR/rhs` layout, then reuses the existing pipeline/package/result path.
+- Preserve anonymous principal ownership and authorize every run/upload/result/artifact access consistently.
+- Keep the existing serialized queue. No engine, semantic/report schema, viewer redesign, Docker deployment or multi-worker changes.
+- Add real HTTP upload tests, adversarial ZIP tests, cross-principal tests, cleanup/restart tests and Git regression tests.
+- Update EVIDENCE with exact environment, versions, commands, outcomes and limitations; update PROGRESS and replace NEXT_PROMPT.
+
+Stop after the bounded implementation and full-diff review. Do not deploy or release.
