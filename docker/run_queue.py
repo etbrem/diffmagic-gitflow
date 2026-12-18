@@ -262,7 +262,7 @@ class RunQueue:
             )
 
     def _resolve_job_shas(self, job: RunJob) -> None:
-        cache_root = public_cache_root(self.config.repo_cache)
+        cache_root = public_cache_root(self.config.repo_cache, mode=auth_mode(self.config).value)
         log_path = Path(job.log_path) if job.log_path else self.jobs_dir / f"{job.id}.log"
         with log_path.open("ab") as log_fp:
             log_fp.write(b"\n--- resolving commit range (git) ---\n")
