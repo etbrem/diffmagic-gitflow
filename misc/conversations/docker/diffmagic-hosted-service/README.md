@@ -1,30 +1,36 @@
-# Diffmagic Hosted Service: Anonymous Public + Authenticated Private Repositories
+# Diffmagic Hosted Service: Anonymous Sessions and Manual ZIP Inputs
 
 ## Purpose
-Design optional multi-user support for the Docker-hosted Diffmagic API, viewer and MCP service while preserving anonymous use of public GitHub repositories.
+Build a self-contained hosted Diffmagic service where visitors can compare public Git revisions or upload two source snapshots (LHS and RHS ZIPs), without creating accounts or logging in.
 
-## Core requirement
-**Anyone can use Diffmagic on a public GitHub repository without signing in.** GitHub authentication is optional, not a prerequisite. Anonymous visitors can submit and inspect their own public-repository runs. Sign-in and GitHub App installation are required only for private-repository access and account-scoped features.
+The service assigns each visitor an anonymous principal/session for run ownership. This session credential is not a GitHub identity and does not grant access to private repositories.
 
-A signed-in user's public-repository request may still use the unauthenticated public path. Do not force public requests through OAuth merely because the service supports accounts.
+## Accepted near-term scope
+- Anonymous session identity and per-principal run/result/artifact/source/MCP ownership.
+- Preserve the existing public Git repository + revision input.
+- Add manual LHS + RHS source ZIP upload as a second input mode.
+- Route both input modes through the same serialized queue, existing materialization layout, Diffmagic pipeline and result/artifact lifecycle.
+- Add the minimum browser UI needed to choose and submit either input mode.
+- Keep the service self-contained; no external auth/database service.
 
-## Scope
-- Phase A: anonymous public-repository execution and per-principal run/artifact/source/MCP isolation.
-- Phase A: server-side public-repository admission and ambient Git credential isolation in multi mode.
-- Preserve compatibility with local and single-operator deployments.
-- Later phase (not Phase A): GitHub App sign-in and repository authorization for private repositories.
-- Quotas, cache isolation and retention as required by the serving-layer security model.
+## Deferred
+- GitHub OAuth, GitHub App, private repository access and user-account authentication.
+- Public repository admission / ambient Git credential isolation work currently described as A2. Revisit separately if public-Git hosting remains in the near-term product scope.
+- External identity/database services, distributed workers, multi-worker execution, Docker deployment redesign, engine/pipeline/report/viewer redesign.
 
-## Out of scope
-No semantic-pipeline changes, no requirement for distributed execution, no authentication wall for public repositories, and no implementation in this documentation task.
+## Canonical documents
+- [INDEX.md](INDEX.md) — navigation and task profiles.
+- [PROGRESS.md](PROGRESS.md) — current state and gates.
+- [NEXT_PROMPT](NEXT_PROMPT) — fresh session handoff.
+- [ANONYMOUS_ZIP_DESIGN.md](ANONYMOUS_ZIP_DESIGN.md) — current ZIP input design and acceptance criteria.
+- [DECISIONS.md](DECISIONS.md) — accepted decisions and proposals.
+- [ARCHITECTURE.md](ARCHITECTURE.md) — broader target architecture; private-repository sections are deferred.
+- [PHASE_A_DESIGN.md](PHASE_A_DESIGN.md) — historical Phase A plan; not the immediate roadmap.
+- [AUDIT.md](AUDIT.md) and [EVIDENCE.md](EVIDENCE.md) — source audit and implementation evidence.
+- [TRACKING.md](TRACKING.md) — existing Linear phase map.
+- [Conversation workspace playbook](../../../playbooks/conversations.md).
 
-## Entry points
-- [INDEX.md](INDEX.md), [PROGRESS.md](PROGRESS.md), [NEXT_PROMPT](NEXT_PROMPT)
-- [DECISIONS.md](DECISIONS.md), [ARCHITECTURE.md](ARCHITECTURE.md), [PHASE_A_DESIGN.md](PHASE_A_DESIGN.md)
-- [TRACKING.md](TRACKING.md) — Linear parent and phase issues
-- Existing Docker workspace: [../diffmagic-docker/README.md](../diffmagic-docker/README.md)
-- Existing GitHub App/browser POC: [../../engineering/diffmagic-gitflow/README.md](../../engineering/diffmagic-gitflow/README.md)
-- [Conversation workspace playbook](../../../playbooks/conversations.md)
+## Current status
+A1 anonymous principal/run ownership is implemented on `cursor/lin-21-phase-a1-principal-identity-and-run-ownership-5161` through `f1cb0a42a9acf162885d5d339d0e0da2af3a48ae`, with E-005 evidence. It is **awaiting human security review and acceptance**; do not mark it complete, merge it, or start A2 without explicit approval.
 
-## Status
-AUDIT COMPLETE (2026-12-18, `main` @ `e3e5c15`). Serving code lives in `docker/`; anonymous **submission** works; **multi-tenant read isolation and private GitHub App auth are not implemented**. Canonical findings: [AUDIT.md](AUDIT.md). Phase A design and review refinements: [PHASE_A_DESIGN.md](PHASE_A_DESIGN.md). Phase A tracking: [TRACKING.md](TRACKING.md). Next work: [NEXT_PROMPT](NEXT_PROMPT).
+Manual LHS/RHS ZIP input is a newly accepted product direction and is documented in [ANONYMOUS_ZIP_DESIGN.md](ANONYMOUS_ZIP_DESIGN.md). It is **not implemented**. The design intentionally treats ZIP upload as an alternate materializer feeding the existing `FILES_DIR/lhs` and `FILES_DIR/rhs` pipeline contract.
