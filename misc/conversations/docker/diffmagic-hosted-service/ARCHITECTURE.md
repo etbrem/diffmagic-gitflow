@@ -1,3 +1,5 @@
+> **Near-term scope override (2026-12-18):** This document retains the broader future architecture, including authenticated private-repository flows. Those flows are deferred. The current product direction is anonymous sessions for run ownership, existing public-Git comparisons, and manual LHS/RHS source ZIP uploads. The ZIP path must converge on the existing `FILES_DIR/lhs` + `FILES_DIR/rhs` pipeline contract. See [ANONYMOUS_ZIP_DESIGN.md](ANONYMOUS_ZIP_DESIGN.md). Do not interpret the private-repository sections below as currently authorized implementation work.
+
 # Hosted-service architecture
 
 **Status:** Design proposal. Verify against current source before implementation.
@@ -160,4 +162,3 @@ Multi-user mode must not require a global GitHub token to fetch public repositor
 - Existing local and single-operator modes pass regression tests.
 
 
-> **Near-term scope override (2026-12-18):** This document retains the broader future architecture, including authenticated private-repository flows. Those flows are deferred. The current product direction is anonymous sessions for run ownership, existing public-Git comparisons, and manual LHS/RHS source ZIP uploads. The ZIP path must converge on the existing `FILES_DIR/lhs` + `FILES_DIR/rhs` pipeline contract. See [ANONYMOUS_ZIP_DESIGN.md](ANONYMOUS_ZIP_DESIGN.md). Do not interpret the private-repository sections below as currently authorized implementation work.
