@@ -1,30 +1,46 @@
 # Progress
 
-**Snapshot (2026-12-18):** Read-only source audit on `main` at `e3e5c15`. Serving layer exists in `docker/` (`serve`, `ApiService`, `RunQueue`, MCP). Public anonymous **submit** works without OAuth when no API key; **read isolation and private-repo GitHub App auth are not implemented**. See [AUDIT.md](AUDIT.md) and [EVIDENCE.md](EVIDENCE.md).
+**Snapshot (2026-12-18):** Source audit and Phase A design review are complete. The Phase A security refinements are now recorded in [PHASE_A_DESIGN.md](PHASE_A_DESIGN.md). Linear tracking is created: parent [LIN-20](https://linear.app/linear-personal34/issue/LIN-20/implement-phase-a-public-multi-tenant-hosted-service-mvp), with A1 [LIN-21](https://linear.app/linear-personal34/issue/LIN-21/phase-a1-principal-identity-and-run-ownership), A2 [LIN-22](https://linear.app/linear-personal34/issue/LIN-22/phase-a2-public-repository-admission-and-credential-isolation), and A3 [LIN-23](https://linear.app/linear-personal34/issue/LIN-23/phase-a3-security-integration-and-regression-verification).
 
-## Requirements established
-- [x] Public GitHub repositories remain usable without sign-in (submit path).
-- [x] GitHub authentication is optional; private-repository access is gated (**design only**; code is public-github-only + optional global token).
-- [x] Private access bounded by user/App grants (**not implemented**).
-- [x] Preserve local and single-operator modes (**implemented** via `DIFFMAGIC_API_KEY`).
-- [x] Multi-user support does not require parallel workers (**serialized queue verified**).
+## Current state
+- Read-only audit: complete; baseline `main` at `e3e5c1526f15ed0a45f4052efada817b0b94fbe4`. See [AUDIT.md](AUDIT.md) and [EVIDENCE.md](EVIDENCE.md).
+- Phase A architecture: reviewed and refined; no implementation yet. See [PHASE_A_DESIGN.md](PHASE_A_DESIGN.md).
+- Tracking: [TRACKING.md](TRACKING.md) is the canonical Linear issue map.
+- Current documentation branch: `cursor/hosted-service-audit-606f`; verify live HEAD before continuing.
+- No app/source code has been changed as part of this planning update.
 
-## Architecture vs implementation
-- [x] Documented target flows in [ARCHITECTURE.md](ARCHITECTURE.md).
-- [x] Reconciled with code — [AUDIT.md](AUDIT.md) gap matrix G-01–G-13.
-- [ ] Anonymous principal and ownership enforcement (G-01, G-05).
-- [ ] GitHub App private path (G-02).
-- [ ] Visibility check before enqueue (G-03).
-- [ ] Multi-user global-token policy (G-04, product decision).
+## Accepted constraints
+- Public GitHub repositories must work without sign-in, OAuth, GitHub App installation, or a supplied GitHub token.
+- Preserve local and single-operator behavior.
+- Phase A multi mode is public-repository-only; private GitHub App access is a later, separate phase.
+- Serving layer only: existing pipeline is an opaque dependency.
+- No engine, Java/JDT, Difftastic, semantic pipeline, report schema/projection, viewer UX redesign, Docker deployment redesign, or concurrency work.
+- Keep the serialized queue; no evidence currently justifies multi-worker execution.
+- No deployment or release work.
 
-## Open
-1. **Next bounded task:** Phase A in AUDIT.md — principal + ownership on list/read/MCP; regression tests; preserve operator mode.
-2. Product decisions in AUDIT.md (session shape, listing policy, token policy, revocation).
-3. Deployment target selection (self-hosted image vs managed) — ops docs only; no deploy work in-repo until authorized.
+## Phase A delivery
+1. **A1 — Principal identity and run ownership** ([LIN-21](https://linear.app/linear-personal34/issue/LIN-21/phase-a1-principal-identity-and-run-ownership)): auth modes, token lifecycle, principal propagation, centralized REST/MCP ownership checks, operator compatibility, legacy/orphan isolation.
+2. **A2 — Public repository admission and credential isolation** ([LIN-22](https://linear.app/linear-personal34/issue/LIN-22/phase-a2-public-repository-admission-and-credential-isolation)): enqueue/execute public visibility checks, fail-closed behavior, complete ambient Git credential audit/isolation, principal-scoped dedupe, sanitized diagnostics. Depends on A1.
+3. **A3 — Security integration and regression verification** ([LIN-23](https://linear.app/linear-personal34/issue/LIN-23/phase-a3-security-integration-and-regression-verification)): real REST + HTTP MCP tests, migration/legacy/orphan coverage, public anonymous E2E, compatibility and final security review. Depends on A1 and A2.
+
+## Mandatory review refinements
+- Invalid/expired supplied principal tokens are rejected, not silently replaced. Document expiry, renewal, loss, stateless revocation limits, and secret-rotation effects.
+- Operator API key is an administrative all-runs credential, distinct from anonymous principal tokens.
+- Audit Git credential helpers, system/global/repository config, askpass, credential stores, URL credentials, rewrites, and subprocess inheritance—not just environment variables.
+- Orphaned artifact data and legacy jobs without trustworthy ownership metadata are operator-only in multi mode.
+- MCP tests must run with the declared dependency installed; skipped auth coverage is not a pass.
+- Client errors remain generic while server diagnostics retain sanitized reason codes for visibility denial, rate limit, outage, timeout, and malformed response.
+
+## Next actions
+1. Start A1 on a fresh implementation branch from the current intended base; verify repository, branch, HEAD, clean/dirty state, remotes, and the latest design.
+2. Resolve the A1 token lifecycle contract before touching implementation.
+3. Implement only A1; run focused tests including installed MCP dependency; update evidence and docs.
+4. Do not start A2 until A1's acceptance criteria pass and the integration owner reviews the diff.
 
 ## Gates
-- Private access fails closed — **required**; **not met** until Phase B.
-- No public endpoint exposes another principal's data — **not met** today (`list_runs`, run id reads).
-- No implicit global-token fallback in multi-user mode — **not met** while `github_source._token()` is unconditional.
-- Regression: anonymous public execution without token/OAuth — **met for submit**; **not met for tenant isolation**.
-- Design/implementation: do not change Diffmagic engine or report semantics in serving tasks.
+- No cross-principal run/result/source/artifact/MCP disclosure.
+- Authorization precedes queue lookup, discovery, and filesystem artifact access.
+- Legacy/orphan data is not exposed to anonymous principals in multi mode.
+- Existing local/operator behavior remains compatible.
+- Public admission and no ambient credentials in multi mode are A2 gates.
+- End-to-end REST/MCP and anonymous public path are A3 gates.
