@@ -54,8 +54,6 @@ def _cfg(cache: Path, *, github_fetch: bool = True) -> ServerConfig:
 
 
 def _git_repo(cache: Path) -> str:
-    # git_show_file reads the module-level CACHE_ROOT, not config.repo_cache.
-    api_service.CACHE_ROOT = cache
     repo = cache / REPO
     (repo / "src").mkdir(parents=True)
     (repo / SRC).write_text("// line 1\n// line 2\nclass A {}\n", encoding="utf-8")
