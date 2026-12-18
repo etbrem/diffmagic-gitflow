@@ -16,11 +16,14 @@ import tempfile
 import threading
 from http.client import HTTPConnection
 from pathlib import Path
+from unittest import mock
+from dataclasses import replace
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "docker"))
 
 import api_service  # noqa: E402
+import github_source  # noqa: E402
 import serve  # noqa: E402
 from api_service import ApiError, ApiService  # noqa: E402
 from server_config import ServerConfig  # noqa: E402
@@ -210,8 +213,23 @@ def test_viewer_files_route() -> None:
             server.shutdown()
 
 
+
+def test_multi_mode_source_fallback_forces_public_only():
+    with tempfile.TemporaryDirectory() as temp:
+        root = Path(temp)
+        cache = root / "cache"
+        data = root / "data"
+        data.mkdir()
+        cfg = replace(_cfg(cache), auth_mode="multi", session_secret="test-secret")
+        api = ApiService(data, cfg)
+        with mock.patch.object(api_service.github_source, "fetch_file", return_value=GITHUB_BODY) as fetch:
+            assert api.source_fetcher(REPO, "a" * 40, SRC) == GITHUB_BODY
+            fetch.assert_called_once_with(REPO, "a" * 40, SRC, public_only=True)
+
+
 def main() -> None:
     test_read_source()
+    test_multi_mode_source_fallback_forces_public_only()
     test_get_source_context_origin()
     test_viewer_files_route()
     print("source fallback tests passed")
