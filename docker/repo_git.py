@@ -6,6 +6,7 @@ import os
 import re
 import shutil
 import subprocess
+import tempfile
 from pathlib import Path, PurePosixPath
 from git_security import git_command, sanitized_git_environment, sanitize_public_repository
 from typing import Any
@@ -119,13 +120,17 @@ def ensure_repo_clone(cache_root: Path, slug: str) -> Path:
             env = sanitized_git_environment(mode=mode)
             if mode:
                 env["DIFFMAGIC_AUTH_MODE"] = mode
-            subprocess.run(
-                git_command(["clone", "--filter=blob:none", "--template=", url, str(dest)], env=env),
-                check=True,
-                capture_output=True,
-                text=True,
-                env=env,
-            )
+            with tempfile.TemporaryDirectory(prefix="diffmagic-empty-git-template-") as template_dir:
+                subprocess.run(
+                    git_command([
+                        "clone", "--filter=blob:none", f"--template={template_dir}",
+                        url, str(dest),
+                    ], env=env),
+                    check=True,
+                    capture_output=True,
+                    text=True,
+                    env=env,
+                )
         except subprocess.CalledProcessError as exc:
             remove_corrupt_repo_cache(dest)
             detail = (exc.stderr or exc.stdout or str(exc)).strip()
