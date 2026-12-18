@@ -162,3 +162,8 @@ No new A1 security blocker was identified in the inspected paths. The remaining 
 ### Acceptance recommendation
 
 **Ready for owner acceptance**, subject to the explicit limits above. F-01 and F-02 are addressed by implementation and targeted policy/REST/MCP tests; the cumulative reviewed paths show no identified unresolved medium/high A1 security finding. This recommendation is not owner approval. **A1 remains pending explicit owner acceptance.** No PR, merge, rebase, A2, ZIP, deployment, or release action is authorized by this review.
+
+
+## Owner acceptance record
+
+**Accepted:** 2026-12-19. The repository owner explicitly replied “yes, continue” to the direct question asking whether A1 (LIN-21) was accepted as complete with the documented limitations. This records acceptance of the reviewed A1 scope and the limitations above; it does not claim that A1 was merged, deployed, or re-audited. The accepted implementation code remains at `7d1a7de5edaf1d0e486d557fcb758a7fd8ebe14e`; later A1 branch commits are documentation/evidence only. A2 proceeds on a separate fresh branch based on the accepted A1 tip.
