@@ -157,6 +157,7 @@ def test_operator_switch_disables_the_fallback() -> None:
 def test_token_header() -> None:
     previous = {name: os.environ.pop(name, None) for name in ("GITHUB_TOKEN", "GH_TOKEN", "DIFFMAGIC_AUTH_MODE")}
     try:
+        os.environ["DIFFMAGIC_AUTH_MODE"] = "operator"
         assert "Authorization" not in github_source._headers("application/vnd.github.v3+json")
         os.environ["GITHUB_TOKEN"] = " tok "
         headers = github_source._headers("application/vnd.github.v3+json")
