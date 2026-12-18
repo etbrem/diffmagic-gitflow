@@ -349,7 +349,7 @@ semantic report tests passed
 |---|---|
 | Date | 2026-12-18 |
 | Code HEAD | `7d1a7de5edaf1d0e486d557fcb758a7fd8ebe14e` (`7d1a7de`) |
-| Evidence commit | *`2e22ff5b55734421180e0df0eb78479774c44818`* |
+| Evidence commit | `2e22ff5b55734421180e0df0eb78479774c44818` — E010 transcript + doc updates |
 | Review base | `54175651691e33ecaeedb831a350b38d1443195e` |
 | Branch | `cursor/lin-21-phase-a1-principal-identity-and-run-ownership-5161` |
 | Python | 3.12.3; venv `/tmp/dm-venv`; **mcp==1.30.0** |
