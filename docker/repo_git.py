@@ -7,6 +7,7 @@ import re
 import shutil
 import subprocess
 from pathlib import Path, PurePosixPath
+from git_security import git_command, sanitized_git_environment, public_cache_root
 from typing import Any
 
 SHA_RE = re.compile(r"^[0-9a-fA-F]{40}$")
@@ -44,15 +45,17 @@ def safe_repo_relative_path(rel_path: str) -> str:
 
 def repo_dir_for_slug(cache_root: Path, slug: str) -> Path:
     owner, repo = slug.split("/", 1)
-    return cache_root / owner / repo
+    return public_cache_root(cache_root) / owner / repo
 
 
 def _run_git(repo_dir: Path, *args: str) -> str:
+    env = sanitized_git_environment()
     result = subprocess.run(
-        ["git", "-C", str(repo_dir), *args],
+        git_command(["-C", str(repo_dir), *args], env=env),
         check=False,
         text=True,
         capture_output=True,
+        env=env,
     )
     if result.returncode != 0:
         detail = (result.stderr or result.stdout or "git failed").strip()
@@ -105,11 +108,13 @@ def ensure_repo_clone(cache_root: Path, slug: str) -> Path:
     max_bytes = int(os.environ.get("DIFFMAGIC_MAX_REPO_BYTES", "0") or "0")
     if not (dest / ".git").is_dir():
         try:
+            env = sanitized_git_environment()
             subprocess.run(
-                ["git", "clone", "--filter=blob:none", url, str(dest)],
+                git_command(["clone", "--filter=blob:none", "--template=", url, str(dest)], env=env),
                 check=True,
                 capture_output=True,
                 text=True,
+                env=env,
             )
         except subprocess.CalledProcessError as exc:
             remove_corrupt_repo_cache(dest)
@@ -145,9 +150,9 @@ def shallow_fetch_commit(repo_dir: Path, rev: str, *, depth: int = 2) -> str:
     """Fetch a single commit (and parents when depth>1). Returns full SHA."""
     rev = validate_sha_label("commit", rev)
     try:
+        env = sanitized_git_environment()
         subprocess.run(
-            [
-                "git",
+            git_command([
                 "-C",
                 str(repo_dir),
                 "fetch",
@@ -156,10 +161,11 @@ def shallow_fetch_commit(repo_dir: Path, rev: str, *, depth: int = 2) -> str:
                 "--filter=blob:none",
                 "origin",
                 rev,
-            ],
+            ], env=env),
             check=True,
             capture_output=True,
             text=True,
+            env=env,
         )
     except subprocess.CalledProcessError as exc:
         detail = (exc.stderr or exc.stdout or str(exc)).strip()
