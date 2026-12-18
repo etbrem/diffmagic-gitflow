@@ -98,6 +98,8 @@ Env:
 
 ## Cursor (`mcp.json`)
 
+A ready-to-copy file is in the repository root: [mcp.json.example](../../mcp.json.example) (streamable HTTP at `http://127.0.0.1:8080/mcp`; stdio variant below).
+
 **Stdio:**
 
 ```json
