@@ -170,3 +170,33 @@ Legacy jobs missing fields:
 ## Out of scope (unchanged)
 
 GitHub App, private repos, engine/report, Docker/CI, concurrency, viewer UX redesign.
+
+## Review amendments — required before implementation
+
+The following amendments are mandatory. They refine this document; where wording above conflicts, this section takes precedence.
+
+### Principal token lifecycle
+- A missing credential on a genuinely new browser/client may create a new anonymous principal.
+- A supplied but invalid, malformed, expired, or unverifiable credential must be rejected; do not silently mint a replacement principal in that request.
+- Document expiry, explicit renewal/re-authentication, lost-token behavior, and that losing a stateless token loses access to its runs unless a separate recovery mechanism is implemented.
+- Stateless HMAC tokens cannot be individually revoked. Rotating DIFFMAGIC_SESSION_SECRET invalidates all outstanding principal tokens. State this operational consequence; do not imply per-token revocation.
+- Keep the operator API key separate from principal tokens. It is an administrative credential with all-run access, must never be returned to or stored by ordinary clients, and must not be used as a principal token.
+
+### Multi-mode Git credential isolation
+Audit and test every ambient Git credential source, not only environment variables:
+- GITHUB_TOKEN, GH_TOKEN, GIT_ASKPASS, SSH_ASKPASS, and related environment variables;
+- system, global, and repository Git configuration;
+- credential helpers, credential stores, credential caches, and configured askpass programs;
+- URL-embedded credentials, Git URL rewrite rules, and credential-bearing remotes;
+- subprocess environment, inherited config, and any alternate Git transport/fetch fallback.
+
+Multi mode must prove that fetch/materialization/pipeline operations are unauthenticated public operations. Do not merely strip a short allowlist of environment variables and assume the boundary is secure.
+
+### Legacy and orphaned data
+In multi mode, jobs without trustworthy principal metadata and artifact/data directories without a corresponding trustworthy job record are operator-only. Never infer anonymous ownership from a run ID, directory name, or client-supplied identifier.
+
+### MCP verification
+The HTTP MCP authentication, every relevant tool, and both resources must be exercised with the declared MCP dependency installed at the documented version. A test skipped because MCP is unavailable is not passing coverage. Record the actual dependency version and test command.
+
+### Operational diagnostics
+Return generic client-facing responses for unknown/private/inaccessible repositories. In server-side structured diagnostics, preserve sanitized reason codes that distinguish at least visibility denial, GitHub rate limiting, upstream outage, timeout, and malformed response. Never log credentials or sensitive response bodies.
