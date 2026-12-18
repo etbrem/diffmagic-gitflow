@@ -55,11 +55,14 @@ def git_command(args: list[str], *, env: dict[str, str] | None = None) -> list[s
 
 
 
-def sanitize_public_repository(repo_dir: str | Path, expected_url: str) -> None:
+def sanitize_public_repository(
+    repo_dir: str | Path, expected_url: str, *, mode: str | None = None
+) -> None:
     """Remove credential-bearing/local rewrite config from a multi-mode cache clone."""
-    env = sanitized_git_environment()
-    if not is_multi_mode(env):
+    env = sanitized_git_environment(mode=mode)
+    if not is_multi_mode(env) and (mode or "").strip().lower() != "multi":
         return
+    env["DIFFMAGIC_AUTH_MODE"] = "multi"
     root = str(repo_dir)
     listed = subprocess.run(
         git_command(["-C", root, "config", "--local", "--no-includes", "--name-only", "--list"], env=env),
