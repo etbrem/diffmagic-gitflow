@@ -1,54 +1,55 @@
 # Progress
 
-**Snapshot (2026-12-18):** Source audit and Phase A design review are complete. The Phase A security refinements are now recorded in [PHASE_A_DESIGN.md](PHASE_A_DESIGN.md). Linear tracking is created: parent [LIN-20](https://linear.app/linear-personal34/issue/LIN-20/implement-phase-a-public-multi-tenant-hosted-service-mvp), with A1 [LIN-21](https://linear.app/linear-personal34/issue/LIN-21/phase-a1-principal-identity-and-run-ownership), A2 [LIN-22](https://linear.app/linear-personal34/issue/LIN-22/phase-a2-public-repository-admission-and-credential-isolation), and A3 [LIN-23](https://linear.app/linear-personal34/issue/LIN-23/phase-a3-security-integration-and-regression-verification).
+**Snapshot (2026-12-18):** The near-term product scope is now anonymous sessions plus two input modes: existing public Git revision comparisons and manual LHS/RHS source ZIP uploads. GitHub login/private-repository authentication is deferred. See [ANONYMOUS_ZIP_DESIGN.md](ANONYMOUS_ZIP_DESIGN.md).
 
 ## Current state
-- Read-only audit: complete. See [AUDIT.md](AUDIT.md) and [EVIDENCE.md](EVIDENCE.md) E-001.
-- Phase A1 (LIN-21): on `cursor/lin-21-phase-a1-principal-identity-and-run-ownership-5161` from `main` @ `54175651691e33ecaeedb831a350b38d1443195e`. Evidence: E-003, E-004, **E-005**. **Awaiting human security review — not complete / not merged.**
-- Documentation branch `cursor/hosted-service-audit-606f` unchanged at `a0ce36555e257c071218a658c77fbcec0de627c3`.
-- A2/A3: not started.
 
-## Accepted constraints
-- Public GitHub repositories must work without sign-in, OAuth, GitHub App installation, or a supplied GitHub token.
-- Preserve local and single-operator behavior.
-- Phase A multi mode is public-repository-only; private GitHub App access is a later, separate phase.
-- Serving layer only: existing pipeline is an opaque dependency.
-- No engine, Java/JDT, Difftastic, semantic pipeline, report schema/projection, viewer UX redesign, Docker deployment redesign, or concurrency work.
-- Keep the serialized queue; no evidence currently justifies multi-worker execution.
-- No deployment or release work.
+- Read-only source audit and initial hosted-service design: complete; see [AUDIT.md](AUDIT.md) and [PHASE_A_DESIGN.md](PHASE_A_DESIGN.md).
+- A1 / LIN-21 anonymous principal and run ownership: implementation branch `cursor/lin-21-phase-a1-principal-identity-and-run-ownership-5161`, latest reported commit `f1cb0a42a9acf162885d5d339d0e0da2af3a48ae`. E-005 records the second-pass security fixes and reported tests.
+- **A1 status: awaiting human security review and acceptance.** Do not call it accepted, open a PR, merge, or start A2 until the owner explicitly approves it.
+- Anonymous ZIP input: product direction accepted; design documented; no code or API/UI implementation yet.
+- Documentation-only planning branch: `cursor/anonymous-session-zip-upload-plan-20261218`, based on A1 commit `f1cb0a42a9acf162885d5d339d0e0da2af3a48ae`.
+- A2/A3: not started. GitHub OAuth/App/private-repository support: deferred.
 
-## Phase A delivery
-1. **A1 — Principal identity and run ownership** ([LIN-21](https://linear.app/linear-personal34/issue/LIN-21/phase-a1-principal-identity-and-run-ownership)): auth modes, token lifecycle, principal propagation, centralized REST/MCP ownership checks, operator compatibility, legacy/orphan isolation.
-2. **A2 — Public repository admission and credential isolation** ([LIN-22](https://linear.app/linear-personal34/issue/LIN-22/phase-a2-public-repository-admission-and-credential-isolation)): enqueue/execute public visibility checks, fail-closed behavior, complete ambient Git credential audit/isolation, principal-scoped dedupe, sanitized diagnostics. Depends on A1.
-3. **A3 — Security integration and regression verification** ([LIN-23](https://linear.app/linear-personal34/issue/LIN-23/phase-a3-security-integration-and-regression-verification)): real REST + HTTP MCP tests, migration/legacy/orphan coverage, public anonymous E2E, compatibility and final security review. Depends on A1 and A2.
+## Accepted near-term scope
 
-## Mandatory review refinements
-- Invalid/expired supplied principal tokens are rejected, not silently replaced. Document expiry, renewal, loss, stateless revocation limits, and secret-rotation effects.
-- Operator API key is an administrative all-runs credential, distinct from anonymous principal tokens.
-- Audit Git credential helpers, system/global/repository config, askpass, credential stores, URL credentials, rewrites, and subprocess inheritance—not just environment variables.
-- Orphaned artifact data and legacy jobs without trustworthy ownership metadata are operator-only in multi mode.
-- MCP tests must run with the declared dependency installed; skipped auth coverage is not a pass.
-- Client errors remain generic while server diagnostics retain sanitized reason codes for visibility denial, rate limit, outage, timeout, and malformed response.
+1. Anonymous principal/session identity owns each visitor's runs. This is not login and does not authenticate to GitHub.
+2. Existing public Git repository + before/after revision workflow remains supported.
+3. Add manual upload of two source ZIPs (LHS and RHS).
+4. Both inputs use the same serialized queue, shared `FILES_DIR/lhs` + `FILES_DIR/rhs` layout, existing Diffmagic pipeline, artifact packaging and run ownership/access policy.
+5. Add only the browser controls needed to select and submit the two input modes.
+6. Keep the deployment self-contained; no external identity/database dependency.
 
-## Phase A1 (LIN-21)
-- [x] Auth modes `local` / `operator` / `multi` with unset→operator-when-key inference.
-- [x] Signed principal token lifecycle (`docker/principal_token.py`, documented in `docker/API.md`).
-- [x] Central `access_policy` choke point; run authorization before queue/filesystem reads.
-- [x] Principal ownership persisted on jobs; principal-scoped dedupe in `multi`.
-- [x] REST zip/source routes and HTTP MCP tools + both resources enforce ownership.
-- [x] Legacy/orphan runs operator-only in `multi`.
-- [x] Security remediation (request-scoped principals, credential conflicts, list/source ordering) — E-004.
-- [x] Second-pass corrections (malformed auth vs mint, job id binding, strict base64url, MCP/proxy tests) — E-005.
-- [ ] **Human security review / acceptance** (no PR opened; **do not start A2** until sign-off).
+## Explicit boundaries
 
-## Next actions
-1. Review branch `cursor/lin-21-phase-a1-principal-identity-and-run-ownership-5161` and [EVIDENCE.md](EVIDENCE.md) **E-005** (plus E-003/E-004 history).
-2. Explicit approval required before A2; no merge assumed.
+- No GitHub OAuth, GitHub App, private-repository access, user accounts or per-user GitHub credentials in this workstream.
+- No A2 public-repository admission / ambient Git credential isolation until separately reconsidered.
+- Preserve the serialized queue; request-identity concurrency tests do not authorize parallel pipeline workers.
+- No Diffmagic engine, Java/JDT, Difftastic, semantic pipeline, report schema, or viewer redesign.
+- No Docker deployment redesign, deployment or release work.
+- No external Supabase/hosted database. Do not introduce SQLite absent a demonstrated need.
+
+## Next actions and gates
+
+1. **Human security review of A1:** inspect the complete cumulative diff against `main` and E-005, including the latest real REST + HTTP MCP proof. Resolve any remaining findings. A1 must be explicitly accepted by the owner before proceeding.
+2. **Finalize ZIP implementation contract:** inspect current upload/request handling, queue worker invocation and pipeline integration. Resolve archive-root semantics, configurable size/entry/expansion limits, staging atomicity, cleanup/retry behavior and provenance.
+3. Create a dedicated Linear issue under LIN-20 for ZIP pair upload after the contract is settled; do not repurpose LIN-22 (A2).
+4. Implement backend ZIP ingestion/materializer and actual HTTP/security tests.
+5. Integrate the browser LHS/RHS upload UI and reuse existing run/result/download flow.
+6. Conduct adversarial archive, cross-principal, Git regression, cleanup/restart and full-diff review.
+
+## Existing A1 evidence
+
+- [EVIDENCE.md](EVIDENCE.md) E-003/E-004/E-005 records the implementation and reported tests.
+- E-005 reports Python 3.12.3 and `mcp==1.30.0`, actual REST + Streamable HTTP MCP via `/mcp`, malformed credential handling, strict ownership metadata, and security tests. This is reported implementation evidence, not human acceptance.
 
 ## Gates
-- No cross-principal run/result/source/artifact/MCP disclosure.
-- Authorization precedes queue lookup, discovery, and filesystem artifact access.
-- Legacy/orphan data is not exposed to anonymous principals in multi mode.
-- Existing local/operator behavior remains compatible.
-- Public admission and no ambient credentials in multi mode are A2 gates.
-- End-to-end REST/MCP and anonymous public path are A3 gates.
+
+- No cross-principal run/result/source/upload/artifact/MCP disclosure.
+- Authorization precedes queue lookup, filesystem discovery and artifact/upload reads.
+- Invalid/malformed/expired supplied session credentials never silently mint a replacement.
+- Both ZIPs validate and stage atomically before a runnable job is queued.
+- ZIP extraction cannot escape its run workspace and is bounded against archive bombs.
+- Git and ZIP inputs converge on the existing pipeline layout and artifact lifecycle.
+- Existing local/operator behavior and Git submission remain compatible.
+- Serialized queue and Docker deployment architecture remain unchanged.
