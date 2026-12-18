@@ -35,7 +35,7 @@ def _contents_json(content: bytes, *, encoding: str = "base64", kind: str = "fil
 def _fake_get(responses: dict[str, bytes | None]):
     calls: list[str] = []
 
-    def get(url: str, accept: str) -> bytes | None:
+    def get(url: str, accept: str, *, public_only: bool = False) -> bytes | None:
         calls.append(url)
         for prefix, value in responses.items():
             if url.startswith(prefix):
