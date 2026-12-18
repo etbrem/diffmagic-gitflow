@@ -1,5 +1,34 @@
-Implement Phase A per [PHASE_A_DESIGN.md](PHASE_A_DESIGN.md) (auth modes, public admission, token strip, principals, unified authorize_run).
+# Next session — implement Phase A1
 
-Read AUDIT.md + PHASE_A_DESIGN.md + EVIDENCE.md first. No engine/report changes.
+You are continuing the Diffmagic hosted-service work in repository `etbrem/diffmagic-gitflow`.
 
-Out of scope: GitHub App, private repos, Docker/CI, concurrency.
+**Assigned task:** implement only Linear issue [LIN-21 — Phase A1: Principal identity and run ownership](https://linear.app/linear-personal34/issue/LIN-21/phase-a1-principal-identity-and-run-ownership), under parent [LIN-20](https://linear.app/linear-personal34/issue/LIN-20/implement-phase-a-public-multi-tenant-hosted-service-mvp).
+
+## Bootstrap
+1. Read [README.md](README.md), [PROGRESS.md](PROGRESS.md), and this file.
+2. Follow [INDEX.md](INDEX.md) for the implementation reading path.
+3. Read [PHASE_A_DESIGN.md](PHASE_A_DESIGN.md), especially its mandatory “Review amendments” section; inspect relevant [AUDIT.md](AUDIT.md) findings and [EVIDENCE.md](EVIDENCE.md) only as needed.
+4. Read [TRACKING.md](TRACKING.md) and the complete A1 Linear issue.
+5. Inspect actual source before relying on prior audit descriptions.
+
+## First actions
+- Verify repository, branch, HEAD, working tree, remotes, and the intended implementation base. The current documentation branch is `cursor/hosted-service-audit-606f`; do not assume it is the implementation branch or that it is clean.
+- Use a fresh implementation branch/worktree from the agreed base. Preserve the documentation/audit branch.
+- Before coding, write down the exact principal-token lifecycle contract: absent vs malformed/invalid/expired credentials, expiry, renewal/re-authentication, token loss, stateless revocation limitations, and secret rotation. Invalid supplied credentials must not silently mint a new principal.
+- Treat the operator API key as a separate administrative all-runs credential. Never return it to clients or conflate it with anonymous principal tokens.
+- Ensure orphaned artifact/data directories and legacy jobs without trustworthy ownership metadata are operator-only in multi mode.
+
+## A1 implementation boundary
+Implement auth-mode/config semantics, principal token/request context, persisted principal ownership, and a single authorization choke point across every run-derived REST and HTTP MCP surface. Include run listing, status/results, source, artifact ZIP, all MCP tools, and both MCP resources. Authorize before queue lookup, filesystem discovery, or opening artifact bytes.
+
+Keep local and operator behavior backward compatible. Exercise MCP with the declared dependency installed; do not accept skipped MCP auth coverage as passing.
+
+## Explicitly out of scope
+Do not implement A2 repository visibility admission or Git credential isolation in this task. No GitHub App/private repository support, engine or Java/JDT/Difftastic changes, semantic pipeline/report schema/projection changes, viewer UX redesign, Docker deployment redesign, concurrency, deployment, or release work.
+
+## Completion requirements
+- Meet every A1 acceptance criterion in LIN-21.
+- Run scoped existing and new tests; report exact commands/results and dependency versions.
+- Inspect the complete diff for bypasses, unsafe legacy/orphan handling, and credential exposure.
+- Update canonical workspace documents, evidence, and NEXT_PROMPT; report commit/branch, changed paths, tests, limitations, and next gate.
+- Do not begin A2 automatically. Stop for review after A1.
