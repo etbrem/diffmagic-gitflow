@@ -1,5 +1,14 @@
-Continue the Diffmagic hosted-service architecture.
+Continue the Diffmagic Pipeline Serving Service workstream.
 
-Read this workspace's README.md, PROGRESS.md and NEXT_PROMPT, then use INDEX.md to load ARCHITECTURE.md and DECISIONS.md. The central requirement is that public GitHub repositories remain usable anonymously; GitHub sign-in is optional and private-repository access is the gated capability.
+Read README.md, PROGRESS.md and this NEXT_PROMPT first. Follow INDEX.md only for the documents needed by the assigned audit.
 
-Next task: inspect the current Docker/API/viewer/MCP implementation on the active branch and reconcile the proposed flows with actual routes, storage and source-fetch paths. Do not implement yet. Separate verified code facts from proposals, identify security gaps and propose a minimal phased implementation. Preserve local/single-operator modes and the serialized queue unless source evidence requires otherwise.
+Scope is strictly serving the existing Diffmagic pipeline as a hosted/self-hostable service. The user is not responsible for Diffmagic itself. Do NOT work on:
+- semantic engine/Java/JDT/Difftastic correctness or stress-test failures;
+- report schema/projection, rich viewer or report UX;
+- changing pipeline behavior or output format.
+
+Next bounded task: perform a read-only audit of current main implementation. Inspect the Docker/API/MCP source, routes, service layer, queue/worker, persisted state and restart behavior, materialization/source fetching, caches, per-run filesystem lifecycle, artifacts, auth, and deployment configuration. Verify the actual tests and distinguish code facts from docs/proposals and unverified claims.
+
+Produce a concise gap matrix with four statuses: implemented and tested; implemented but not adequately verified; missing; deliberately deferred/out of scope. Then propose the smallest phased plan to make the existing service production-hostable. Preserve public-repository anonymous access, local/single-operator compatibility, and serialized pipeline execution unless code evidence or measurements justify a change.
+
+Do not modify application code, run cloud workloads, dispatch GitHub workflows, publish images, deploy, merge or push. Documentation-only audit findings may be committed only when explicitly authorized.
