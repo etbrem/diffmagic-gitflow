@@ -198,7 +198,7 @@ Each command runs the script `main()` (not isolated definitions).
 | Job filename stem == id for trust + queue load | Pass | `_trusted_job_record`, `_load_jobs_from_disk`, regressions |
 | Active queue listing canonical owner | Pass | `trusted_anonymous_owner` on `.jobs/{id}.json` |
 | Legacy/orphan operator-only (multi) | Pass | policy + unit tests |
-| MCP tools/resources ownership | Pass | streamable HTTP + REST `/mcp` proxy; exact tool `404`; strict resource JSON parse |
+| MCP tools/resources ownership | Pass | streamable HTTP + REST `/mcp` proxy; exact tool `404`; resource denial parsed only from `mcp.shared.exceptions.McpError.error.message` embedded ApiError JSON |
 | Bearer + cookie forwarding | Pass | proxy + cookie tool calls |
 | local/operator compatibility | Pass | mode inference + operator tests |
 | Test quality (no synthetic 404) | Pass | tool + resource parsers hardened |

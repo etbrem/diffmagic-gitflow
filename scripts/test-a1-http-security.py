@@ -200,6 +200,13 @@ def _assert_owner_tool_success(tool: str, payload: dict, run_id: str) -> None:
         raise AssertionError(f"no owner success rule for {tool!r}")
 
 
+def _mcp_error_with_message(message: str):
+    from mcp.shared.exceptions import McpError
+    from mcp.types import ErrorData
+
+    return McpError(ErrorData(code=0, message=message))
+
+
 def test_resource_error_code_rejects_false_positives() -> None:
     class _SubstringTrap(Exception):
         def __str__(self) -> str:
@@ -208,20 +215,25 @@ def test_resource_error_code_rejects_false_positives() -> None:
     assert _resource_error_code(_SubstringTrap()) is None
     assert _resource_error_code(Exception('{"code": 404')) is None
     assert _resource_error_code(Exception("not json at all")) is None
-    assert _resource_error_code(Exception('{"error": "nope", "code": 401}')) == 401
+    generic_json = 'transport failure: {"error": "x", "code": 404}'
+    assert _resource_error_code(Exception(generic_json)) is None
+    try:
+        raise ExceptionGroup("task", [Exception(generic_json)])
+    except BaseException as exc:
+        assert _resource_error_code(exc) is None
+
     payload404 = (
         'Error creating resource from template: {"error": "Unknown run id", "code": 404}'
     )
-    assert _resource_error_code(Exception(payload404)) == 404
-    group: BaseException
+    assert _resource_error_code(_mcp_error_with_message(payload404)) == 404
+    assert _resource_error_code(_mcp_error_with_message('{"error": "nope", "code": 401}')) == 401
     try:
         raise ExceptionGroup(
             "task",
-            [ExceptionGroup("inner", [Exception(payload404)])],
+            [ExceptionGroup("inner", [_mcp_error_with_message(payload404)])],
         )
     except BaseException as exc:
-        group = exc
-    assert _resource_error_code(group) == 404
+        assert _resource_error_code(exc) == 404
 
 
 def test_non_json_tool_error_does_not_fake_404() -> None:
@@ -301,13 +313,11 @@ def _resource_error_code(exc: BaseException) -> int | None:
     from mcp.shared.exceptions import McpError
 
     for item in _iter_exceptions(exc):
-        texts: list[str] = [str(item)]
-        if isinstance(item, McpError):
-            texts.insert(0, item.error.message or "")
-        for text in texts:
-            payload = _embedded_api_error_payload(text)
-            if payload is not None:
-                return int(payload["code"])
+        if not isinstance(item, McpError):
+            continue
+        payload = _embedded_api_error_payload(item.error.message or "")
+        if payload is not None:
+            return int(payload["code"])
     return None
 
 
