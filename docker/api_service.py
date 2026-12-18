@@ -873,7 +873,7 @@ class ApiService:
         repo_dir = cache_root / owner / repo
         if not (repo_dir / ".git").is_dir():
             return None
-        env = sanitized_git_environment()
+        env = sanitized_git_environment(mode=auth_mode(self.config).value)
         if auth_mode(self.config) == AuthMode.MULTI:
             env["DIFFMAGIC_AUTH_MODE"] = "multi"
         result = subprocess.run(
