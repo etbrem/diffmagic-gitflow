@@ -6,11 +6,14 @@ import json
 import sys
 import tempfile
 from pathlib import Path
+from unittest import mock
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "docker"))
 
-from run_queue import RunQueue, normalize_public_repo, validate_sha  # noqa: E402
+from run_queue import RunJob, RunQueue, normalize_public_repo, validate_sha
+from repo_git import dedupe_key
+from server_config import ServerConfig  # noqa: E402
 
 
 def test_normalize_repo() -> None:
@@ -77,10 +80,52 @@ def test_single_worker_queue() -> None:
             rq_module.subprocess.run = original
 
 
+
+def test_multi_dedupe_is_principal_scoped() -> None:
+    cfg = ServerConfig(
+        api_key=None, get_requires_api_key=False, allow_post_runs=True,
+        run_timeout_sec=60, max_queue_length=4, rate_limit_per_min=0,
+        rate_limit_burst=1, max_runs=0, max_data_bytes=0,
+        max_run_age_sec=0, max_repo_bytes=0, repo_cache="/tmp/cache",
+        structured_logs=False, auth_mode="multi", session_secret="test-secret",
+    )
+    before = "a" * 40
+    after = "b" * 40
+    base_key = dedupe_key("octo/demo", before, after)
+    owner_a = "11111111-1111-4111-8111-111111111111"
+    owner_b = "22222222-2222-4222-8222-222222222222"
+    with tempfile.TemporaryDirectory() as temp:
+        data = Path(temp)
+        with mock.patch.object(RunQueue, "_ensure_worker", lambda self: None):
+            queue = RunQueue(data, config=cfg, allow_post=True)
+        existing = RunJob(
+            id="dedupeowner01", repo="octo/demo", before=before, after=after,
+            status="done", created_at=1.0,
+            dedupe_key=queue._scope_dedupe_key(base_key, owner_a),
+            principal_id=owner_a, principal_kind="anonymous",
+        )
+        artifact = data / existing.id / "artifact"
+        artifact.mkdir(parents=True)
+        (artifact / "manifest.json").write_text('{"artifact_name":"artifact"}', encoding="utf-8")
+        queue._jobs[existing.id] = existing
+        queue._persist(existing)
+        queue._dedupe_index[existing.dedupe_key] = existing.id
+        same_owner = queue.enqueue(
+            "octo/demo", before, after, principal_id=owner_a, principal_kind="anonymous"
+        )
+        other_owner = queue.enqueue(
+            "octo/demo", before, after, principal_id=owner_b, principal_kind="anonymous"
+        )
+        assert same_owner.id == existing.id and same_owner.cached_hit
+        assert other_owner.id != existing.id
+        assert other_owner.principal_id == owner_b
+
+
 def main() -> None:
     test_normalize_repo()
     test_validate_sha()
     test_single_worker_queue()
+    test_multi_dedupe_is_principal_scoped()
     print("run queue tests passed")
 
 
