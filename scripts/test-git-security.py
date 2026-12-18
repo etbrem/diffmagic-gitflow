@@ -4,6 +4,8 @@ from __future__ import annotations
 
 import os
 import sys
+import subprocess
+import tempfile
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -55,10 +57,40 @@ def test_multi_cache_is_separate():
     assert public_cache_root("/cache/repos", mode="operator") == Path("/cache/repos")
 
 
+
+def test_configured_git_credential_helper_cannot_run():
+    with tempfile.TemporaryDirectory() as temp:
+        root = Path(temp)
+        marker = root / "credential-helper-ran"
+        repo = root / "repo"
+        subprocess.run(["git", "init", "-q", str(repo)], check=True)
+        helper = f"!touch {marker}"
+        subprocess.run(["git", "-C", str(repo), "config", "--local", "credential.helper", helper], check=True)
+        env = {
+            "PATH": os.environ.get("PATH", "/usr/bin"),
+            "HOME": str(root),
+            "DIFFMAGIC_AUTH_MODE": "multi",
+            "GITHUB_TOKEN": "ambient-token",
+            "GH_TOKEN": "ambient-gh-token",
+        }
+        (root / ".gitconfig").write_text(
+            f'[credential]\\n\\thelper = !touch {marker}\\n',
+            encoding="utf-8",
+        )
+        safe = sanitized_git_environment(env, mode="multi")
+        command = git_command(["-C", str(repo), "credential", "fill"], env=safe)
+        subprocess.run(
+            command, input="protocol=https\\nhost=github.com\\n\\n",
+            text=True, capture_output=True, check=False, env=safe,
+        )
+        assert not marker.exists(), "ambient credential helper executed in multi mode"
+
+
 def main():
     test_multi_environment_removes_ambient_credentials_and_git_overrides()
     test_non_multi_environment_is_preserved()
     test_multi_cache_is_separate()
+    test_configured_git_credential_helper_cannot_run()
     print("Git security tests passed")
 
 
