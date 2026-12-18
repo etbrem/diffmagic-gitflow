@@ -374,3 +374,31 @@ semantic report tests passed
 | Malformed Authorization/cookie never mints | Pass | includes split-field + single-field cases |
 
 **Acceptance:** A1 remains **pending explicit owner approval**. No PR/merge/A2/ZIP/deployment.
+
+
+## E-011 — A2 initial implementation snapshot (verification pending)
+
+| Field | Value |
+|---|---|
+| Date | 2026-12-19 |
+| Branch | `cursor/lin-22-phase-a2-public-repository-admission-and-credential-isolation` |
+| A1 base | `eca239034d6e2e79d1bccf14de1b60c977f1cba9` |
+| Initial implementation snapshot | `facf7fa09b6a8db5f5a5a37fee1b241cc6472fe7` |
+| Linear issue | [LIN-22](https://linear.app/linear-personal34/issue/LIN-22/phase-a2-public-repository-admission-and-credential-isolation) |
+| Status | **Implementation in progress; not validated; not accepted** |
+
+### Change summary
+
+- Added `docker/repo_admission.py`: unauthenticated GitHub metadata lookup, redirect rejection, strict visibility checks, bounded response size, timeout, and sanitized reason classification.
+- Added `docker/git_security.py`: multi-mode environment sanitization, explicit credential-helper/SSH/askpass restrictions, separate public cache selection, and local Git configuration scrubbing for credential helpers, includes, URL rewrites, extra headers, and credential-bearing remotes.
+- Wired enqueue admission in `docker/api_service.py`; worker admission before commit resolution and immediately before pipeline launch in `docker/run_queue.py`.
+- Updated `docker/github_source.py` to omit ambient GitHub tokens in multi mode.
+- Applied Git isolation to `docker/repo_git.py`, `scripts/materialize-public-git.py`, and multi-mode source reads.
+- Added `scripts/test-repo-admission.py` and `scripts/test-git-security.py`; extended `scripts/test-github-source.py`.
+- Updated `docker/API.md`, `PHASE_A_DESIGN.md`, `PROGRESS.md`, and `NEXT_PROMPT`.
+
+### Verification status
+
+**No A2 tests have been executed for this snapshot.** The tests are authored but remain unverified. There is no claim of passing syntax checks, unit tests, integration tests, or end-to-end behavior. In particular, the complete Git config/transport boundary, compatibility behavior, dedupe isolation, and all worker paths still require independent review and execution.
+
+No PR, merge, rebase, deployment, A3, or ZIP work was performed.
