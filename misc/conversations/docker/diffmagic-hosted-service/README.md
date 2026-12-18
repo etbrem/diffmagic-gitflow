@@ -16,7 +16,7 @@ A signed-in user's public-repository request may still use the unauthenticated p
 - Quotas, cache isolation and retention as required by the serving-layer security model.
 
 ## Out of scope
-No semantic-pipeline changes, no requirement for distributed execution, no authentication wall for public repositories, and no implementation in this documentation task.
+No semantic-pipeline changes, no requirement for distributed execution, and no authentication wall for public repositories.
 
 ## Entry points
 - [INDEX.md](INDEX.md), [PROGRESS.md](PROGRESS.md), [NEXT_PROMPT](NEXT_PROMPT)

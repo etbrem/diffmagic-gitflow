@@ -52,7 +52,7 @@ New module `docker/access_policy.py` (name tentative), wired from `ApiService` a
 - **POST response (multi):** include `principal_token` and `principal_expires_at` once (for clients that cannot store cookies).
 - **Subsequent REST:** cookie **or** `Authorization: Bearer <principal_token>` (distinguish from API key: API key matches `DIFFMAGIC_API_KEY` exactly on **Authorization** → operator; else interpret as principal token). Duplicate principal cookie names in one header are rejected; the API key must not be sent as the principal cookie.
 - **HTTP MCP:** same `Authorization` header; **no cookie assumption**.
-- **Rotation:** re-mint on cookie parse failure only; optional `POST /api/session/refresh` later — **defer**; TTL default 30d (`DIFFMAGIC_PRINCIPAL_TTL_SEC`).
+- **Rotation:** invalid, malformed, expired, or ambiguous supplied principal credentials are rejected with `401` (no silent re-mint on that request). Fresh principals are obtained only on a later `POST /api/runs` when no valid credential is sent. Optional `POST /api/session/refresh` — **defer**; TTL default 30d (`DIFFMAGIC_PRINCIPAL_TTL_SEC`).
 - **Storage:** stateless signed tokens only for Phase A; optional `.principals/<uuid>.json` audit stub deferred.
 
 **Never:** use `run_id` as bearer. Run ids remain capability **only after** `authorize_run` passes.

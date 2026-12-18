@@ -342,3 +342,35 @@ semantic report tests passed
 | Malformed Authorization/cookie never mints | Pass | unchanged + extended ambiguity cases |
 
 **Acceptance:** A1 remains **pending explicit owner approval**. No PR opened. No merge/rebase. No A2/ZIP/deployment work.
+
+## E-010 — Multi Cookie header fields + expired principal (F-02)
+
+| Field | Value |
+|---|---|
+| Date | 2026-12-18 |
+| Code HEAD | `7d1a7de5edaf1d0e486d557fcb758a7fd8ebe14e` (`7d1a7de`) |
+| Evidence commit | *(this docs commit on branch)* |
+| Review base | `54175651691e33ecaeedb831a350b38d1443195e` |
+| Branch | `cursor/lin-21-phase-a1-principal-identity-and-run-ownership-5161` |
+| Python | 3.12.3; venv `/tmp/dm-venv`; **mcp==1.30.0** |
+
+### Change summary
+
+- `combine_cookie_header_fields` merges all `Cookie` header fields before principal parse (`serve.py`, `mcp_server.py`).
+- Raw HTTP regressions: REST `test_rest_duplicate_cookie_header_fields_reject`; MCP `test_mcp_duplicate_cookie_header_fields_reject`.
+- Expired token: `test_expired_principal_cookie_blocks_mint`, `test_post_expired_principal_cookie_does_not_mint`; renamed malformed mint test for clarity.
+- Docs: `README.md`, `PHASE_A_DESIGN.md` fail-closed contract.
+
+### Commands executed — verbatim transcript
+
+**[E010-test-transcript.txt](E010-test-transcript.txt)** (`recorded_at_utc=2026-12-18T21:49:26Z`, `git_head=7d1a7de5edaf1d0e486d557fcb758a7fd8ebe14e`). All nine commands `exit_code=0` (semantic real-run SKIP only).
+
+### Gate matrix delta (F-02)
+
+| Gate | Status | Notes |
+|---|---|---|
+| Duplicate principal across multiple Cookie fields | Pass | `combine_cookie_header_fields` + REST/MCP raw HTTP |
+| Expired supplied principal never mints | Pass | policy + REST POST with time mock |
+| Malformed Authorization/cookie never mints | Pass | includes split-field + single-field cases |
+
+**Acceptance:** A1 remains **pending explicit owner approval**. No PR/merge/A2/ZIP/deployment.
