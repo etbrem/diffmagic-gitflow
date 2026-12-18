@@ -10,9 +10,10 @@
 - [x] MCP (`docker/mcp_server.py`, `ApiService`, tools/resources, [MCP.md](../../../../docker/MCP.md)).
 - [x] CI green on PR #26 (pre-MCP push); MCP tests in `docker-ci.yml` smoke.
 - [x] Documented current clone-backed changed-file materialization and the API-backed alternative; no pipeline code changed. See [MATERIALIZATION.md](MATERIALIZATION.md).
+- [x] API-backed changed-file materializer for Docker runs (`scripts/materialize-public-api.py`) + `auto|api|git` dispatcher (`scripts/materialize-public.py`, default `auto`, API with Git fallback, optional `GITHUB_TOKEN`), offline tests green in container, byte-identical trees on one live pair. See [MATERIALIZATION.md](MATERIALIZATION.md).
 
 ## Open
-- [ ] Evaluate/implement API-backed changed-file materialization as a replacement backend, preserving the existing LHS/RHS contract. First establish correctness and benchmark both backends; tracked in [GitHub issue #36](https://github.com/etbrem/diffmagic-gitflow/issues/36) and specified in [MATERIALIZATION.md](MATERIALIZATION.md).
+- [ ] Run the 10–20 pair git-vs-API benchmark from [GitHub issue #36](https://github.com/etbrem/diffmagic-gitflow/issues/36) and review the PR for `feat/api-materializer` ([MATERIALIZATION.md](MATERIALIZATION.md)).
 - [ ] `install-diffmagic.yml` dispatch after I B approval.
 - [ ] Public multi-tenant website (D-004 remainder).
 - [ ] Podman port-map / nested `userns=host` notes for MCP stdio clients.
