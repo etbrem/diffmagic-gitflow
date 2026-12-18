@@ -48,8 +48,15 @@ def repo_dir_for_slug(cache_root: Path, slug: str) -> Path:
     return cache_root / owner / repo
 
 
+def _git_mode_for_path(path: Path) -> str | None:
+    return "multi" if "multi-public" in path.parts else None
+
+
 def _run_git(repo_dir: Path, *args: str) -> str:
-    env = sanitized_git_environment()
+    mode = _git_mode_for_path(repo_dir)
+    env = sanitized_git_environment(mode=mode)
+    if mode:
+        env["DIFFMAGIC_AUTH_MODE"] = mode
     result = subprocess.run(
         git_command(["-C", str(repo_dir), *args], env=env),
         check=False,
@@ -108,7 +115,10 @@ def ensure_repo_clone(cache_root: Path, slug: str) -> Path:
     max_bytes = int(os.environ.get("DIFFMAGIC_MAX_REPO_BYTES", "0") or "0")
     if not (dest / ".git").is_dir():
         try:
-            env = sanitized_git_environment()
+            mode = _git_mode_for_path(cache_root)
+            env = sanitized_git_environment(mode=mode)
+            if mode:
+                env["DIFFMAGIC_AUTH_MODE"] = mode
             subprocess.run(
                 git_command(["clone", "--filter=blob:none", "--template=", url, str(dest)], env=env),
                 check=True,
@@ -125,8 +135,9 @@ def ensure_repo_clone(cache_root: Path, slug: str) -> Path:
                 f"Repository cache exceeds DIFFMAGIC_MAX_REPO_BYTES={max_bytes} after clone"
             )
     try:
-        if (os.environ.get("DIFFMAGIC_AUTH_MODE") or "").strip().lower() == "multi":
-            sanitize_public_repository(dest, url, mode="multi")
+        mode = _git_mode_for_path(cache_root)
+        if mode:
+            sanitize_public_repository(dest, url, mode=mode)
         _run_git(dest, "fetch", "--tags", "origin")
     except ValueError as exc:
         remove_corrupt_repo_cache(dest)
@@ -151,10 +162,13 @@ def _init_bare_remote_repo(dest: Path, slug: str) -> None:
 def shallow_fetch_commit(repo_dir: Path, rev: str, *, depth: int = 2, slug: str | None = None) -> str:
     """Fetch a single commit (and parents when depth>1). Returns full SHA."""
     rev = validate_sha_label("commit", rev)
-    if slug and (os.environ.get("DIFFMAGIC_AUTH_MODE") or "").strip().lower() == "multi":
-        sanitize_public_repository(repo_dir, _git_remote_url(slug), mode="multi")
+    mode = _git_mode_for_path(repo_dir)
+    if slug and mode:
+        sanitize_public_repository(repo_dir, _git_remote_url(slug), mode=mode)
     try:
-        env = sanitized_git_environment()
+        env = sanitized_git_environment(mode=mode)
+        if mode:
+            env["DIFFMAGIC_AUTH_MODE"] = mode
         subprocess.run(
             git_command([
                 "-C",
