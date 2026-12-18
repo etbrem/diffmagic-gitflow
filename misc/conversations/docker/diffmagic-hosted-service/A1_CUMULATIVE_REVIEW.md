@@ -20,7 +20,7 @@
 
 ## Scope and unrelated work
 
-The cumulative branch-tip diff against `54175651691e33ecaeedb831a350b38d1443195e` contains **29 paths**: **10** `docker/*` files (including `API.md`), **7** `scripts/*` tests/fixtures, and **12** files under `misc/conversations/docker/diffmagic-hosted-service/` (`A1_CUMULATIVE_REVIEW.md`, `AUDIT.md`, E-008/E-009/E-010 transcripts, `EVIDENCE.md`, `INDEX.md`, `NEXT_PROMPT`, `PHASE_A_DESIGN.md`, `PROGRESS.md`, `README.md`, `TRACKING.md`). A separate compare from code HEAD `7d1a7de5edaf1d0e486d557fcb758a7fd8ebe14e` to current tip `50c2bcd978a061345a5c2863ed208e494357efa1` reports four commits and seven changed paths, all documentation/evidence; no application code or tests changed after E-010. There is **no** ZIP planning branch change, A2 admission logic, deployment manifests, or CI workflow edits in the cumulative diff. Audit branch `cursor/hosted-service-audit-606f` is referenced in docs only.
+The cumulative branch-tip diff against `54175651691e33ecaeedb831a350b38d1443195e` contains **29 paths**: **10** `docker/*` files (including `API.md`), **7** `scripts/*` tests/fixtures, and **12** files under `misc/conversations/docker/diffmagic-hosted-service/` (`A1_CUMULATIVE_REVIEW.md`, `AUDIT.md`, E-008/E-009/E-010 transcripts, `EVIDENCE.md`, `INDEX.md`, `NEXT_PROMPT`, `PHASE_A_DESIGN.md`, `PROGRESS.md`, `README.md`, `TRACKING.md`). A separate compare from code HEAD `7d1a7de5edaf1d0e486d557fcb758a7fd8ebe14e` to current tip `ceb6fd2c37eed8056eaa7a5d398e9a7d64eaa286` reports seven commits and seven changed paths, all documentation/evidence; no application code or tests changed after E-010. There is **no** ZIP planning branch change, A2 admission logic, deployment manifests, or CI workflow edits in the cumulative diff. Audit branch `cursor/hosted-service-audit-606f` is referenced in docs only.
 
 ## Source — principal identity and request scope
 
@@ -129,7 +129,7 @@ No **medium** or **high** unresolved security issues were identified in the revi
 
 | Field | Value |
 |---|---|
-| Reviewed branch tip | `50c2bcd978a061345a5c2863ed208e494357efa1` |
+| Reviewed branch tip | `ceb6fd2c37eed8056eaa7a5d398e9a7d64eaa286` |
 | Code/test HEAD | `7d1a7de5edaf1d0e486d557fcb758a7fd8ebe14e` |
 | Evidence commit | `2e22ff5b55734421180e0df0eb78479774c44818` |
 | Current base-to-tip inventory | 29 paths (10 docker, 7 scripts, 12 hosted-service docs/evidence) |
