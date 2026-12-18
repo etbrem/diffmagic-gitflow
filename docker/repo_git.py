@@ -7,7 +7,7 @@ import re
 import shutil
 import subprocess
 from pathlib import Path, PurePosixPath
-from git_security import git_command, sanitized_git_environment, public_cache_root
+from git_security import git_command, sanitized_git_environment, sanitize_public_repository
 from typing import Any
 
 SHA_RE = re.compile(r"^[0-9a-fA-F]{40}$")
@@ -125,6 +125,8 @@ def ensure_repo_clone(cache_root: Path, slug: str) -> Path:
                 f"Repository cache exceeds DIFFMAGIC_MAX_REPO_BYTES={max_bytes} after clone"
             )
     try:
+        if (os.environ.get("DIFFMAGIC_AUTH_MODE") or "").strip().lower() == "multi":
+            sanitize_public_repository(dest, url)
         _run_git(dest, "fetch", "--tags", "origin")
     except ValueError as exc:
         remove_corrupt_repo_cache(dest)
@@ -146,9 +148,11 @@ def _init_bare_remote_repo(dest: Path, slug: str) -> None:
         _run_git(dest, "remote", "set-url", "origin", _git_remote_url(slug))
 
 
-def shallow_fetch_commit(repo_dir: Path, rev: str, *, depth: int = 2) -> str:
+def shallow_fetch_commit(repo_dir: Path, rev: str, *, depth: int = 2, slug: str | None = None) -> str:
     """Fetch a single commit (and parents when depth>1). Returns full SHA."""
     rev = validate_sha_label("commit", rev)
+    if slug and (os.environ.get("DIFFMAGIC_AUTH_MODE") or "").strip().lower() == "multi":
+        sanitize_public_repository(repo_dir, _git_remote_url(slug))
     try:
         env = sanitized_git_environment()
         subprocess.run(
@@ -181,7 +185,7 @@ def ensure_shallow_for_after_inference(cache_root: Path, slug: str, after_ref: s
     dest = repo_dir_for_slug(cache_root, slug)
     if is_repo_cache_healthy(dest):
         try:
-            shallow_fetch_commit(dest, after_ref, depth=2)
+            shallow_fetch_commit(dest, after_ref, depth=2, slug=slug)
             return dest
         except ValueError:
             remove_corrupt_repo_cache(dest)
