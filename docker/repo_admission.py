@@ -41,7 +41,7 @@ def fetch_repo_metadata_unauthenticated(slug: str) -> dict:
         if exc.code in (401, 403, 404, 429):
             reason = "visibility_denied"
             headers = exc.headers or {}
-            if exc.code == 429 or (exc.code == 403 and headers.get("X-RateLimit-Remaining") == "0"):
+            if exc.code == 429 or (exc.code == 403 and (headers.get("X-RateLimit-Remaining") == "0" or headers.get("Retry-After"))):
                 reason = "rate_limited"
             raise AdmissionError(reason) from None
         if 300 <= exc.code < 400:
