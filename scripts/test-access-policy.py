@@ -218,8 +218,11 @@ def test_queue_active_ignores_wrong_principal_kind() -> None:
             ),
             encoding="utf-8",
         )
-        q = RunQueue(data, config=cfg)
-        assert q.list_active_for_principal(owner) == []
+        q = RunQueue(data, config=cfg, diffmagic_bin="/bin/false")
+        try:
+            assert q.list_active_for_principal(owner) == []
+        finally:
+            q.shutdown_and_join()
 
 
 def test_queue_mismatched_filename_cannot_overwrite_active() -> None:
@@ -243,13 +246,16 @@ def test_queue_mismatched_filename_cannot_overwrite_active() -> None:
             json.dumps(_minimal_job_record(run_id, attacker)),
             encoding="utf-8",
         )
-        q = RunQueue(data, config=cfg)
-        loaded = q.get(run_id)
-        assert loaded is not None
-        assert loaded.principal_id == victim
-        assert q.list_active_for_principal(attacker) == []
-        active = q.list_active_for_principal(victim)
-        assert len(active) == 1 and active[0]["id"] == run_id
+        q = RunQueue(data, config=cfg, diffmagic_bin="/bin/false")
+        try:
+            loaded = q.get(run_id)
+            assert loaded is not None
+            assert loaded.principal_id == victim
+            assert q.list_active_for_principal(attacker) == []
+            active = q.list_active_for_principal(victim)
+            assert len(active) == 1 and active[0]["id"] == run_id
+        finally:
+            q.shutdown_and_join()
 
 
 def test_queue_skips_invalid_job_filename() -> None:
@@ -265,8 +271,11 @@ def test_queue_skips_invalid_job_filename() -> None:
             json.dumps(_minimal_job_record("victimrun001", "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa")),
             encoding="utf-8",
         )
-        q = RunQueue(data, config=cfg)
-        assert q.get("victimrun001") is None
+        q = RunQueue(data, config=cfg, diffmagic_bin="/bin/false")
+        try:
+            assert q.get("victimrun001") is None
+        finally:
+            q.shutdown_and_join()
 
 
 def test_forged_job_filename_not_listed() -> None:

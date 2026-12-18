@@ -96,7 +96,17 @@ class HttpHarness:
         self.config = config
         self.rest_port = free_port()
         self.mcp_port = free_port()
-        self.api = serve.ApiService(data, config, source_fetcher=source_fetcher)
+        queue = None
+        if config.allow_post_runs:
+            from run_queue import RunQueue
+
+            queue = RunQueue(
+                data,
+                config=config,
+                diffmagic_bin="/bin/false",
+                timeout_sec=min(config.run_timeout_sec, 5),
+            )
+        self.api = serve.ApiService(data, config, source_fetcher=source_fetcher, queue=queue)
         serve.Handler.data_root = data
         serve.Handler.app_root = (ROOT / "app").resolve()
         serve.Handler.server_config = config
@@ -113,6 +123,11 @@ class HttpHarness:
 
     def stop(self) -> None:
         self.rest_server.shutdown()
+        self._rest_thread.join(timeout=10)
+        if self._rest_thread.is_alive():
+            raise RuntimeError("REST harness thread did not stop")
+        if self.api.queue is not None:
+            self.api.queue.shutdown_and_join(timeout=30)
 
     def get(self, path: str, headers: dict[str, str] | None = None) -> tuple[int, bytes, dict[str, str]]:
         conn = HTTPConnection("127.0.0.1", self.rest_port, timeout=10)

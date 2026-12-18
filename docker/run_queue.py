@@ -175,6 +175,7 @@ class RunQueue:
         self._dedupe_index: dict[str, str] = {}
         self._wake = threading.Event()
         self._worker: threading.Thread | None = None
+        self._shutdown = False
         if self.allow_post:
             self.jobs_dir.mkdir(parents=True, exist_ok=True)
             self._load_dedupe_index()
@@ -229,10 +230,22 @@ class RunQueue:
         path.write_text(json.dumps(asdict(job), indent=2), encoding="utf-8")
 
     def _ensure_worker(self) -> None:
+        if self._shutdown:
+            return
         if self._worker and self._worker.is_alive():
             return
         self._worker = threading.Thread(target=self._worker_loop, name="diffmagic-run-queue", daemon=True)
         self._worker.start()
+
+    def shutdown_and_join(self, timeout: float = 30.0) -> None:
+        """Stop the background worker and wait for it to exit (tests and graceful teardown)."""
+        if self._worker is None:
+            return
+        self._shutdown = True
+        self._wake.set()
+        self._worker.join(timeout=max(0.1, float(timeout)))
+        if self._worker.is_alive():
+            raise RuntimeError("RunQueue worker did not stop within timeout")
 
     def posts_enabled(self) -> bool:
         return self.allow_post
@@ -411,9 +424,11 @@ class RunQueue:
             return sorted(out, key=lambda item: item["created_at"])
 
     def _worker_loop(self) -> None:
-        while True:
+        while not self._shutdown:
             self._wake.wait(timeout=2.0)
             self._wake.clear()
+            if self._shutdown:
+                break
             job = self._pick_next()
             if job is None:
                 continue
