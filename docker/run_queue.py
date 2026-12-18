@@ -512,7 +512,7 @@ class RunQueue:
                 return
 
         out_dir.mkdir(parents=True, exist_ok=True)
-        env = sanitized_git_environment(os.environ.copy())
+        env = sanitized_git_environment(os.environ.copy(), mode=auth_mode(self.config).value)
         env["DIFFMAGIC_AUTH_MODE"] = auth_mode(self.config).value
         env["DIFFMAGIC_REPO_CACHE"] = str(self.config.repo_cache)
         if self.config.max_repo_bytes > 0:
