@@ -74,6 +74,7 @@ def test_http_failure_classes_fail_closed():
         (403, "visibility_denied"),
         (404, "visibility_denied"),
         (403, "rate_limited"),
+        (429, "rate_limited"),
         (503, "upstream_outage"),
         (302, "redirect_rejected"),
     )
