@@ -4,7 +4,7 @@
 
 ## Current state
 - Read-only audit: complete. See [AUDIT.md](AUDIT.md) and [EVIDENCE.md](EVIDENCE.md) E-001.
-- Phase A1 (LIN-21): on `cursor/lin-21-phase-a1-principal-identity-and-run-ownership-5161` from `main` @ `54175651691e33ecaeedb831a350b38d1443195e`. Evidence: E-003–**E-007**. **Awaiting owner acceptance — not complete / not merged.**
+- Phase A1 (LIN-21): on `cursor/lin-21-phase-a1-principal-identity-and-run-ownership-5161` from `main` @ `54175651691e33ecaeedb831a350b38d1443195e`. Evidence: E-003–**E-008** (final review gate). **Awaiting owner acceptance — not complete / not merged.**
 - Documentation branch `cursor/hosted-service-audit-606f` unchanged at `a0ce36555e257c071218a658c77fbcec0de627c3`.
 - A2/A3: not started.
 
@@ -41,10 +41,11 @@
 - [x] Second-pass corrections (malformed auth vs mint, job id binding, strict base64url, MCP/proxy tests) — E-005.
 - [x] Third-pass queue load/list binding + exact MCP `404` evidence — E-006.
 - [x] MCP helper/fixture hardening (no synthetic 404; owner path per tool) — E-007.
-- [ ] **Human security review / acceptance** (no PR opened; **do not start A2** until sign-off).
+- [x] Final review gate (strict resource error parsing, E-007 suite re-run, cumulative matrix) — E-008.
+- [ ] **Owner acceptance** (no PR opened; **do not start A2/ZIP** until explicit sign-off).
 
 ## Next actions
-1. Review branch `cursor/lin-21-phase-a1-principal-identity-and-run-ownership-5161` and [EVIDENCE.md](EVIDENCE.md) **E-007** (plus E-003–E-006 history).
+1. Owner review: branch `cursor/lin-21-phase-a1-principal-identity-and-run-ownership-5161`, cumulative diff from `54175651691e33ecaeedb831a350b38d1443195e`, [EVIDENCE.md](EVIDENCE.md) **E-008** gate matrix.
 2. Explicit approval required before A2; no merge assumed.
 
 ## Gates

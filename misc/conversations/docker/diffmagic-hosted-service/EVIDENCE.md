@@ -164,3 +164,52 @@ Each command runs the script `main()` (not isolated definitions).
 ### Limitations
 
 - **A1 not accepted** — awaiting owner acceptance.
+
+## E-008 — Final review gate (resource parser + cumulative verification)
+
+| Field | Value |
+|---|---|
+| Date | 2026-12-18 |
+| Parent commit | `4857f59b01bf907e00b4079389dde9bc71565c7d` |
+| Review base | `54175651691e33ecaeedb831a350b38d1443195e` |
+| Cumulative diff | 25 files (docker serve/API/MCP/queue/policy + A1 tests + hosted-service docs); no ZIP/A2/deployment |
+| Python | 3.12.3; venv `/tmp/dm-venv`; **mcp==1.30.0** |
+
+### Commands executed (exit 0 unless noted)
+
+- `/tmp/dm-venv/bin/python scripts/test-access-policy.py` — pass (`access policy tests passed`)
+- `/tmp/dm-venv/bin/python scripts/test-a1-concurrency.py` — pass
+- `/tmp/dm-venv/bin/python scripts/test-a1-http-security.py` — pass (includes `test_resource_error_code_rejects_false_positives`)
+- `/tmp/dm-venv/bin/python scripts/test-multi-tenant.py` — pass
+- `/tmp/dm-venv/bin/python scripts/test-mcp-api.py` — pass
+- `/tmp/dm-venv/bin/python scripts/test-mcp-multi.py` — pass (HTTP delegate)
+- `/tmp/dm-venv/bin/python scripts/test-api-hardening.py` — pass
+- `/tmp/dm-venv/bin/python scripts/test-serve-pipeline.py` — pass
+- `/tmp/dm-venv/bin/python scripts/test-semantic-report.py` — pass (`semantic report tests passed`; fixture-only, no `DIFFMAGIC_DATA` real-run)
+
+### Cumulative review gate matrix (base → HEAD)
+
+| Gate | Status | Notes |
+|---|---|---|
+| Principal scope / no shared mutable principal | Pass | `request_scope.py` contextvars; concurrency test |
+| Malformed Authorization/cookie never mints | Pass | `http_credentials.py` + policy; REST POST + MCP HTTP |
+| Run access centralized / auth before discovery | Pass | `authorize_run_access`, source route ordering test |
+| Anonymous list no `discover_runs` | Pass | `list_trusted_job_run_ids`; HTTP list mock |
+| Job filename stem == id for trust + queue load | Pass | `_trusted_job_record`, `_load_jobs_from_disk`, regressions |
+| Active queue listing canonical owner | Pass | `trusted_anonymous_owner` on `.jobs/{id}.json` |
+| Legacy/orphan operator-only (multi) | Pass | policy + unit tests |
+| MCP tools/resources ownership | Pass | streamable HTTP + REST `/mcp` proxy; exact tool `404`; strict resource JSON parse |
+| Bearer + cookie forwarding | Pass | proxy + cookie tool calls |
+| local/operator compatibility | Pass | mode inference + operator tests |
+| Test quality (no synthetic 404) | Pass | tool + resource parsers hardened |
+
+### Unresolved / out-of-scope (not A1 blockers in branch)
+
+| Severity | Item |
+|---|---|
+| Low | HTTP harness `get_source` uses injected fetcher, not live git cache |
+| Low | `_assert_auth_error_payload` still accepts wrapped JSON substring for **401** auth tests only |
+| Info | No Docker image rebuild, TLS cookie integration, or public-network E2E |
+| Info | `RunQueue` marks interrupted `running` jobs `failed` on startup (by design) |
+
+**Acceptance:** A1 remains **pending explicit owner approval**. No PR opened. No merge/rebase. No A2/ZIP/deployment work.

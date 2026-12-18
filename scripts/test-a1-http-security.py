@@ -200,6 +200,30 @@ def _assert_owner_tool_success(tool: str, payload: dict, run_id: str) -> None:
         raise AssertionError(f"no owner success rule for {tool!r}")
 
 
+def test_resource_error_code_rejects_false_positives() -> None:
+    class _SubstringTrap(Exception):
+        def __str__(self) -> str:
+            return 'transport glitch with stray "code": 404 text'
+
+    assert _resource_error_code(_SubstringTrap()) is None
+    assert _resource_error_code(Exception('{"code": 404')) is None
+    assert _resource_error_code(Exception("not json at all")) is None
+    assert _resource_error_code(Exception('{"error": "nope", "code": 401}')) == 401
+    payload404 = (
+        'Error creating resource from template: {"error": "Unknown run id", "code": 404}'
+    )
+    assert _resource_error_code(Exception(payload404)) == 404
+    group: BaseException
+    try:
+        raise ExceptionGroup(
+            "task",
+            [ExceptionGroup("inner", [Exception(payload404)])],
+        )
+    except BaseException as exc:
+        group = exc
+    assert _resource_error_code(group) == 404
+
+
 def test_non_json_tool_error_does_not_fake_404() -> None:
     class _Block:
         def __init__(self, text: str) -> None:
@@ -249,22 +273,41 @@ async def _mcp_resource(url: str, headers: dict[str, str], uri: str) -> str:
             return result.contents[0].text
 
 
-def _resource_error_code(exc: BaseException) -> int | None:
-    parts: list[str] = [str(exc)]
-    if exc.args:
-        parts.extend(str(a) for a in exc.args)
-    for piece in parts:
-        piece = piece.strip()
-        if not piece:
+def _iter_exceptions(exc: BaseException):
+    if isinstance(exc, BaseExceptionGroup):
+        for sub in exc.exceptions:
+            yield from _iter_exceptions(sub)
+        return
+    yield exc
+
+
+def _embedded_api_error_payload(text: str) -> dict | None:
+    """Parse Diffmagic ApiError JSON embedded in an MCP client/server message."""
+    for marker in ('{"error"', '{"code"'):
+        start = text.rfind(marker)
+        if start < 0:
             continue
+        tail = text[start:].strip()
         try:
-            data = json.loads(piece)
+            data = json.loads(tail)
         except json.JSONDecodeError:
-            if '"code": 404' in piece:
-                return 404
             continue
         if isinstance(data, dict) and isinstance(data.get("code"), int):
-            return int(data["code"])
+            return data
+    return None
+
+
+def _resource_error_code(exc: BaseException) -> int | None:
+    from mcp.shared.exceptions import McpError
+
+    for item in _iter_exceptions(exc):
+        texts: list[str] = [str(item)]
+        if isinstance(item, McpError):
+            texts.insert(0, item.error.message or "")
+        for text in texts:
+            payload = _embedded_api_error_payload(text)
+            if payload is not None:
+                return int(payload["code"])
     return None
 
 
@@ -528,6 +571,7 @@ def test_mcp_through_rest_proxy() -> None:
 
 
 def main() -> None:
+    test_resource_error_code_rejects_false_positives()
     test_non_json_tool_error_does_not_fake_404()
     test_post_malformed_authorization_does_not_mint()
     test_queue_forged_job_not_in_rest_list()
