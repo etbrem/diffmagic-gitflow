@@ -26,6 +26,8 @@ def test_multi_environment_removes_ambient_credentials_and_git_overrides():
         "SSH_ASKPASS": "/tmp/ssh-askpass",
         "SSH_AUTH_SOCK": "/tmp/agent.sock",
         "GIT_CONFIG_COUNT": "1",
+        "GIT_CONFIG_GLOBAL": "/tmp/evil-global",
+        "GIT_CONFIG_SYSTEM": "/tmp/evil-system",
         "GIT_CONFIG_KEY_0": "credential.helper",
         "GIT_CONFIG_VALUE_0": "evil-helper",
         "GIT_DIR": "/tmp/evil.git",
@@ -39,6 +41,7 @@ def test_multi_environment_removes_ambient_credentials_and_git_overrides():
         assert key not in env, key
     assert env["GIT_CONFIG_NOSYSTEM"] == "1"
     assert env["GIT_CONFIG_GLOBAL"] == os.devnull
+    assert env["GIT_CONFIG_SYSTEM"] == os.devnull
     assert env["GIT_TERMINAL_PROMPT"] == "0"
     assert env["OTHER"] == "kept"
     cmd = git_command(["fetch", "origin"], env=env)
