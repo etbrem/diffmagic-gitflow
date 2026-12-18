@@ -81,6 +81,7 @@ def sanitize_public_repository(
                 )
             )
             or lower == "remote.origin.pushurl"
+            or lower.endswith(".proxy")
         ):
             removed = subprocess.run(
                 git_command(["-C", root, "config", "--local", "--no-includes", "--unset-all", key], env=env),
