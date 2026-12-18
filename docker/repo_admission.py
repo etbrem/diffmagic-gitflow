@@ -38,9 +38,9 @@ def fetch_repo_metadata_unauthenticated(slug: str) -> dict:
                 raise AdmissionError("upstream_outage")
             raw = response.read(256 * 1024 + 1)
     except error.HTTPError as exc:
-        if exc.code in (401, 403, 404):
+        if exc.code in (401, 403, 404, 429):
             reason = "visibility_denied"
-            if exc.code == 403 and exc.headers.get("X-RateLimit-Remaining") == "0":
+            if exc.code == 429 or (exc.code == 403 and exc.headers.get("X-RateLimit-Remaining") == "0"):
                 reason = "rate_limited"
             raise AdmissionError(reason) from None
         if 300 <= exc.code < 400:
