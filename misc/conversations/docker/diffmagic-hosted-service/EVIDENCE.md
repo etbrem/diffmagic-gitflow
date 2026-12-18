@@ -185,7 +185,7 @@ Each command runs the script `main()` (not isolated definitions).
 - `/tmp/dm-venv/bin/python scripts/test-mcp-multi.py` — pass (HTTP delegate)
 - `/tmp/dm-venv/bin/python scripts/test-api-hardening.py` — pass
 - `/tmp/dm-venv/bin/python scripts/test-serve-pipeline.py` — pass
-- `/tmp/dm-venv/bin/python scripts/test-semantic-report.py` — pass (`semantic report tests passed`; fixture-only, no `DIFFMAGIC_DATA` real-run)
+- `/tmp/dm-venv/bin/python scripts/test-semantic-report.py` — exit 0 (`semantic report tests passed`; logs `SKIP real-run test` when `DIFFMAGIC_DATA` unset)
 
 ### Cumulative review gate matrix (base → HEAD)
 
