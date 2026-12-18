@@ -25,14 +25,14 @@ def sanitized_git_environment(base: dict[str, str] | None = None) -> dict[str, s
     if not is_multi_mode(env):
         return env
     for key in list(env):
-        if key in _SECRET_ENV or key.startswith("GIT_CONFIG_"):
+        if key in _SECRET_ENV or key.startswith("GIT_"):
             env.pop(key, None)
     env["GIT_CONFIG_NOSYSTEM"] = "1"
     env["GIT_CONFIG_SYSTEM"] = os.devnull
     env["GIT_CONFIG_GLOBAL"] = os.devnull
     env["GIT_TERMINAL_PROMPT"] = "0"
-    env["GIT_ASKPASS"] = os.devnull
-    env["SSH_ASKPASS"] = os.devnull
+    env["GIT_ASKPASS"] = "/bin/false"
+    env["SSH_ASKPASS"] = "/bin/false"
     env["GCM_INTERACTIVE"] = "Never"
     env.pop("SSH_AUTH_SOCK", None)
     return env
@@ -44,8 +44,8 @@ def git_command(args: list[str], *, env: dict[str, str] | None = None) -> list[s
     return [
         "git",
         "-c", "credential.helper=",
-        "-c", "core.askPass=" + os.devnull,
-        "-c", "core.sshCommand=" + os.devnull,
+        "-c", "core.askPass=/bin/false",
+        "-c", "core.sshCommand=/bin/false",
         "-c", "protocol.file.allow=never",
         *args,
     ]
