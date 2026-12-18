@@ -2,6 +2,7 @@
 """Principal tokens and access policy unit tests."""
 from __future__ import annotations
 
+import json
 import os
 import sys
 from pathlib import Path
@@ -14,8 +15,10 @@ from access_policy import (  # noqa: E402
     PolicyError,
     RequestContext,
     authorize_run_access,
+    list_trusted_job_run_ids,
     resolve_principal,
 )
+from http_credentials import build_request_context  # noqa: E402
 from principal_token import PrincipalTokenError, mint_principal_token, verify_principal_token  # noqa: E402
 from server_config import ServerConfig  # noqa: E402
 
@@ -150,7 +153,7 @@ def test_malformed_metadata_operator_only() -> None:
 def test_malformed_token_table() -> None:
     secret = "fuzz-secret"
     pid = "33333333-3333-4333-8333-333333333333"
-    for bad in ("", "a.b", "!!!.zzz", "YWJj.aaa", "notbase64.sig"):
+    for bad in ("", "a.b", "!!!.zzz", "YWJj.aaa", "notbase64.sig", "aaaa.bbbb"):
         try:
             verify_principal_token(secret, bad)
             raise AssertionError(f"expected error for {bad!r}")
@@ -158,6 +161,98 @@ def test_malformed_token_table() -> None:
             pass
     good, _ = mint_principal_token(secret, pid, ttl_sec=60)
     verify_principal_token(secret, good)
+    body, sig = good.split(".", 1)
+    for tampered in (good + "junk", f"{body}x.{sig}", f"{body}.{sig}extra"):
+        try:
+            verify_principal_token(secret, tampered)
+            raise AssertionError(f"expected reject for tampered token {tampered!r}")
+        except PrincipalTokenError:
+            pass
+
+
+def test_malformed_authorization_header_rejects_mint() -> None:
+    cfg = _multi_cfg()
+    for header in ("Basic abc", "Bearer", "Bearer "):
+        ctx = build_request_context(authorization_header=header)
+        try:
+            resolve_principal(cfg, ctx, allow_mint=True)
+            raise AssertionError(f"expected 401 for {header!r}")
+        except PolicyError as exc:
+            assert exc.code == 401
+
+
+def test_queue_active_ignores_wrong_principal_kind() -> None:
+    import tempfile
+
+    from run_queue import RunQueue
+
+    owner = "cccccccc-cccc-4ccc-8ccc-cccccccccccc"
+    cfg = _multi_cfg()
+    with tempfile.TemporaryDirectory() as temp:
+        data = Path(temp)
+        (data / ".jobs").mkdir()
+        run_id = "activebad001"
+        (data / ".jobs" / f"{run_id}.json").write_text(
+            json.dumps(
+                {
+                    "id": run_id,
+                    "principal_id": owner,
+                    "principal_kind": "operator",
+                    "status": "running",
+                }
+            ),
+            encoding="utf-8",
+        )
+        q = RunQueue(data, config=cfg)
+        assert q.list_active_for_principal(owner) == []
+
+
+def test_forged_job_filename_not_listed() -> None:
+    import tempfile
+
+    owner = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa"
+    victim = "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb"
+    cfg = _multi_cfg()
+    with tempfile.TemporaryDirectory() as temp:
+        data = Path(temp)
+        (data / ".jobs").mkdir()
+        # File named for run A but claims ownership by owner while id points at foreign run B.
+        (data / ".jobs" / "forgedrun0001.json").write_text(
+            json.dumps(
+                {
+                    "id": "victimrun001",
+                    "principal_id": owner,
+                    "principal_kind": "anonymous",
+                    "status": "queued",
+                }
+            ),
+            encoding="utf-8",
+        )
+        (data / ".jobs" / "victimrun001.json").write_text(
+            json.dumps(
+                {
+                    "id": "victimrun001",
+                    "principal_id": victim,
+                    "principal_kind": "anonymous",
+                    "status": "running",
+                }
+            ),
+            encoding="utf-8",
+        )
+        assert list_trusted_job_run_ids(data, owner) == []
+
+        from api_service import ApiError, ApiService
+
+        api = ApiService(data, cfg)
+        try:
+            with api.principal_scope(
+                RequestContext(bearer=mint_principal_token(cfg.session_secret or "", owner, ttl_sec=3600)[0]),
+                allow_mint=False,
+            ):
+                api.get_run("victimrun001")
+            raise AssertionError("expected foreign deny")
+        except ApiError as exc:
+            assert exc.code == 404
 
 
 def test_invalid_auth_mode_fails_startup() -> None:
@@ -201,6 +296,9 @@ def main() -> None:
     test_malformed_metadata_operator_only()
     test_malformed_token_table()
     test_invalid_auth_mode_fails_startup()
+    test_malformed_authorization_header_rejects_mint()
+    test_queue_active_ignores_wrong_principal_kind()
+    test_forged_job_filename_not_listed()
     print("access policy tests passed")
 
 

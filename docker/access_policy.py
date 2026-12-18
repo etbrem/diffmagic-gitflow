@@ -51,6 +51,9 @@ class RequestContext:
     client_ip: str = "unknown"
     bearer: str | None = None
     principal_cookie: str | None = None
+    authorization_present: bool = False
+    authorization_malformed: bool = False
+    principal_cookie_malformed: bool = False
 
 
 @dataclass(frozen=True)
@@ -90,7 +93,24 @@ def parse_trusted_anonymous_owner(record: object) -> str | None:
     return pid
 
 
+def _trusted_job_record(raw: object, *, path_stem: str) -> tuple[str, str] | None:
+    """Return (run_id, principal_id) when metadata is self-consistent and trusted."""
+    if not isinstance(raw, dict):
+        return None
+    rid = raw.get("id")
+    if not isinstance(rid, str) or not validate_run_id(rid):
+        return None
+    if rid != path_stem:
+        return None
+    owner = parse_trusted_anonymous_owner(raw)
+    if owner is None:
+        return None
+    return rid, owner
+
+
 def trusted_anonymous_owner(data_root: Path, run_id: str) -> str | None:
+    if not validate_run_id(run_id):
+        return None
     job_path = data_root / ".jobs" / f"{run_id}.json"
     if not job_path.is_file():
         return None
@@ -98,7 +118,10 @@ def trusted_anonymous_owner(data_root: Path, run_id: str) -> str | None:
         raw = json.loads(job_path.read_text(encoding="utf-8"))
     except (OSError, json.JSONDecodeError):
         return None
-    return parse_trusted_anonymous_owner(raw)
+    parsed = _trusted_job_record(raw, path_stem=job_path.stem)
+    if parsed is None or parsed[0] != run_id:
+        return None
+    return parsed[1]
 
 
 def list_trusted_job_run_ids(data_root: Path, principal_id: str) -> list[str]:
@@ -113,13 +136,16 @@ def list_trusted_job_run_ids(data_root: Path, principal_id: str) -> list[str]:
             raw = json.loads(path.read_text(encoding="utf-8"))
         except (OSError, json.JSONDecodeError):
             continue
-        owner = parse_trusted_anonymous_owner(raw)
-        if owner != principal_id:
+        parsed = _trusted_job_record(raw, path_stem=path.stem)
+        if parsed is None or parsed[1] != principal_id:
             continue
-        rid = raw.get("id") if isinstance(raw.get("id"), str) else path.stem
-        if isinstance(rid, str) and validate_run_id(rid):
-            run_ids.append(rid)
+        run_ids.append(parsed[0])
     return run_ids
+
+
+def job_record_trusted_owner(record: object) -> str | None:
+    """Trusted anonymous owner for an in-memory queue job record."""
+    return parse_trusted_anonymous_owner(record)
 
 
 def _principal_token_locations(
@@ -170,6 +196,9 @@ def resolve_principal(
         raise PolicyError(
             500, "Server misconfigured: DIFFMAGIC_SESSION_SECRET required in multi mode"
         )
+
+    if ctx.authorization_malformed or ctx.principal_cookie_malformed:
+        raise PolicyError(401, "Invalid authorization")
 
     verified_by_loc: dict[str, object] = {}
     had_invalid = False

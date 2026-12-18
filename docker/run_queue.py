@@ -21,7 +21,7 @@ from repo_git import (
     validate_sha_label,
 )
 from retention import apply_retention
-from access_policy import AuthMode, auth_mode
+from access_policy import AuthMode, auth_mode, job_record_trusted_owner
 from server_config import ServerConfig
 
 GITHUB_HTTPS = re.compile(
@@ -397,7 +397,7 @@ class RunQueue:
         with self._lock:
             out = []
             for job in self._jobs.values():
-                if job.principal_id != principal_id:
+                if job_record_trusted_owner(asdict(job)) != principal_id:
                     continue
                 if job.status in ("queued", "resolving", "running"):
                     log_tail = read_log_tail(Path(job.log_path) if job.log_path else None)

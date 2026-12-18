@@ -81,5 +81,32 @@
 
 ### Limitations
 
-- MCP HTTP tests hit the dedicated MCP listener port (same as production sidecar), not only the `/mcp` reverse proxy path (proxy forwards headers including `Cookie`).
+- Superseded for transport coverage by E-005 (`/mcp` proxy harness + expanded tool/resource proofs).
 - No TLS termination integration test in CI; `Secure` cookie flag relies on `DIFFMAGIC_HTTPS` / `X-Forwarded-Proto` per request.
+
+## E-005 — A1 second-pass security corrections (review blockers)
+
+| Field | Value |
+|---|---|
+| Date | 2026-12-18 |
+| Parent commit | `cd4c06f2d68e5a9509bc6ae63658b21066e4ade8` |
+| Branch | `cursor/lin-21-phase-a1-principal-identity-and-run-ownership-5161` (follow-up commit) |
+| Python | 3.12.3 (`python3 --version`); venv `/tmp/dm-venv`; **mcp==1.30.0** (`pip show mcp`) |
+| Method | `http_credentials` parsing, strict job metadata binding, strict base64url tokens, live REST `/mcp` proxy + streamable HTTP MCP |
+
+### Commands and outcomes
+
+- `/tmp/dm-venv/bin/python scripts/test-access-policy.py` — **VERIFIED** pass (malformed Authorization mint rejection, job id stem binding, queue active kind filter, forged foreign `get_run` deny, strict token fuzz)
+- `/tmp/dm-venv/bin/python scripts/test-a1-http-security.py` — **VERIFIED** pass (POST malformed auth 401/no cookie; absent auth mint+cookie on enqueue; all run-derived MCP tools incl. `wait_for_run`/`get_component`; cookie auth; concurrent cross-principal MCP HTTP; manifest+artifact resource deny/allow; REST `/mcp` proxy)
+- `/tmp/dm-venv/bin/python scripts/test-a1-concurrency.py` — **VERIFIED** pass
+- `/tmp/dm-venv/bin/python scripts/test-multi-tenant.py` — **VERIFIED** pass
+- `/tmp/dm-venv/bin/python scripts/test-mcp-api.py` — **VERIFIED** pass
+- `/tmp/dm-venv/bin/python scripts/test-mcp-multi.py` — **VERIFIED** pass
+- `/tmp/dm-venv/bin/python scripts/test-api-hardening.py` — **VERIFIED** pass
+- `/tmp/dm-venv/bin/python scripts/test-serve-pipeline.py` — **VERIFIED** pass
+- `/tmp/dm-venv/bin/python scripts/test-semantic-report.py` — **VERIFIED** pass (real-run skip only)
+
+### Limitations
+
+- No Docker image rebuild or public-network E2E.
+- **A1 not accepted** — awaiting human security review; do not start A2.

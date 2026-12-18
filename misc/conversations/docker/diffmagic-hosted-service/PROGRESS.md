@@ -4,7 +4,7 @@
 
 ## Current state
 - Read-only audit: complete. See [AUDIT.md](AUDIT.md) and [EVIDENCE.md](EVIDENCE.md) E-001.
-- Phase A1 (LIN-21): implemented on `cursor/lin-21-phase-a1-principal-identity-and-run-ownership-5161` from `main` @ `54175651691e33ecaeedb831a350b38d1443195e`. Evidence: E-003.
+- Phase A1 (LIN-21): on `cursor/lin-21-phase-a1-principal-identity-and-run-ownership-5161` from `main` @ `54175651691e33ecaeedb831a350b38d1443195e`. Evidence: E-003, E-004, **E-005**. **Awaiting human security review — not complete / not merged.**
 - Documentation branch `cursor/hosted-service-audit-606f` unchanged at `a0ce36555e257c071218a658c77fbcec0de627c3`.
 - A2/A3: not started.
 
@@ -37,12 +37,13 @@
 - [x] Principal ownership persisted on jobs; principal-scoped dedupe in `multi`.
 - [x] REST zip/source routes and HTTP MCP tools + both resources enforce ownership.
 - [x] Legacy/orphan runs operator-only in `multi`.
-- [x] Security remediation (request-scoped principals, credential conflicts, list/source ordering, HTTP MCP/REST proofs) — see E-004.
-- [ ] Human review / merge (no PR opened).
+- [x] Security remediation (request-scoped principals, credential conflicts, list/source ordering) — E-004.
+- [x] Second-pass corrections (malformed auth vs mint, job id binding, strict base64url, MCP/proxy tests) — E-005.
+- [ ] **Human security review / acceptance** (no PR opened; **do not start A2** until sign-off).
 
 ## Next actions
-1. Review branch `cursor/lin-21-phase-a1-principal-identity-and-run-ownership-5161` and [EVIDENCE.md](EVIDENCE.md) E-003.
-2. Start A2 on a fresh branch only after A1 review sign-off.
+1. Review branch `cursor/lin-21-phase-a1-principal-identity-and-run-ownership-5161` and [EVIDENCE.md](EVIDENCE.md) **E-005** (plus E-003/E-004 history).
+2. Explicit approval required before A2; no merge assumed.
 
 ## Gates
 - No cross-principal run/result/source/artifact/MCP disclosure.

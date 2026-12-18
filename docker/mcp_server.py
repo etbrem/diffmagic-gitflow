@@ -16,7 +16,8 @@ DOCKER_DIR = Path(__file__).resolve().parent
 if str(DOCKER_DIR) not in sys.path:
     sys.path.insert(0, str(DOCKER_DIR))
 
-from access_policy import AuthMode, RequestContext, auth_mode  # noqa: E402
+from access_policy import AuthMode, auth_mode  # noqa: E402
+from http_credentials import build_request_context  # noqa: E402
 from api_service import ApiError, ApiService  # noqa: E402
 from semantic_report import render_briefing_text  # noqa: E402
 from server_config import ServerConfig  # noqa: E402
@@ -36,35 +37,22 @@ def _tool_error(exc: Exception) -> "ToolError":
     return ToolError(json.dumps(payload))
 
 
-def _principal_cookie_from_header(cookie_header: str, cookie_name: str) -> str | None:
-    if not cookie_header:
-        return None
-    for part in cookie_header.split(";"):
-        piece = part.strip()
-        if piece.startswith(f"{cookie_name}="):
-            return piece.split("=", 1)[1].strip()
-    return None
-
-
-def _http_request_context(mcp: FastMCP, config: ServerConfig) -> tuple[bool, RequestContext]:
+def _http_request_context(mcp: FastMCP, config: ServerConfig) -> tuple[bool, object]:
     try:
         request_context = mcp.get_context().request_context
     except Exception:  # noqa: BLE001
-        return False, RequestContext()
+        return False, build_request_context()
     request = getattr(request_context, "request", None)
     if request is None:
-        return False, RequestContext()
+        return False, build_request_context()
     headers = getattr(request, "headers", None)
-    bearer = None
-    cookie = None
-    if headers is not None and hasattr(headers, "get"):
-        auth = headers.get("authorization", "")
-        if isinstance(auth, str) and auth.lower().startswith("bearer "):
-            bearer = auth[7:].strip()
-        cookie = _principal_cookie_from_header(
-            str(headers.get("cookie", "") or ""), config.principal_cookie_name
-        )
-    return True, RequestContext(bearer=bearer, principal_cookie=cookie)
+    if headers is None or not hasattr(headers, "get"):
+        return True, build_request_context()
+    return True, build_request_context(
+        authorization_header=str(headers.get("authorization", "") or ""),
+        cookie_header=str(headers.get("cookie", "") or ""),
+        principal_cookie_name=config.principal_cookie_name,
+    )
 
 
 @contextmanager
@@ -74,7 +62,7 @@ def _mcp_scope(mcp: FastMCP, service: ApiService, *, for_write: bool = False) ->
         mode = auth_mode(service.config)
         if mode != AuthMode.LOCAL or not service.config.mcp_stdio_allow:
             raise ApiError(403, "MCP stdio is disabled for this auth mode")
-        ctx = RequestContext()
+        ctx = build_request_context()
     with service.principal_scope(ctx, allow_mint=for_write):
         yield
 

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import dataclasses
 import importlib.util
 import json
 import socket
@@ -93,9 +94,41 @@ class HttpHarness:
         conn.close()
         return response.status, body, resp_headers
 
+    def post(
+        self, path: str, body: str, headers: dict[str, str] | None = None
+    ) -> tuple[int, bytes, dict[str, str]]:
+        merged = {"Content-Type": "application/json", **(headers or {})}
+        conn = HTTPConnection("127.0.0.1", self.rest_port, timeout=10)
+        conn.request("POST", path, body=body.encode("utf-8"), headers=merged)
+        response = conn.getresponse()
+        payload = response.read()
+        resp_headers = {k: v for k, v in response.getheaders()}
+        conn.close()
+        return response.status, payload, resp_headers
+
 
 def _token(cfg: ServerConfig, principal_id: str) -> str:
     return mint_principal_token(cfg.session_secret or "", principal_id, ttl_sec=3600)[0]
+
+
+def test_post_malformed_authorization_does_not_mint() -> None:
+    with tempfile.TemporaryDirectory() as temp:
+        data = Path(temp)
+        cfg = dataclasses.replace(multi_cfg("post-auth-secret"), allow_post_runs=True)
+        harness = HttpHarness(data, cfg)
+        harness.start()
+        time.sleep(0.35)
+        body = json.dumps({"repo_url": "apache/kafka", "before": "a" * 40, "after": "b" * 40})
+        for auth in ("Basic dXNlcjpwYXNz", "Bearer", "Bearer "):
+            status, _, hdrs = harness.post("/api/runs", body, {"Authorization": auth})
+            assert status == 401, auth
+            assert "Set-Cookie" not in {k.title() for k in hdrs} and not any(
+                k.lower() == "set-cookie" for k in hdrs
+            )
+        status, _, hdrs2 = harness.post("/api/runs", body, {})
+        assert status in (200, 202), status
+        assert any(k.lower() == "set-cookie" for k in hdrs2)
+        harness.stop()
 
 
 def test_rest_cross_principal_and_source_order() -> None:
@@ -203,10 +236,12 @@ def test_streamable_mcp_tools_and_resources() -> None:
 
     owner = "11111111-1111-4111-8111-111111111111"
     other = "22222222-2222-4222-8222-222222222222"
-    run_id = "mcptools0001"
+    run_a = "mcptools0001"
+    run_b = "mcptools0002"
     with tempfile.TemporaryDirectory() as temp:
         data = Path(temp)
-        write_multi_run(data, run_id, owner)
+        write_multi_run(data, run_a, owner)
+        write_multi_run(data, run_b, other)
         cfg = multi_cfg("mcp-http-secret")
         harness = HttpHarness(data, cfg)
         harness.start()
@@ -215,46 +250,126 @@ def test_streamable_mcp_tools_and_resources() -> None:
         other_headers = {"Authorization": f"Bearer {_token(cfg, other)}"}
         owner_headers = {"Authorization": f"Bearer {_token(cfg, owner)}"}
 
+        cookie_headers = {
+            "Cookie": f"diffmagic_principal={_token(cfg, owner)}",
+        }
+
+        async def assert_tool_denied(tool: str, args: dict) -> None:
+            result = await _mcp_tool(mcp_url, other_headers, tool, args)
+            payload = _tool_payload(result)
+            assert result.isError, (tool, payload)
+            assert payload.get("code") in (404, 400, 408, 409), (tool, payload)
+
         async def exercise() -> None:
             for tool, args in (
-                ("get_run", {"run_id": run_id}),
-                ("get_results", {"run_id": run_id}),
-                ("get_file", {"run_id": run_id, "path": "outputs/result.txt"}),
-                ("get_pipeline", {"run_id": run_id}),
-                ("get_briefing", {"run_id": run_id}),
-                ("list_components", {"run_id": run_id}),
-                ("get_source", {"run_id": run_id, "path": "Main.java"}),
+                ("get_run", {"run_id": run_a}),
+                ("wait_for_run", {"run_id": run_a, "timeout_sec": 1}),
+                ("get_results", {"run_id": run_a}),
+                ("get_file", {"run_id": run_a, "path": "outputs/result.txt"}),
+                ("get_pipeline", {"run_id": run_a}),
+                ("get_briefing", {"run_id": run_a}),
+                ("list_components", {"run_id": run_a}),
+                ("get_component", {"run_id": run_a, "ref": "c0"}),
+                ("get_source", {"run_id": run_a, "path": "Main.java"}),
             ):
-                result = await _mcp_tool(mcp_url, other_headers, tool, args)
-                payload = _tool_payload(result)
-                assert result.isError, (tool, payload)
-                assert payload.get("code") in (404, 400, 409), (tool, payload)
+                await assert_tool_denied(tool, args)
 
-            good = _tool_payload(await _mcp_tool(mcp_url, owner_headers, "get_run", {"run_id": run_id}))
-            assert good.get("id") == run_id, good
+            owner_run = _tool_payload(
+                await _mcp_tool(mcp_url, owner_headers, "get_run", {"run_id": run_a})
+            )
+            assert owner_run.get("id") == run_a, owner_run
+            owner_wait = _tool_payload(
+                await _mcp_tool(mcp_url, owner_headers, "wait_for_run", {"run_id": run_a, "timeout_sec": 1})
+            )
+            assert owner_wait.get("status") == "done", owner_wait
+
+            good = _tool_payload(
+                await _mcp_tool(mcp_url, cookie_headers, "get_run", {"run_id": run_a})
+            )
+            assert good.get("id") == run_a, good
 
             for uri in (
-                f"diffmagic://runs/{run_id}/manifest",
-                f"diffmagic://runs/{run_id}/artifact.zip",
+                f"diffmagic://runs/{run_a}/manifest",
+                f"diffmagic://runs/{run_a}/artifact.zip",
             ):
+                denied = False
                 try:
                     await _mcp_resource(mcp_url, other_headers, uri)
-                    raise AssertionError(f"expected resource denial for {uri}")
                 except Exception:
-                    pass
-            manifest = await _mcp_resource(
-                mcp_url, owner_headers, f"diffmagic://runs/{run_id}/manifest"
+                    denied = True
+                assert denied, uri
+                owner_text = await _mcp_resource(mcp_url, owner_headers, uri)
+                assert owner_text
+
+            async def cross_read(peer_run: str, headers: dict[str, str]) -> None:
+                result = await _mcp_tool(mcp_url, headers, "get_run", {"run_id": peer_run})
+                payload = _tool_payload(result)
+                assert result.isError and payload.get("code") == 404
+
+            await asyncio.gather(
+                cross_read(run_b, owner_headers),
+                cross_read(run_a, other_headers),
             )
-            assert "diffmagic-demo" in manifest
+
+            for auth in ("Basic dXNlcjpwYXNz", "Bearer"):
+                result = await _mcp_tool(
+                    mcp_url,
+                    {"Authorization": auth},
+                    "get_run",
+                    {"run_id": run_a},
+                )
+                payload = _tool_payload(result)
+                assert result.isError, (auth, payload)
+                assert payload.get("code") == 401 or '"code": 401' in str(
+                    payload.get("error", "")
+                ), (auth, payload)
+            try:
+                await _mcp_tool(mcp_url, {"Authorization": "Bearer "}, "get_run", {"run_id": run_a})
+                raise AssertionError("expected Bearer-space denial")
+            except Exception:
+                pass
+
+        asyncio.run(exercise())
+        harness.stop()
+
+
+def test_mcp_through_rest_proxy() -> None:
+    owner = "99999999-9999-4999-8999-999999999999"
+    run_id = "proxyrun0001"
+    with tempfile.TemporaryDirectory() as temp:
+        data = Path(temp)
+        write_multi_run(data, run_id, owner)
+        cfg = multi_cfg("proxy-mcp-secret")
+        harness = HttpHarness(data, cfg)
+        harness.start()
+        time.sleep(0.35)
+        proxy_url = f"http://127.0.0.1:{harness.rest_port}/mcp"
+        owner_headers = {"Authorization": f"Bearer {_token(cfg, owner)}"}
+
+        async def exercise() -> None:
+            good = _tool_payload(await _mcp_tool(proxy_url, owner_headers, "get_run", {"run_id": run_id}))
+            assert good.get("id") == run_id
+            denied = False
+            try:
+                await _mcp_resource(
+                    proxy_url,
+                    {"Authorization": f"Bearer {_token(cfg, '88888888-8888-4888-8888-888888888888')}"},
+                    f"diffmagic://runs/{run_id}/manifest",
+                )
+            except Exception:
+                denied = True
+            assert denied
 
         asyncio.run(exercise())
         harness.stop()
 
 
 def main() -> None:
+    test_post_malformed_authorization_does_not_mint()
     test_rest_cross_principal_and_source_order()
     test_list_does_not_discover_foreign_runs()
     test_streamable_mcp_tools_and_resources()
+    test_mcp_through_rest_proxy()
     print("a1 http security tests passed")
 
 

@@ -1,9 +1,9 @@
-# Next session — review A1, then start A2 only when approved
+# Next session — human security review for A1 only
 
-**Assigned gate:** LIN-21 (Phase A1) implementation is on branch `cursor/lin-21-phase-a1-principal-identity-and-run-ownership-5161`. Review the full diff and evidence (E-003) before merging or starting A2.
+**Gate:** LIN-21 (Phase A1) on `cursor/lin-21-phase-a1-principal-identity-and-run-ownership-5161`. Review the full diff against `main` and [EVIDENCE.md](EVIDENCE.md) **E-005** (and E-003/E-004). **A1 is not accepted yet.** Do **not** open a PR, merge, or start A2 unless the human owner explicitly approves A1 after this review.
 
-If approved to continue:
+If and only if A1 is approved:
 
 Read [README.md](README.md), [PROGRESS.md](PROGRESS.md), [PHASE_A_DESIGN.md](PHASE_A_DESIGN.md) (A2 sections), and Linear [LIN-22](https://linear.app/linear-personal34/issue/LIN-22/phase-a2-public-repository-admission-and-credential-isolation).
 
-Implement **only** A2 (public repository admission, ambient Git credential isolation). Do not begin A3 integration until A2 acceptance criteria pass.
+Implement **only** A2 on a fresh branch.

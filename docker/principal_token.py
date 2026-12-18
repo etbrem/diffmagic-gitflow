@@ -15,6 +15,7 @@ _PRINCIPAL_ID = re.compile(
     r"^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$",
     re.IGNORECASE,
 )
+_B64URL_SEGMENT = re.compile(r"^[A-Za-z0-9_-]+$")
 
 
 class PrincipalTokenError(ValueError):
@@ -78,15 +79,24 @@ def _sign(secret: str, principal_id: str, expires_at: int) -> str:
     return f"{body}.{sig}"
 
 
-def _verify(secret: str, token: str) -> tuple[str, int]:
-    if "." not in token:
+def _decode_b64url_strict(segment: str) -> bytes:
+    if not segment or not _B64URL_SEGMENT.match(segment):
         raise PrincipalTokenError("malformed token")
-    body_b64, sig = token.rsplit(".", 1)
+    padded = segment + "=" * (-len(segment) % 4)
     try:
-        padded = body_b64 + "=" * (-len(body_b64) % 4)
         payload = base64.urlsafe_b64decode(padded.encode("ascii"))
     except (ValueError, UnicodeEncodeError) as exc:
         raise PrincipalTokenError("malformed token") from exc
+    if base64.urlsafe_b64encode(payload).decode("ascii").rstrip("=") != segment:
+        raise PrincipalTokenError("malformed token")
+    return payload
+
+
+def _verify(secret: str, token: str) -> tuple[str, int]:
+    if token.count(".") != 1:
+        raise PrincipalTokenError("malformed token")
+    body_b64, sig = token.rsplit(".", 1)
+    payload = _decode_b64url_strict(body_b64)
     try:
         parts = payload.decode("utf-8").split("|")
     except UnicodeDecodeError as exc:
@@ -101,11 +111,7 @@ def _verify(secret: str, token: str) -> tuple[str, int]:
     except ValueError as exc:
         raise PrincipalTokenError("malformed token") from exc
     expected = hmac.new(secret.encode("utf-8"), payload, hashlib.sha256).digest()
-    padded_sig = sig + "=" * (-len(sig) % 4)
-    try:
-        provided = base64.urlsafe_b64decode(padded_sig.encode("ascii"))
-    except (ValueError, UnicodeEncodeError) as exc:
-        raise PrincipalTokenError("malformed token") from exc
+    provided = _decode_b64url_strict(sig)
     if not hmac.compare_digest(expected, provided):
         raise PrincipalTokenError("invalid signature")
     return principal_id, expires_at

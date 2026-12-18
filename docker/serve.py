@@ -16,7 +16,7 @@ from urllib.parse import parse_qs, unquote, urlparse
 DOCKER_DIR = Path(__file__).resolve().parent
 if str(DOCKER_DIR) not in sys.path:
     sys.path.insert(0, str(DOCKER_DIR))
-from access_policy import RequestContext  # noqa: E402
+from http_credentials import build_request_context  # noqa: E402
 from api_service import ApiError, ApiService  # noqa: E402
 from mcp_http_proxy import forward_mcp_request  # noqa: E402
 from mcp_server import start_streamable_http_thread  # noqa: E402
@@ -55,28 +55,12 @@ class Handler(BaseHTTPRequestHandler):
         forwarded = self.headers.get("X-Forwarded-For", "").split(",")[0].strip()
         return forwarded or (self.client_address[0] if self.client_address else "unknown")
 
-    def _bearer(self) -> str | None:
-        auth = self.headers.get("Authorization", "")
-        if auth.startswith("Bearer "):
-            return auth[7:].strip()
-        return None
-
-    def _principal_cookie(self) -> str | None:
-        cookie_header = self.headers.get("Cookie", "")
-        if not cookie_header:
-            return None
-        name = self.server_config.principal_cookie_name
-        for part in cookie_header.split(";"):
-            piece = part.strip()
-            if piece.startswith(f"{name}="):
-                return piece.split("=", 1)[1].strip()
-        return None
-
-    def _request_context(self) -> RequestContext:
-        return RequestContext(
+    def _request_context(self):
+        return build_request_context(
             client_ip=self._client_ip(),
-            bearer=self._bearer(),
-            principal_cookie=self._principal_cookie(),
+            authorization_header=self.headers.get("Authorization"),
+            cookie_header=self.headers.get("Cookie"),
+            principal_cookie_name=self.server_config.principal_cookie_name,
         )
 
     def _cookie_secure(self) -> bool:
