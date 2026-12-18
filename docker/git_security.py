@@ -88,7 +88,7 @@ def sanitize_public_repository(
         git_command(["-C", root, "config", "--local", "--no-includes", "remote.origin.url", expected_url], env=env),
         check=True, text=True, capture_output=True, env=env,
     )
-    actual = __import__("subprocess").run(
+    actual = subprocess.run(
         git_command(["-C", root, "config", "--local", "--no-includes", "--get", "remote.origin.url"], env=env),
         check=True, text=True, capture_output=True, env=env,
     ).stdout.strip()
