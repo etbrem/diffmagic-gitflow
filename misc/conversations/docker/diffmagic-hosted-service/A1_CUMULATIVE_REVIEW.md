@@ -11,7 +11,7 @@
 
 ### Review method and coverage (not a line-by-line audit of every hunk)
 
-- **Diff inventory:** Full `git diff --stat` and path list from review base through code HEAD (`27` paths at `72f6597`: ten `docker/*`, seven `scripts/*` A1 tests/fixtures, ten `misc/conversations/docker/diffmagic-hosted-service/*` docs; E009 transcript committed in this follow-up adds an tracked path on next diff — still no ZIP/A2/deployment).
+- **Diff inventory:** The current branch-tip comparison against the review base reports **29 changed paths**: 10 `docker/*`, 7 `scripts/*`, and 12 hosted-service documentation/evidence paths. The 12 include the E-008, E-009, and E-010 transcripts. The code review remains anchored to code HEAD `7d1a7de`; the later commits through branch tip `50c2bcd` are documentation-only.
 - **Source reviewed (read in depth, security-relevant paths):** `docker/access_policy.py`, `docker/http_credentials.py`, `docker/principal_token.py`, `docker/request_scope.py`, `docker/run_queue.py` (including load/active-list and `shutdown_and_join`), `docker/api_service.py` (principal scope, list/authorize/source/queue paths), `docker/mcp_server.py` (scope wrappers), `docker/serve.py` (handler auth + `/mcp` proxy; not every static asset route), `docker/server_config.py`.
 - **Tests reviewed (read + executed via E010):** `scripts/test-access-policy.py` (duplicate cookies, API-key-as-cookie, **expired** token mint block), `scripts/test-a1-http-security.py` (single-field + **multi Cookie header field** REST/MCP raw HTTP, expired POST), `scripts/test-a1-concurrency.py`, `scripts/test-multi-tenant.py`, `scripts/test-mcp-api.py`, `scripts/test-mcp-multi.py`, `scripts/test-api-hardening.py`, `scripts/test-serve-pipeline.py`, `scripts/test-semantic-report.py`, `scripts/test_a1_fixtures.py` (fixture semantics only).
 - **Docs-only review:** `misc/conversations/docker/diffmagic-hosted-service/*` (EVIDENCE, PROGRESS, API cross-checks); consistency with code claims, not a second code audit.
@@ -20,7 +20,7 @@
 
 ## Scope and unrelated work
 
-The cumulative diff touches **27 paths** (verified `git diff --name-only` review base → code HEAD `72f6597` before this docs commit): **10** `docker/*` modules (incl. `API.md`), **7** `scripts/*` A1 tests/fixtures, **10** hosted-service files under `misc/conversations/docker/diffmagic-hosted-service/` (`A1_CUMULATIVE_REVIEW.md`, `AUDIT.md`, `E008-test-transcript.txt`, `EVIDENCE.md`, `INDEX.md`, `NEXT_PROMPT`, `PHASE_A_DESIGN.md`, `PROGRESS.md`, `README.md`, `TRACKING.md`; **E009** transcript added in this follow-up). There is **no** ZIP planning branch change, A2 admission logic, deployment manifests, or CI workflow edits in this diff. Audit branch `cursor/hosted-service-audit-606f` is referenced in docs only.
+The cumulative branch-tip diff against `54175651691e33ecaeedb831a350b38d1443195e` contains **29 paths**: **10** `docker/*` files (including `API.md`), **7** `scripts/*` tests/fixtures, and **12** files under `misc/conversations/docker/diffmagic-hosted-service/` (`A1_CUMULATIVE_REVIEW.md`, `AUDIT.md`, E-008/E-009/E-010 transcripts, `EVIDENCE.md`, `INDEX.md`, `NEXT_PROMPT`, `PHASE_A_DESIGN.md`, `PROGRESS.md`, `README.md`, `TRACKING.md`). A separate compare from code HEAD `7d1a7de5edaf1d0e486d557fcb758a7fd8ebe14e` to current tip `50c2bcd978a061345a5c2863ed208e494357efa1` reports four commits and seven changed paths, all documentation/evidence; no application code or tests changed after E-010. There is **no** ZIP planning branch change, A2 admission logic, deployment manifests, or CI workflow edits in the cumulative diff. Audit branch `cursor/hosted-service-audit-606f` is referenced in docs only.
 
 ## Source — principal identity and request scope
 
@@ -80,7 +80,7 @@ Unset `DIFFMAGIC_AUTH_MODE` infers operator when API key present, else local (`t
 | Regressions | `scripts/test-api-hardening.py`, `scripts/test-serve-pipeline.py` |
 | Semantic report | `scripts/test-semantic-report.py` — fixture path only; real-run skipped without `DIFFMAGIC_DATA` |
 
-Executed transcript with **verbatim stdout/stderr** for all nine E-007 commands: [E010-test-transcript.txt](E010-test-transcript.txt) (recorded at HEAD above).
+Executed transcript with **verbatim stdout/stderr** for all nine E-010 commands: [E010-test-transcript.txt](E010-test-transcript.txt) (recorded at code HEAD above).
 
 ## Documentation
 
@@ -124,3 +124,41 @@ Executed transcript with **verbatim stdout/stderr** for all nine E-007 commands:
 | Info | `scripts/test-semantic-report.py` | Real archived-run path not executed in transcript (explicit SKIP line). |
 
 No **medium** or **high** unresolved security issues were identified in the reviewed diff relative to stated A1 goals. **Owner acceptance is still required**; this document is not sign-off.
+
+## Final independent review addendum — current branch tip
+
+| Field | Value |
+|---|---|
+| Reviewed branch tip | `50c2bcd978a061345a5c2863ed208e494357efa1` |
+| Code/test HEAD | `7d1a7de5edaf1d0e486d557fcb758a7fd8ebe14e` |
+| Evidence commit | `2e22ff5b55734421180e0df0eb78479774c44818` |
+| Current base-to-tip inventory | 29 paths (10 docker, 7 scripts, 12 hosted-service docs/evidence) |
+| Code/test changes after E-010 | None; base-to-tip compare from code HEAD shows only documentation/evidence paths |
+| Verification performed in this review | GitHub branch/compare/commit metadata and remote source/document inspection; no local checkout or test execution |
+
+### F-01 / F-02 independent conclusions
+
+- **F-01 — closed.** `parse_principal_cookie` counts every exact principal-cookie name occurrence and rejects more than one, including identical values, and rejects an empty value. In multi mode `resolve_principal` treats malformed/supplied credentials as present and rejects the operator API key in the principal-cookie slot. Operator bearer authentication remains a separate accepted path; the HTTP POST regression asserts a successful operator-bearer response.
+- **F-02 — closed for the exercised HTTP stacks.** `iter_cookie_header_field_values` uses `getlist` (Starlette) or `get_all` (email.message-compatible headers), and `combine_cookie_header_fields` joins all values before principal parsing. REST and Streamable MCP both call the combiner. `HttpHarness.post_cookie_fields` emits one `putheader("Cookie", field)` call per field, so the tests send distinct HTTP header fields rather than a pre-combined value. The REST test covers differing and identical duplicate credentials and asserts 401 with no `Set-Cookie`; the MCP test checks the tool error contains 401 and `isError`.
+- Expired supplied cookies are rejected by policy resolution and REST POST. The REST POST test asserts 401 and no replacement `Set-Cookie`. Malformed Authorization is rejected before minting; REST tests include Basic, empty Bearer, and whitespace Bearer. MCP tests exercise Basic and Bearer-without-token; the client limitation for an empty Bearer is recorded.
+- **HTTP-stack boundary:** the fallback branch in `iter_cookie_header_field_values` uses single-value `get` only for header containers that expose neither `getlist` nor `get_all`. The actual REST and Starlette MCP request-header types used by the service expose multi-value accessors, and the raw transport regressions exercise those supported paths. Other custom header-container implementations are not integration-tested.
+
+### Cumulative review — coverage and residual limitations
+
+The source paths reviewed in depth for this pass were credential parsing/policy/token verification, request-scoped principal binding, REST/MCP scope entry points, ownership metadata validation, queue load/recovery/active-list filtering, and the corresponding F-01/F-02 and cross-principal tests. The API service's authorization-before-discovery pattern, REST route delegation, MCP tool/resource wrappers, and local/operator mode behavior were checked against the implementation and recorded tests. The review was not a line-by-line audit of every API method, every queue worker/subprocess failure path, every artifact filesystem edge case, or every static route.
+
+No new A1 security blocker was identified in the inspected paths. The remaining items are:
+
+| Item | A1 contract impact | Blocker? | Disposition |
+|---|---|---|---|
+| MCP 401 helper accepts nested JSON substring | Weakens precision of malformed-auth assertion only; cross-principal 404 checks use strict structured parsing | No | Defer; tighten if helper is reused for ownership assertions |
+| `get_source` owner-success uses injected fetcher, not real Git cache checkout | Does not weaken ownership denial; leaves cache-origin success path less directly integration-tested | No | Defer; add a cache-backed fixture in broader integration testing |
+| Empty `Bearer ` not exercised over MCP | REST rejects it; MCP client may reject construction before request transmission | No | Defer; raw MCP HTTP test could cover if transport behavior becomes material |
+| No TLS/`Secure` cookie integration test | Deployment cookie attribute/termination behavior is not demonstrated | No for A1's current application-level contract | Defer to deployment/security integration |
+| No Docker rebuild or public-network E2E | Deployment packaging and edge/network behavior remain unverified | No for code-level A1 acceptance; required before deployment | Defer; explicitly outside this review |
+| Semantic real-run test skipped without archived data root | Does not affect principal identity/ownership logic; fixture semantics ran | No | Defer until archived-run test data is available |
+| Queue restart marks `running`/`resolving` jobs failed | Availability/retry semantics, not cross-principal confidentiality or ownership | No | Accept as documented behavior for A1; reconsider if durable job resumption is required |
+
+### Acceptance recommendation
+
+**Ready for owner acceptance**, subject to the explicit limits above. F-01 and F-02 are addressed by implementation and targeted policy/REST/MCP tests; the cumulative reviewed paths show no identified unresolved medium/high A1 security finding. This recommendation is not owner approval. **A1 remains pending explicit owner acceptance.** No PR, merge, rebase, A2, ZIP, deployment, or release action is authorized by this review.
