@@ -13,7 +13,7 @@ from pathlib import Path, PurePosixPath
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "docker"))
-from git_security import git_command, sanitized_git_environment, public_cache_root  # noqa: E402
+from git_security import git_command, sanitized_git_environment, public_cache_root, sanitize_public_repository  # noqa: E402
 
 SHA_RE = re.compile(r"^[0-9a-fA-F]{40}$")
 SHA_SHORT_RE = re.compile(r"^[0-9a-fA-F]{7,40}$")
@@ -98,6 +98,8 @@ def ensure_clone(owner: str, repo: str, cache_root: Path) -> Path:
             env=env,
         )
         enforce_repo_size_limit(dest, max_bytes)
+    if (os.environ.get("DIFFMAGIC_AUTH_MODE") or "").strip().lower() == "multi":
+        sanitize_public_repository(dest, url)
     run_git(dest, "fetch", "--tags", "origin")
     enforce_repo_size_limit(dest, max_bytes)
     return dest
