@@ -18,7 +18,11 @@ from access_policy import (  # noqa: E402
     list_trusted_job_run_ids,
     resolve_principal,
 )
-from http_credentials import build_request_context, parse_principal_cookie  # noqa: E402
+from http_credentials import (  # noqa: E402
+    build_request_context,
+    combine_cookie_header_fields,
+    parse_principal_cookie,
+)
 from principal_token import PrincipalTokenError, mint_principal_token, verify_principal_token  # noqa: E402
 from server_config import ServerConfig  # noqa: E402
 
@@ -182,6 +186,23 @@ def test_parse_principal_cookie_rejects_duplicates() -> None:
     assert ok == "only-one" and not fine
 
 
+def test_combine_cookie_header_fields_merges_multiple_fields() -> None:
+    from starlette.datastructures import Headers
+
+    name = "diffmagic_principal"
+    headers = Headers(
+        raw=[
+            (b"cookie", b"other=1"),
+            (b"cookie", f"{name}=left".encode("ascii")),
+            (b"cookie", f"{name}=right".encode("ascii")),
+        ]
+    )
+    combined = combine_cookie_header_fields(headers)
+    assert combined is not None
+    token, bad = parse_principal_cookie(combined, name)
+    assert token is None and bad
+
+
 def test_duplicate_cookie_resolves_fail_closed() -> None:
     cfg = _multi_cfg()
     secret = cfg.session_secret or ""
@@ -213,16 +234,31 @@ def test_api_key_as_principal_cookie_invalid_not_absent() -> None:
         assert exc.code == 401
 
 
-def test_ambiguous_supplied_credentials_block_mint() -> None:
+def test_malformed_supplied_principal_cookie_blocks_mint() -> None:
     cfg = _multi_cfg()
     secret = cfg.session_secret or ""
     token, _ = mint_principal_token(secret, "eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee", ttl_sec=3600)
-    expired_ctx = build_request_context(cookie_header=f"diffmagic_principal={token}notvalid")
+    malformed_ctx = build_request_context(cookie_header=f"diffmagic_principal={token}notvalid")
     try:
-        resolve_principal(cfg, expired_ctx, allow_mint=True)
-        raise AssertionError("expected invalid supplied cookie to block mint")
+        resolve_principal(cfg, malformed_ctx, allow_mint=True)
+        raise AssertionError("expected malformed supplied cookie to block mint")
     except PolicyError as exc:
         assert exc.code == 401
+
+
+def test_expired_principal_cookie_blocks_mint() -> None:
+    cfg = _multi_cfg()
+    secret = cfg.session_secret or ""
+    pid = "ffffffff-ffff-4fff-8fff-ffffffffffff"
+    with mock.patch("principal_token.time.time", return_value=1_000_000.0):
+        token, _ = mint_principal_token(secret, pid, ttl_sec=120)
+    expired_ctx = build_request_context(cookie_header=f"diffmagic_principal={token}")
+    with mock.patch("principal_token.time.time", return_value=1_000_500.0):
+        try:
+            resolve_principal(cfg, expired_ctx, allow_mint=True)
+            raise AssertionError("expected expired supplied cookie to block mint")
+        except PolicyError as exc:
+            assert exc.code == 401
 
 
 def test_malformed_authorization_header_rejects_mint() -> None:
@@ -423,9 +459,11 @@ def main() -> None:
     test_malformed_token_table()
     test_invalid_auth_mode_fails_startup()
     test_parse_principal_cookie_rejects_duplicates()
+    test_combine_cookie_header_fields_merges_multiple_fields()
     test_duplicate_cookie_resolves_fail_closed()
     test_api_key_as_principal_cookie_invalid_not_absent()
-    test_ambiguous_supplied_credentials_block_mint()
+    test_malformed_supplied_principal_cookie_blocks_mint()
+    test_expired_principal_cookie_blocks_mint()
     test_malformed_authorization_header_rejects_mint()
     test_queue_active_ignores_wrong_principal_kind()
     test_queue_mismatched_filename_cannot_overwrite_active()

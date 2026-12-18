@@ -25,7 +25,7 @@ Static files under `app/` (`/`, `/viewer.html`, modules, CSS) are served as usua
 - Requires `DIFFMAGIC_SESSION_SECRET`. TTL defaults to 30 days (`DIFFMAGIC_PRINCIPAL_TTL_SEC`).
 - A new client with **no** credential may receive a token on the first `POST /api/runs` only (also `Set-Cookie: diffmagic_principal=…`).
 - A supplied malformed, invalid, or **expired** token is rejected with `401`; the server never silently mints a replacement on that request.
-- Duplicate `principal_cookie_name` values in one `Cookie` header are rejected (identical duplicates included). The operator API key must not be sent as a principal cookie; use `Authorization: Bearer` for operator access.
+- Duplicate `principal_cookie_name` values are rejected, including across multiple `Cookie` header fields (identical duplicates included). The operator API key must not be sent as a principal cookie; use `Authorization: Bearer` for operator access.
 - Tokens are stateless HMAC bearers: there is no per-token revocation; losing a token loses access to that principal's runs unless you use the operator key.
 - Rotating `DIFFMAGIC_SESSION_SECRET` invalidates all outstanding principal tokens.
 - No refresh endpoint in Phase A; re-authenticate by obtaining a new principal on a later `POST` when no valid token is sent.

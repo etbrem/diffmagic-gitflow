@@ -17,7 +17,7 @@ if str(DOCKER_DIR) not in sys.path:
     sys.path.insert(0, str(DOCKER_DIR))
 
 from access_policy import AuthMode, auth_mode  # noqa: E402
-from http_credentials import build_request_context  # noqa: E402
+from http_credentials import build_request_context, combine_cookie_header_fields  # noqa: E402
 from api_service import ApiError, ApiService  # noqa: E402
 from semantic_report import render_briefing_text  # noqa: E402
 from server_config import ServerConfig  # noqa: E402
@@ -50,7 +50,7 @@ def _http_request_context(mcp: FastMCP, config: ServerConfig) -> tuple[bool, obj
         return True, build_request_context()
     return True, build_request_context(
         authorization_header=str(headers.get("authorization", "") or ""),
-        cookie_header=str(headers.get("cookie", "") or ""),
+        cookie_header=combine_cookie_header_fields(headers),
         principal_cookie_name=config.principal_cookie_name,
     )
 

@@ -5,6 +5,35 @@ from __future__ import annotations
 from access_policy import RequestContext
 
 
+def iter_cookie_header_field_values(headers: object | None) -> list[str]:
+    """Return each ``Cookie`` header field value (RFC 7230 allows multiple fields)."""
+    if headers is None:
+        return []
+    if hasattr(headers, "getlist"):
+        vals = headers.getlist("cookie")
+        if not vals:
+            vals = headers.getlist("Cookie")
+        return [str(v).strip() for v in vals if v is not None and str(v).strip()]
+    if hasattr(headers, "get_all"):
+        vals = headers.get_all("Cookie")
+        if not vals:
+            vals = headers.get_all("cookie")
+        return [str(v).strip() for v in (vals or []) if str(v).strip()]
+    if hasattr(headers, "get"):
+        single = headers.get("Cookie") or headers.get("cookie")
+        if single is not None and str(single).strip():
+            return [str(single).strip()]
+    return []
+
+
+def combine_cookie_header_fields(headers: object | None) -> str | None:
+    """Merge all Cookie header fields for principal parsing (fail closed on duplicates)."""
+    parts = iter_cookie_header_field_values(headers)
+    if not parts:
+        return None
+    return "; ".join(parts)
+
+
 def parse_authorization_header(value: str | None) -> tuple[str | None, bool, bool]:
     """Return (bearer_token, header_present, malformed)."""
     if value is None or not str(value).strip():

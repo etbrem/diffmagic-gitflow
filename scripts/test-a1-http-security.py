@@ -150,6 +150,34 @@ class HttpHarness:
         conn.close()
         return response.status, payload, resp_headers
 
+    def post_cookie_fields(
+        self,
+        path: str,
+        body: str,
+        cookie_fields: list[str],
+        *,
+        extra_headers: dict[str, str] | None = None,
+        port: int | None = None,
+    ) -> tuple[int, bytes, dict[str, str]]:
+        """POST with multiple separate Cookie header fields (raw HTTP)."""
+        target_port = self.rest_port if port is None else port
+        payload = body.encode("utf-8")
+        conn = HTTPConnection("127.0.0.1", target_port, timeout=10)
+        conn.putrequest("POST", path)
+        headers = {"Content-Type": "application/json", **(extra_headers or {})}
+        for key, value in headers.items():
+            conn.putheader(key, value)
+        conn.putheader("Content-Length", str(len(payload)))
+        for field in cookie_fields:
+            conn.putheader("Cookie", field)
+        conn.endheaders()
+        conn.send(payload)
+        response = conn.getresponse()
+        resp_body = response.read()
+        resp_headers = {k: v for k, v in response.getheaders()}
+        conn.close()
+        return response.status, resp_body, resp_headers
+
 
 def _token(cfg: ServerConfig, principal_id: str) -> str:
     return mint_principal_token(cfg.session_secret or "", principal_id, ttl_sec=3600)[0]
@@ -352,6 +380,117 @@ async def _assert_tool_denied_404(
     result = await _mcp_tool(url, headers, tool, args)
     payload = _tool_payload_json(result, expect_error=True)
     assert payload.get("code") == 404, (tool, payload)
+
+
+_MCP_HTTP_HEADERS = {"Accept": "application/json, text/event-stream"}
+
+
+def _mcp_raw_tools_call(
+    harness: HttpHarness,
+    cookie_fields: list[str],
+    *,
+    tool: str,
+    arguments: dict,
+) -> tuple[int, bytes]:
+    init_body = json.dumps(
+        {
+            "jsonrpc": "2.0",
+            "id": 1,
+            "method": "initialize",
+            "params": {
+                "protocolVersion": "2024-11-05",
+                "capabilities": {},
+                "clientInfo": {"name": "a1-http-security", "version": "0"},
+            },
+        }
+    )
+    _, _, _ = harness.post_cookie_fields(
+        "/mcp", init_body, [], port=harness.mcp_port, extra_headers=_MCP_HTTP_HEADERS
+    )
+    call_body = json.dumps(
+        {
+            "jsonrpc": "2.0",
+            "id": 2,
+            "method": "tools/call",
+            "params": {"name": tool, "arguments": arguments},
+        }
+    )
+    status, body, _ = harness.post_cookie_fields(
+        "/mcp",
+        call_body,
+        cookie_fields,
+        port=harness.mcp_port,
+        extra_headers=_MCP_HTTP_HEADERS,
+    )
+    return status, body
+
+
+def test_rest_duplicate_cookie_header_fields_reject() -> None:
+    with tempfile.TemporaryDirectory() as temp:
+        data = Path(temp)
+        cfg = dataclasses.replace(multi_cfg("rest-multi-cookie"), allow_post_runs=True)
+        harness = HttpHarness(data, cfg)
+        harness.start()
+        time.sleep(0.35)
+        owner = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa"
+        other = "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb"
+        t1, t2 = _token(cfg, owner), _token(cfg, other)
+        body = json.dumps({"repo_url": "apache/kafka", "before": "a" * 40, "after": "b" * 40})
+        cases = (
+            [f"diffmagic_principal={t1}", f"diffmagic_principal={t2}"],
+            [f"diffmagic_principal={t1}", f"diffmagic_principal={t1}"],
+        )
+        for fields in cases:
+            status, _, hdrs = harness.post_cookie_fields("/api/runs", body, fields)
+            assert status == 401, (fields, status)
+            assert not any(k.lower() == "set-cookie" for k in hdrs)
+        harness.stop()
+
+
+def test_mcp_duplicate_cookie_header_fields_reject() -> None:
+    owner = "cccccccc-cccc-4ccc-8ccc-cccccccccccc"
+    other = "dddddddd-dddd-4ddd-8ddd-dddddddddddd"
+    run_id = "mcpcookie001"
+    with tempfile.TemporaryDirectory() as temp:
+        data = Path(temp)
+        write_multi_run(data, run_id, owner)
+        cfg = multi_cfg("mcp-multi-cookie")
+        harness = HttpHarness(data, cfg)
+        harness.start()
+        time.sleep(0.35)
+        t1, t2 = _token(cfg, owner), _token(cfg, other)
+        status, body = _mcp_raw_tools_call(
+            harness,
+            [f"diffmagic_principal={t1}", f"diffmagic_principal={t2}"],
+            tool="get_run",
+            arguments={"run_id": run_id},
+        )
+        assert status == 200, status
+        text = body.decode("utf-8", errors="replace")
+        assert "Invalid authorization" in text and "401" in text and "isError" in text, text[:400]
+        harness.stop()
+
+
+def test_post_expired_principal_cookie_does_not_mint() -> None:
+    with tempfile.TemporaryDirectory() as temp:
+        data = Path(temp)
+        cfg = dataclasses.replace(multi_cfg("expired-cookie-secret"), allow_post_runs=True)
+        harness = HttpHarness(data, cfg)
+        harness.start()
+        time.sleep(0.35)
+        pid = "eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee"
+        body = json.dumps({"repo_url": "apache/kafka", "before": "a" * 40, "after": "b" * 40})
+        with mock.patch("principal_token.time.time", return_value=1_000_000.0):
+            token = mint_principal_token(cfg.session_secret or "", pid, ttl_sec=120)[0]
+        with mock.patch("principal_token.time.time", return_value=1_000_500.0):
+            status, _, hdrs = harness.post(
+                "/api/runs",
+                body,
+                {"Cookie": f"diffmagic_principal={token}"},
+            )
+        assert status == 401, status
+        assert not any(k.lower() == "set-cookie" for k in hdrs)
+        harness.stop()
 
 
 def test_post_ambiguous_principal_cookie_does_not_mint() -> None:
@@ -624,6 +763,9 @@ def test_mcp_through_rest_proxy() -> None:
 def main() -> None:
     test_resource_error_code_rejects_false_positives()
     test_non_json_tool_error_does_not_fake_404()
+    test_rest_duplicate_cookie_header_fields_reject()
+    test_mcp_duplicate_cookie_header_fields_reject()
+    test_post_expired_principal_cookie_does_not_mint()
     test_post_ambiguous_principal_cookie_does_not_mint()
     test_post_malformed_authorization_does_not_mint()
     test_queue_forged_job_not_in_rest_list()

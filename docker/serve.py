@@ -16,7 +16,7 @@ from urllib.parse import parse_qs, unquote, urlparse
 DOCKER_DIR = Path(__file__).resolve().parent
 if str(DOCKER_DIR) not in sys.path:
     sys.path.insert(0, str(DOCKER_DIR))
-from http_credentials import build_request_context  # noqa: E402
+from http_credentials import build_request_context, combine_cookie_header_fields  # noqa: E402
 from api_service import ApiError, ApiService  # noqa: E402
 from mcp_http_proxy import forward_mcp_request  # noqa: E402
 from mcp_server import start_streamable_http_thread  # noqa: E402
@@ -59,7 +59,7 @@ class Handler(BaseHTTPRequestHandler):
         return build_request_context(
             client_ip=self._client_ip(),
             authorization_header=self.headers.get("Authorization"),
-            cookie_header=self.headers.get("Cookie"),
+            cookie_header=combine_cookie_header_fields(self.headers),
             principal_cookie_name=self.server_config.principal_cookie_name,
         )
 
