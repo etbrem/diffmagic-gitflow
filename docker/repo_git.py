@@ -126,7 +126,7 @@ def ensure_repo_clone(cache_root: Path, slug: str) -> Path:
             )
     try:
         if (os.environ.get("DIFFMAGIC_AUTH_MODE") or "").strip().lower() == "multi":
-            sanitize_public_repository(dest, url)
+            sanitize_public_repository(dest, url, mode="multi")
         _run_git(dest, "fetch", "--tags", "origin")
     except ValueError as exc:
         remove_corrupt_repo_cache(dest)
@@ -152,7 +152,7 @@ def shallow_fetch_commit(repo_dir: Path, rev: str, *, depth: int = 2, slug: str 
     """Fetch a single commit (and parents when depth>1). Returns full SHA."""
     rev = validate_sha_label("commit", rev)
     if slug and (os.environ.get("DIFFMAGIC_AUTH_MODE") or "").strip().lower() == "multi":
-        sanitize_public_repository(repo_dir, _git_remote_url(slug))
+        sanitize_public_repository(repo_dir, _git_remote_url(slug), mode="multi")
     try:
         env = sanitized_git_environment()
         subprocess.run(
