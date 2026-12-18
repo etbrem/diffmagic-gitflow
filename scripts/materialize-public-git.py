@@ -99,7 +99,7 @@ def ensure_clone(owner: str, repo: str, cache_root: Path) -> Path:
         )
         enforce_repo_size_limit(dest, max_bytes)
     if (os.environ.get("DIFFMAGIC_AUTH_MODE") or "").strip().lower() == "multi":
-        sanitize_public_repository(dest, url)
+        sanitize_public_repository(dest, url, mode="multi")
     run_git(dest, "fetch", "--tags", "origin")
     enforce_repo_size_limit(dest, max_bytes)
     return dest
