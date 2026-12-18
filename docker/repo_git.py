@@ -45,7 +45,7 @@ def safe_repo_relative_path(rel_path: str) -> str:
 
 def repo_dir_for_slug(cache_root: Path, slug: str) -> Path:
     owner, repo = slug.split("/", 1)
-    return public_cache_root(cache_root) / owner / repo
+    return cache_root / owner / repo
 
 
 def _run_git(repo_dir: Path, *args: str) -> str:
