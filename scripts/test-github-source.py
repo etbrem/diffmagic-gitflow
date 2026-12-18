@@ -164,6 +164,9 @@ def test_token_header() -> None:
         os.environ.pop("GITHUB_TOKEN")
         os.environ["GH_TOKEN"] = "alt"
         assert github_source._headers("x")["Authorization"] == "Bearer alt"
+        os.environ["DIFFMAGIC_AUTH_MODE"] = "multi"
+        assert github_source._token() is None
+        assert "Authorization" not in github_source._headers("x")
     finally:
         for name, value in previous.items():
             os.environ.pop(name, None)
