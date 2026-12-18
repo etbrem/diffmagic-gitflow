@@ -6,8 +6,6 @@ import json
 import socket
 from urllib import error, request
 
-from run_queue import normalize_public_repo
-
 API_ROOT = "https://api.github.com/repos/"
 TIMEOUT_SEC = 8
 
@@ -80,6 +78,9 @@ def admit_public_repository(repo_url: str, *, phase: str) -> str:
     if phase not in ("enqueue", "execute"):
         raise ValueError("phase must be enqueue or execute")
     try:
+        # Late import avoids a module cycle: RunQueue itself uses this admission helper.
+        from run_queue import normalize_public_repo
+
         slug = normalize_public_repo(repo_url)
     except ValueError:
         raise AdmissionError("malformed_repository") from None
