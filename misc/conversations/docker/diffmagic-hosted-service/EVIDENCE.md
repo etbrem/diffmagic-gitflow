@@ -270,3 +270,74 @@ Substantive review (source, tests, docs, compatibility, queue, REST/MCP, finding
 ### Test harness teardown (68ee637)
 
 `HttpHarness.stop()` joins the REST thread then `api.queue.shutdown_and_join()` when `allow_post_runs` started a worker. Access-policy queue tests use the same join in `finally` blocks. Not a production `serve` lifecycle change in this commit; production graceful queue stop remains a follow-up if desired.
+
+## E-009 — Owner F-01 credential ambiguity (duplicate cookie / API-key-as-cookie)
+
+| Field | Value |
+|---|---|
+| Date | 2026-12-18 |
+| Code HEAD | `72f6597679a43d9815feda724ca10fc7220e8717` (commit `72f6597` — credential parsing/policy; evidence recorded in a separate docs commit on the same branch) |
+| Review base | `54175651691e33ecaeedb831a350b38d1443195e` |
+| Branch | `cursor/lin-21-phase-a1-principal-identity-and-run-ownership-5161` |
+| Python | 3.12.3; venv `/tmp/dm-venv`; **mcp==1.30.0** |
+| Scope | LIN-21 owner review F-01 only: reject duplicate `diffmagic_principal` cookies; operator API key in principal cookie slot is invalid supplied credential, not absent; operator `Authorization: Bearer` unchanged |
+
+### Change summary
+
+- `docker/http_credentials.py` — `parse_principal_cookie` collects all name matches; `len(values) > 1` → malformed (fail closed).
+- `docker/access_policy.py` — `_supplied_principal_credential`; reject `cookie == DIFFMAGIC_API_KEY` without operator bearer.
+- `docker/API.md` — document duplicate cookie and operator-cookie rules.
+- `scripts/test-access-policy.py`, `scripts/test-a1-http-security.py` — focused regressions.
+
+### Commands executed — verbatim transcript
+
+Full stdout/stderr for nine suite commands: **[E009-test-transcript.txt](E009-test-transcript.txt)** (`recorded_at_utc=2026-12-18T21:41:30Z`, `git_head=72f6597679a43d9815feda724ca10fc7220e8717`). All `exit_code=0`.
+
+```
+=== command: /tmp/dm-venv/bin/python scripts/test-access-policy.py ===
+exit_code=0
+access policy tests passed
+
+=== command: /tmp/dm-venv/bin/python scripts/test-a1-concurrency.py ===
+exit_code=0
+a1 concurrency tests passed
+
+=== command: /tmp/dm-venv/bin/python scripts/test-a1-http-security.py ===
+exit_code=0
+a1 http security tests passed
+
+=== command: /tmp/dm-venv/bin/python scripts/test-multi-tenant.py ===
+exit_code=0
+multi-tenant tests passed
+
+=== command: /tmp/dm-venv/bin/python scripts/test-mcp-api.py ===
+exit_code=0
+mcp api tests passed
+
+=== command: /tmp/dm-venv/bin/python scripts/test-mcp-multi.py ===
+exit_code=0
+mcp multi tests passed (via HTTP transport suite)
+
+=== command: /tmp/dm-venv/bin/python scripts/test-api-hardening.py ===
+exit_code=0
+api hardening tests passed
+
+=== command: /tmp/dm-venv/bin/python scripts/test-serve-pipeline.py ===
+exit_code=0
+serve pipeline tests passed
+
+=== command: /tmp/dm-venv/bin/python scripts/test-semantic-report.py ===
+exit_code=0
+SKIP real-run test: set DIFFMAGIC_DATA to a data root with archived runs
+semantic report tests passed
+```
+
+### Gate matrix delta (F-01)
+
+| Gate | Status | Notes |
+|---|---|---|
+| Duplicate / ambiguous principal cookies | Pass | `parse_principal_cookie`; POST `test_post_ambiguous_principal_cookie_does_not_mint` |
+| Operator API key not accepted as principal cookie | Pass | `resolve_principal` + unit/HTTP tests |
+| Malformed Authorization/cookie never mints | Pass | unchanged + extended ambiguity cases |
+
+**Acceptance:** A1 remains **pending explicit owner approval**. No PR opened. No merge/rebase. No A2/ZIP/deployment work.

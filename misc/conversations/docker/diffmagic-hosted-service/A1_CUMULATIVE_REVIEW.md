@@ -3,24 +3,24 @@
 | Field | Value |
 |---|---|
 | Review base | `54175651691e33ecaeedb831a350b38d1443195e` (`main`) |
-| Code HEAD reviewed | `68ee637486169bb9e84b5a1f6f3ecbc642db4ec9` |
-| Evidence commit | `b538c2c` — committed [E008-test-transcript.txt](E008-test-transcript.txt) (`git_head` = code `68ee637` above); supersedes `47af257` / `7c8fe4a` transcript with queue thread noise |
-| Cumulative review doc commit | `7d950d4` — docs-only 27-path diff inventory (`EVIDENCE.md` + this file) |
+| Code HEAD reviewed | `72f6597679a43d9815feda724ca10fc7220e8717` |
+| Evidence commit | *(this docs commit)* — [E009-test-transcript.txt](E009-test-transcript.txt) at code HEAD above; supersedes E-008 transcript at `68ee637` |
+| Prior evidence | `b538c2c` — E-008 transcript at `68ee637`; cumulative review inventory `7d950d4` |
 | Branch | `cursor/lin-21-phase-a1-principal-identity-and-run-ownership-5161` |
 | Not inspected live | Docker image build, public-network deployment, TLS termination, real `DIFFMAGIC_DATA` archive runs |
 
 ### Review method and coverage (not a line-by-line audit of every hunk)
 
-- **Diff inventory:** Full `git diff --stat` and path list from review base through code HEAD (`27` paths: ten `docker/*`, seven `scripts/*` A1 tests/fixtures, ten `misc/conversations/docker/diffmagic-hosted-service/*` docs including this report and E008 transcript).
+- **Diff inventory:** Full `git diff --stat` and path list from review base through code HEAD (`27` paths at `72f6597`: ten `docker/*`, seven `scripts/*` A1 tests/fixtures, ten `misc/conversations/docker/diffmagic-hosted-service/*` docs; E009 transcript committed in this follow-up adds an tracked path on next diff — still no ZIP/A2/deployment).
 - **Source reviewed (read in depth, security-relevant paths):** `docker/access_policy.py`, `docker/http_credentials.py`, `docker/principal_token.py`, `docker/request_scope.py`, `docker/run_queue.py` (including load/active-list and `shutdown_and_join`), `docker/api_service.py` (principal scope, list/authorize/source/queue paths), `docker/mcp_server.py` (scope wrappers), `docker/serve.py` (handler auth + `/mcp` proxy; not every static asset route), `docker/server_config.py`.
-- **Tests reviewed (read + executed via E008):** `scripts/test-access-policy.py`, `scripts/test-a1-http-security.py`, `scripts/test-a1-concurrency.py`, `scripts/test-multi-tenant.py`, `scripts/test-mcp-api.py`, `scripts/test-mcp-multi.py`, `scripts/test-api-hardening.py`, `scripts/test-serve-pipeline.py`, `scripts/test-semantic-report.py`, `scripts/test_a1_fixtures.py` (fixture semantics only).
+- **Tests reviewed (read + executed via E009):** `scripts/test-access-policy.py` (incl. duplicate-cookie / API-key-as-cookie regressions), `scripts/test-a1-http-security.py` (incl. `test_post_ambiguous_principal_cookie_does_not_mint`), `scripts/test-a1-concurrency.py`, `scripts/test-multi-tenant.py`, `scripts/test-mcp-api.py`, `scripts/test-mcp-multi.py`, `scripts/test-api-hardening.py`, `scripts/test-serve-pipeline.py`, `scripts/test-semantic-report.py`, `scripts/test_a1_fixtures.py` (fixture semantics only).
 - **Docs-only review:** `misc/conversations/docker/diffmagic-hosted-service/*` (EVIDENCE, PROGRESS, API cross-checks); consistency with code claims, not a second code audit.
 - **Not independently traced:** Every `api_service` method and artifact edge case; full `run_queue` worker execution/`subprocess` paths in production; `serve.py` graceful shutdown wiring for `RunQueue` (new `shutdown_and_join` exists but is not hooked from `serve` in this branch); Docker/compose deploy.
-- **Execution evidence:** Verbatim nine-command transcript [E008-test-transcript.txt](E008-test-transcript.txt) at code HEAD above (Python 3.12.3, mcp 1.30.0).
+- **Execution evidence:** Verbatim nine-command transcript [E009-test-transcript.txt](E009-test-transcript.txt) at code HEAD above (Python 3.12.3, mcp 1.30.0).
 
 ## Scope and unrelated work
 
-The cumulative diff touches **27 paths** (verified `git diff --name-only` review base → code HEAD `68ee637`): **10** `docker/*` modules (incl. `API.md`), **7** `scripts/*` A1 tests/fixtures, **10** hosted-service files under `misc/conversations/docker/diffmagic-hosted-service/` (`A1_CUMULATIVE_REVIEW.md`, `AUDIT.md`, `E008-test-transcript.txt`, `EVIDENCE.md`, `INDEX.md`, `NEXT_PROMPT`, `PHASE_A_DESIGN.md`, `PROGRESS.md`, `README.md`, `TRACKING.md`). There is **no** ZIP planning branch change, A2 admission logic, deployment manifests, or CI workflow edits in this diff. Audit branch `cursor/hosted-service-audit-606f` is referenced in docs only.
+The cumulative diff touches **27 paths** (verified `git diff --name-only` review base → code HEAD `72f6597` before this docs commit): **10** `docker/*` modules (incl. `API.md`), **7** `scripts/*` A1 tests/fixtures, **10** hosted-service files under `misc/conversations/docker/diffmagic-hosted-service/` (`A1_CUMULATIVE_REVIEW.md`, `AUDIT.md`, `E008-test-transcript.txt`, `EVIDENCE.md`, `INDEX.md`, `NEXT_PROMPT`, `PHASE_A_DESIGN.md`, `PROGRESS.md`, `README.md`, `TRACKING.md`; **E009** transcript added in this follow-up). There is **no** ZIP planning branch change, A2 admission logic, deployment manifests, or CI workflow edits in this diff. Audit branch `cursor/hosted-service-audit-606f` is referenced in docs only.
 
 ## Source — principal identity and request scope
 
@@ -28,7 +28,7 @@ The cumulative diff touches **27 paths** (verified `git diff --name-only` review
 
 `docker/access_policy.py` centralizes modes (`local` / `operator` / `multi`), token verification, mint rules, and run authorization (`resolve_principal` ~165+, `authorize_run_access` ~251+). Multi-mode rejects malformed `Authorization`/cookie before mint (`authorization_malformed`, `principal_cookie_malformed` ~200–201). Operator API key remains distinct from anonymous principal tokens.
 
-`docker/http_credentials.py` parses HTTP credentials once for REST (`serve.Handler._request_context`) and MCP streamable HTTP (`mcp_server._http_request_context`), distinguishing absent vs malformed bearer headers.
+`docker/http_credentials.py` parses HTTP credentials once for REST (`serve.Handler._request_context`) and MCP streamable HTTP (`mcp_server._http_request_context`). `parse_principal_cookie` (`http_credentials.py` ~21–42) rejects duplicate `principal_cookie_name` occurrences (identical values included) and empty values — never selects the first match. `build_request_context` surfaces duplicate/empty as `principal_cookie_malformed`. `access_policy._supplied_principal_credential` (~165–175) treats malformed cookies as supplied credentials; `resolve_principal` (~212–216) rejects operator API key sent only as a principal cookie while preserving operator `Authorization: Bearer` precedence (~230–231).
 
 `docker/principal_token.py` implements HMAC URL-safe tokens with strict base64url canonicalization on verify.
 
@@ -80,13 +80,25 @@ Unset `DIFFMAGIC_AUTH_MODE` infers operator when API key present, else local (`t
 | Regressions | `scripts/test-api-hardening.py`, `scripts/test-serve-pipeline.py` |
 | Semantic report | `scripts/test-semantic-report.py` — fixture path only; real-run skipped without `DIFFMAGIC_DATA` |
 
-Executed transcript with **verbatim stdout/stderr** for all nine E-007 commands: [E008-test-transcript.txt](E008-test-transcript.txt) (recorded at HEAD above).
+Executed transcript with **verbatim stdout/stderr** for all nine E-007 commands: [E009-test-transcript.txt](E009-test-transcript.txt) (recorded at HEAD above).
 
 ## Documentation
 
-`docker/API.md` documents auth modes and principal token lifecycle. Hosted-service `EVIDENCE.md` ledger entries E-003–E-008 trace implementation and verification history. `PROGRESS.md` / `NEXT_PROMPT` state **owner acceptance pending** and forbid A2/ZIP without sign-off.
+`docker/API.md` documents auth modes, principal token lifecycle, duplicate-cookie rejection, and operator-key-vs-cookie rules. Hosted-service `EVIDENCE.md` ledger entries E-003–E-009 trace implementation and verification history. `PROGRESS.md` / `NEXT_PROMPT` state **owner acceptance pending** and forbid A2/ZIP without sign-off.
 
-## Remaining findings (post–68ee637)
+## Owner review follow-up — F-01 (credential ambiguity)
+
+| ID | Severity | Status | Resolution |
+|---|---|---|---|
+| F-01 | Medium (owner review) | **Closed** at `72f6597` | Duplicate principal cookies and operator API key masquerading as principal cookie no longer fail open. |
+
+| Topic | Location | Behavior |
+|---|---|---|
+| Duplicate cookie names | `docker/http_credentials.py` `parse_principal_cookie` ~21–42 | More than one `principal_cookie_name=` in `Cookie` → `principal_cookie_malformed`; `resolve_principal` ~212 → `401 Invalid authorization`; no mint on POST. |
+| API key as principal cookie | `docker/access_policy.py` `resolve_principal` ~212–216, `_supplied_principal_credential` ~165–175 | Cookie equal to `DIFFMAGIC_API_KEY` without operator bearer → `401 Invalid or expired principal token`; not treated as absent (blocks mint). Operator bearer unchanged (`test_post_ambiguous_principal_cookie_does_not_mint`, `test_api_key_as_principal_cookie_invalid_not_absent`). |
+| Regression tests | `scripts/test-access-policy.py` (`test_parse_principal_cookie_rejects_duplicates`, `test_duplicate_cookie_resolves_fail_closed`, `test_api_key_as_principal_cookie_invalid_not_absent`, `test_ambiguous_supplied_credentials_block_mint`); `scripts/test-a1-http-security.py` `test_post_ambiguous_principal_cookie_does_not_mint` | Policy + REST POST paths exercised in E-009 transcript. |
+
+## Remaining findings (post–72f6597)
 
 | Severity | Location | Finding |
 |---|---|---|

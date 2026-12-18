@@ -1,8 +1,8 @@
 # Phase A implementation design (public multi-tenant MVP)
 
-**Status:** DESIGN — no implementation yet.  
+**Status:** DESIGN reference for Phase A; **A1 (principal identity / run ownership) implemented** on `cursor/lin-21-phase-a1-principal-identity-and-run-ownership-5161` — **not owner-accepted** (see [EVIDENCE.md](EVIDENCE.md) E-003–E-009). **A2 admission** and items marked *new* below remain future work unless noted implemented in `docker/`.  
 **Audited base (`main`):** `e3e5c1526f15ed0a45f4052efada817b0b94fbe4`  
-**Branch HEAD (docs):** `cursor/hosted-service-audit-606f` (update on commit)
+**A1 review base:** `54175651691e33ecaeedb831a350b38d1443195e`
 
 Extends [AUDIT.md](AUDIT.md) Phase A with **public-only admission** and **global-token disable** in `multi` mode. No GitHub App, no private-repo product path.
 
@@ -50,7 +50,7 @@ New module `docker/access_policy.py` (name tentative), wired from `ApiService` a
 - **Mint:** on first `POST /api/runs` in `multi` without valid principal credential → generate `principal_id` (uuid4), issue `principal_token` = HMAC-SHA256(secret, `v1|principal_id|exp`) base64url.
 - **Browser REST:** `Set-Cookie: diffmagic_principal=<token>; HttpOnly; Secure; SameSite=Lax; Path=/; Max-Age=<TTL>`.
 - **POST response (multi):** include `principal_token` and `principal_expires_at` once (for clients that cannot store cookies).
-- **Subsequent REST:** cookie **or** `Authorization: Bearer <principal_token>` (distinguish from API key: API key matches `DIFFMAGIC_API_KEY` exactly → operator; else interpret as principal token).
+- **Subsequent REST:** cookie **or** `Authorization: Bearer <principal_token>` (distinguish from API key: API key matches `DIFFMAGIC_API_KEY` exactly on **Authorization** → operator; else interpret as principal token). Duplicate principal cookie names in one header are rejected; the API key must not be sent as the principal cookie.
 - **HTTP MCP:** same `Authorization` header; **no cookie assumption**.
 - **Rotation:** re-mint on cookie parse failure only; optional `POST /api/session/refresh` later — **defer**; TTL default 30d (`DIFFMAGIC_PRINCIPAL_TTL_SEC`).
 - **Storage:** stateless signed tokens only for Phase A; optional `.principals/<uuid>.json` audit stub deferred.

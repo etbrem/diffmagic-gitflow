@@ -4,7 +4,7 @@
 
 ## Current state
 - Read-only audit: complete. See [AUDIT.md](AUDIT.md) and [EVIDENCE.md](EVIDENCE.md) E-001.
-- Phase A1 (LIN-21): on `cursor/lin-21-phase-a1-principal-identity-and-run-ownership-5161` from `main` @ `54175651691e33ecaeedb831a350b38d1443195e`. Evidence: E-003–**E-008** (final review gate). **Awaiting owner acceptance — not complete / not merged.**
+- Phase A1 (LIN-21): on `cursor/lin-21-phase-a1-principal-identity-and-run-ownership-5161` from `main` @ `54175651691e33ecaeedb831a350b38d1443195e`. Evidence: E-003–**E-009** (owner F-01 credential-ambiguity fix + suite re-run). **Awaiting owner acceptance — not complete / not merged.**
 - Documentation branch `cursor/hosted-service-audit-606f` unchanged at `a0ce36555e257c071218a658c77fbcec0de627c3`.
 - A2/A3: not started.
 
@@ -42,10 +42,11 @@
 - [x] Third-pass queue load/list binding + exact MCP `404` evidence — E-006.
 - [x] MCP helper/fixture hardening (no synthetic 404; owner path per tool) — E-007.
 - [x] Final review gate (strict resource error parsing, E-007 suite re-run, cumulative matrix) — E-008.
+- [x] Owner review F-01 — duplicate principal cookie + API-key-as-cookie fail-closed; E-009 transcript — **not acceptance**.
 - [ ] **Owner acceptance** (no PR opened; **do not start A2/ZIP** until explicit sign-off).
 
 ## Next actions
-1. Owner review: branch `cursor/lin-21-phase-a1-principal-identity-and-run-ownership-5161`, diff from `54175651691e33ecaeedb831a350b38d1443195e`, [A1_CUMULATIVE_REVIEW.md](A1_CUMULATIVE_REVIEW.md), [EVIDENCE.md](EVIDENCE.md) E-008 + [E008-test-transcript.txt](E008-test-transcript.txt).
+1. Owner review: branch `cursor/lin-21-phase-a1-principal-identity-and-run-ownership-5161`, diff from `54175651691e33ecaeedb831a350b38d1443195e`, [A1_CUMULATIVE_REVIEW.md](A1_CUMULATIVE_REVIEW.md), [EVIDENCE.md](EVIDENCE.md) E-009 + [E009-test-transcript.txt](E009-test-transcript.txt).
 2. Explicit approval required before A2; no merge assumed.
 
 ## Gates
