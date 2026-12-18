@@ -383,7 +383,7 @@ semantic report tests passed
 | Date | 2026-12-19 |
 | Branch | `cursor/lin-22-phase-a2-public-repository-admission-and-credential-isolation` |
 | A1 base | `eca239034d6e2e79d1bccf14de1b60c977f1cba9` |
-| Initial implementation snapshot | `5719ab007269970ab9ace838c4b40ab00b58c1c5` |
+| Initial implementation snapshot | `63eefe30801ac944749842efce7216ec8d03d043` |
 | Linear issue | [LIN-22](https://linear.app/linear-personal34/issue/LIN-22/phase-a2-public-repository-admission-and-credential-isolation) |
 | Status | **Implementation in progress; not validated; not accepted** |
 
