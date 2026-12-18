@@ -6,7 +6,7 @@
 - Read-only audit: complete. See [AUDIT.md](AUDIT.md) and [EVIDENCE.md](EVIDENCE.md) E-001.
 - Phase A1 (LIN-21): **owner-accepted** on `cursor/lin-21-phase-a1-principal-identity-and-run-ownership-5161`; review base `54175651691e33ecaeedb831a350b38d1443195e`, code HEAD `7d1a7de5edaf1d0e486d557fcb758a7fd8ebe14e`, E-010 evidence, and final documentation snapshot `eca239034d6e2e79d1bccf14de1b60c977f1cba9`. A1 remains unmerged; accepted limitations are recorded in `A1_CUMULATIVE_REVIEW.md`.
 - Documentation branch `cursor/hosted-service-audit-606f` unchanged at `a0ce36555e257c071218a658c77fbcec0de627c3`.
-- Phase A2 (LIN-22): started on fresh branch `cursor/lin-22-phase-a2-public-repository-admission-and-credential-isolation`, created from the accepted A1 tip `eca239034d6e2e79d1bccf14de1b60c977f1cba9` so A1 interfaces are present without merging to `main`. Initial source audit underway; no A2 implementation commit yet.
+- Phase A2 (LIN-22): started on fresh branch `cursor/lin-22-phase-a2-public-repository-admission-and-credential-isolation`, created from the accepted A1 tip `eca239034d6e2e79d1bccf14de1b60c977f1cba9` so A1 interfaces are present without merging to `main`. Initial A2 implementation is committed through `8cdd4755ef4edc273a30d7eda538c63430c6b8df`; admission gates, Git environment isolation, and focused tests are added. Static review and executable test verification remain outstanding.
 - A3 (LIN-23): not started.
 
 ## Accepted constraints
@@ -48,9 +48,9 @@
 - [x] **Owner acceptance** — explicitly approved by the owner in this conversation on 2026-12-19; acceptance applies to the reviewed A1 scope and documented limitations. No PR or merge is implied.
 
 ## Next actions
-1. Complete A2 source audit and implementation on `cursor/lin-22-phase-a2-public-repository-admission-and-credential-isolation`.
-2. Add focused mocked tests for admission, TOCTOU, ambient credential isolation, dedupe scope, and local/operator compatibility.
-3. Run the full available regression suite and record exact environment/commands/results. A3 remains a separate phase.
+1. Independently review the cumulative A2 diff, especially Git config precedence, cache isolation, source fallback, and every subprocess path.
+2. Run the new admission/Git isolation tests plus existing source, queue, API, multi-tenant, and MCP suites in a local checkout; fix all failures and record exact evidence.
+3. Complete missing compatibility/dedupe and redirect/rate-limit coverage. A3 remains a separate phase.
 
 ## Gates
 - No cross-principal run/result/source/artifact/MCP disclosure.
