@@ -4,7 +4,7 @@
 |---|---|
 | Review base | `54175651691e33ecaeedb831a350b38d1443195e` (`main`) |
 | Code HEAD reviewed | `7d1a7de5edaf1d0e486d557fcb758a7fd8ebe14e` |
-| Evidence commit | *(E-010 docs commit on branch)* — [E010-test-transcript.txt](E010-test-transcript.txt) at code HEAD above |
+| Evidence commit | *`2e22ff5b55734421180e0df0eb78479774c44818`* — [E010-test-transcript.txt](E010-test-transcript.txt) at code HEAD above |
 | Prior evidence | `08a2448` E-009 (`72f6597`); `b538c2c` E-008 (`68ee637`) |
 | Branch | `cursor/lin-21-phase-a1-principal-identity-and-run-ownership-5161` |
 | Not inspected live | Docker image build, public-network deployment, TLS termination, real `DIFFMAGIC_DATA` archive runs |
