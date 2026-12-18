@@ -68,6 +68,21 @@ def test_private_unknown_and_malformed_fail_closed():
                 assert exc.reason == reason, (payload, exc.reason)
 
 
+
+def test_malformed_and_oversized_response_fail_closed():
+    class RawResponse(Response):
+        def __init__(self, raw):
+            self.data = raw
+    for raw in (b"{not-json", b" " * (256 * 1024 + 1)):
+        opener = Opener(response=RawResponse(raw))
+        with mock.patch.object(admission.request, "build_opener", return_value=opener):
+            try:
+                admission.fetch_repo_metadata_unauthenticated("octo/demo")
+                raise AssertionError("expected malformed response")
+            except admission.AdmissionError as exc:
+                assert exc.reason == "malformed_response"
+
+
 def test_http_failure_classes_fail_closed():
     cases = (
         (401, "visibility_denied"),
@@ -203,6 +218,7 @@ def test_queue_rechecks_visibility_before_pipeline():
 def main():
     test_public_metadata_is_accepted_without_auth()
     test_private_unknown_and_malformed_fail_closed()
+    test_malformed_and_oversized_response_fail_closed()
     test_http_failure_classes_fail_closed()
     test_timeout_and_network_failure()
     test_canonicalization_and_phase_validation()
