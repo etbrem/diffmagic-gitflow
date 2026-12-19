@@ -557,7 +557,7 @@ Cumulative suite (same venv): `test-access-policy.py`, `test-repo-admission.py`,
 
 ### Validation transcript
 
-Machine-readable run log: `/opt/cursor/artifacts/a3-validation-transcript.txt` (generated on the correcting agent VM with per-script exit status).
+Implementation agent reported a machine-readable cumulative run at `/opt/cursor/artifacts/a3-validation-transcript.txt` on the **ephemeral cloud VM**. That path is **not** a durable repository artifact; **E-018** records retention limits. Re-run suites locally with commands listed in E-015/E-016 to reproduce.
 
 ### Skips
 
@@ -576,5 +576,32 @@ Machine-readable run log: `/opt/cursor/artifacts/a3-validation-transcript.txt` (
 | Diff base | accepted A2 `6b3b5043ed26601ab980bb7ec938022355cdb2de` |
 | Scope | Full cumulative diff A2→HEAD (tests/docs only; no `docker/` production changes) |
 | Reviewer re-ran at HEAD | `scripts/test-a3-integration.py`, `scripts/test-git-security.py` — exit 0 |
-| Result | No high/critical new defects in diff; E-013 residuals unchanged; findings low/info (worker log vs pipeline API sanitization gap, legacy REST `files/` test gap, E-015 wording). Full report: independent agent turn on `bc-6f88fab6-b9f9-5fa5-9102-01b47a18cc89`. |
-| LIN-23 complete? | Reviewer: **no** — live GitHub, full pipeline E2E, manual ZIP remain open/blocked by plan |
+| Result | No high/critical new defects in diff; E-013 residuals unchanged; findings low/info (worker log vs pipeline API sanitization, legacy REST `files/` test gap, E-015 wording). |
+| Report retention | **Full reviewer report text and Cursor session URL were not copied into this repository.** Summary only; reviewer agent id above. Do not fabricate archives or URLs. |
+| LIN-23 complete? | Reviewer: **no** for live GitHub, full pipeline E2E, manual ZIP — owner disposition E-018 accepts documented residuals to proceed |
+
+## E-018 — Owner disposition and evidence alignment (LIN-23)
+
+| Field | Value |
+|---|---|
+| Date | 2026-12-19 |
+| Branch | `etbrem3/lin-23-phase-a3-security-integration-and-regression` |
+| Doc HEAD | `50e7e602a2dfe7f5809e9fd64983ae938fd9b8ed` 
+| Method | Documentation-only; no production or test code changes |
+
+### Owner direction
+
+Accept remaining review gaps as **documented known limitations** and move on. Limitations remain visible; not claimed fixed.
+
+### Recorded limitations
+
+1. **Worker log / pipeline disclosure (confirmed behavior):** Worker failure or verbose subprocess output can be stored in `.jobs/{run_id}.log`. Owner-authorized `GET /api/runs/{id}/pipeline` (`ApiService.get_pipeline` after `_authorize_run_id`) includes a tail of that log in multi mode for the **run owner** or **operator** only — not foreign anonymous principals (404). Response redaction/sanitization is **deferred**.
+2. **Legacy missing-principal REST `GET .../files/...`:** No dedicated A3 HTTP regression; expected deny-anonymous / allow-operator contract follows `access_policy` (same as other run-derived reads).
+3. **E-017 artifact:** Independent reviewer `bc-6f88fab6…` at `2effe74`; in-repo evidence is summary only.
+4. **Validation transcript:** Agent-reported cumulative passes (E-015/E-016) are not replaced by an in-repo transcript file; reproduce with documented `python scripts/...` invocations.
+5. **E-013 / git hooks:** E-013 remains the historical A2 accepted limitation text; A3 sentinel test is additive verification without rewriting A2 acceptance.
+6. **Live GitHub, full pipeline E2E, manual ZIP:** Still open or blocked; not completed.
+
+### Workflow
+
+No PR, merge, rebase, deploy, or Docker rebuild by this entry.

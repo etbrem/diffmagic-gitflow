@@ -3,7 +3,7 @@
 **Tracking:** [LIN-23](https://linear.app/linear-personal34/issue/LIN-23/phase-a3-security-integration-and-regression-verification)  
 **Base:** accepted A2 HEAD `6b3b5043ed26601ab980bb7ec938022355cdb2de`  
 **Branch:** `etbrem3/lin-23-phase-a3-security-integration-and-regression`  
-**Status:** A3 integration tests and inventory in progress on this branch (see E-015). Manual LHS/RHS ZIP criterion remains blocked.
+**Status:** A3 verification and correction committed on this branch (E-015–E-017). Owner disposition 2026-12-19 accepts documented residual limitations for proceeding to the next phase (E-018). Manual LHS/RHS ZIP remains **blocked**; live GitHub and full pipeline E2E remain **not claimed**.
 
 ## Gate and accepted predecessor state
 
@@ -12,7 +12,9 @@ A2 was explicitly accepted by the repository owner on 2026-12-19, with both E-01
 1. Python urllib clients used for anonymous admission and public-source retrieval may inherit process-level HTTP proxy configuration. Proxy URL credentials may be exposed to the configured proxy.
 2. Git hook isolation has configuration-inspection coverage but lacks a real Git operation with a sentinel hook proving non-execution.
 
-Keep both findings visible in A3's threat model and evidence. If A3 establishes that either blocks safe integration, stop that workstream and request a scoped owner decision; do not silently expand scope.
+**A2 acceptance wording above is historical** (what the owner accepted on 2026-12-19). A3 **added** a real-operation sentinel test and positive control in `scripts/test-git-security.py` (E-016). That **does not** alter or rewrite A2 acceptance; **E-013** remains the accepted A2 residual record. A3 verification reduces uncertainty for one Git verb; it is **not** claimed as full hook isolation for all worker paths.
+
+Keep E-013 (1) and the **accepted** E-013 (2) record visible. If either blocks a future deployment threat model, request a scoped owner decision; do not silently expand scope.
 
 ## Test strategy
 
@@ -36,12 +38,12 @@ Use layered evidence and label it accurately:
 | Public repository admission | `test-repo-admission.py`, `test-github-source.py`, `test-source-fallback.py` | REST request to queue to worker; public success plus private/unknown/rate-limit/outage/timeout/malformed/redirect failure; distinguish mocked metadata from live GitHub |
 | Credential isolation | `test-git-security.py` and A2 E-012 | Real clone/fetch under adversarial Git config, credential helper, askpass, SSH agent, URL rewrite, extraHeader, proxy and hook setup; sentinel credential must never be invoked in multi mode |
 | E-013 proxy limitation | No HTTP-client proxy isolation proof | Preserve as known risk. Add a focused test only if it can characterize current behavior without claiming isolation; escalate if required for safe integration |
-| E-013 hook limitation | No real-operation sentinel test | A3 may add a real Git operation + sentinel hook assertion as verification, without changing A2 history; record exact command and result |
+| E-013 hook limitation | E-013: no real-operation sentinel at A2 acceptance | **Done (A3 verification only):** `test-git-security.py::test_sentinel_post_checkout_hook_does_not_run_on_real_git_operation` + positive control. E-013 text unchanged as A2 acceptance artifact |
 | Queue/worker ownership and dedupe | `test-run-queue.py`, `test-run-queue-defer.py`, `test-a1-concurrency.py` | Two principals concurrently enqueue same repo/ref; prove independent jobs/results/cache/filesystem ownership and same-principal dedupe |
 | Legacy/orphan data | A1 access-policy and HTTP security coverage | Seed legacy jobs missing principal metadata, malformed/mismatched job files, orphan run dirs, artifact ZIPs and source trees; anonymous 404/no disclosure; operator access succeeds |
 | Manual LHS/RHS ZIP upload | **No server-side upload endpoint or queue path found in the accepted A2 branch.** `serve.py` accepts only JSON `POST /api/runs`; `RunQueue.enqueue` accepts repository/ref inputs. The browser `artifact-proof.html` is an unrelated GitHub Actions artifact download/extraction harness. | Treat as an interface/scope discrepancy, not existing coverage. Do not invent a new upload API or platform. Locate the intended supported manual LHS/RHS ZIP contract (possibly an existing external/local workflow) and obtain an explicit scoped decision before adding server-side upload behavior. If no such path exists, record this A3 criterion as blocked/not implemented rather than claiming verification |
 | Local/operator compatibility | `test-api-hardening.py`, `test-serve-pipeline.py`, queue and MCP suites | Exercise actual local/operator service boundaries, operator all-runs behavior and existing CLI/API workflows |
-| Failure paths and diagnostics | A2 reason-code and API hardening tests | Inject queue full, worker exception/timeout, partial output, malformed upstream payload and cleanup; generic client errors and sanitized server reason codes; assert no secrets in captured logs |
+| Failure paths and diagnostics | A2 reason-code and API hardening tests | Generic client errors and sanitized **job** fields; **known behavior:** worker subprocess output (including secret-bearing stderr) is written to `.jobs/{id}.log` and may be returned in owner-authorized `GET /api/runs/{id}/pipeline` log tails — **redaction deferred** (see Owner disposition) |
 | Docs and evidence | E-012/E-013; A1 review | New A3 evidence entry with exact commit, Python/MCP versions, commands, exit status, test names, skips and evidence classification; update progress and API docs only if behavior changes |
 
 ## Manual LHS/RHS ZIP path — confirmed gap
@@ -78,3 +80,16 @@ Therefore the requested manual LHS/RHS ZIP workflow cannot presently be verified
 - Do not modify A1/A2 history.
 - No Docker rebuild, deployment, PR, merge, rebase, or force-push.
 - Do not claim live-network or full-pipeline E2E based on mocks.
+
+## Owner disposition (2026-12-19)
+
+The owner accepts the following as **documented known limitations** for proceeding past LIN-23 serving-layer verification. They are **not** silently resolved; retain for future remediation.
+
+| Topic | Disposition |
+|-------|-------------|
+| **Worker log / pipeline disclosure** | **Confirmed product behavior**, not a missing test only. `RunQueue` captures worker stdout/stderr into `.jobs/{id}.log`. `ApiService.get_pipeline` (REST `GET /api/runs/{id}/pipeline`) tails that file **after** `_authorize_run_id`. In **multi** mode, only the run **owner** principal or **operator** (API key / `all_runs`) receives a 200; foreign anonymous principals get **404** before filesystem access. Secret-bearing subprocess output can therefore appear in **owner-visible** pipeline JSON; sanitization/redaction is **deferred**. |
+| **Legacy job, missing principal, REST `GET .../files/...`** | **Test-coverage gap** only. **Expected contract (source):** jobs without trustworthy anonymous ownership metadata are **operator-only** in multi (`access_policy.trusted_anonymous_owner`, `authorize_run_access` → 404 for non-operator). No dedicated A3 HTTP regression for legacy `.../files/...`; orphan/operator REST source cases exist for disk orphans, not legacy job files. |
+| **Independent review artifact (E-017)** | Separate reviewer agent `bc-6f88fab6-b9f9-5fa5-9102-01b47a18cc89` reviewed cumulative A2→`2effe74`. **Full report text and session URL were not archived in-repo**; only summary in E-017. Do not fabricate URLs. |
+| **Validation transcript** | Agent-reported cumulative runs (E-015/E-016) are documented in evidence narratives; path `/opt/cursor/artifacts/a3-validation-transcript.txt` was **ephemeral on the implementation VM**, not a durable repository artifact. Reproduce locally with documented commands. |
+| **E-013** | (1) HTTP proxy — still accepted limitation. (2) Hooks — A2 acceptance record stands; A3 sentinel is additive verification only. |
+| **Live GitHub / full pipeline E2E / manual ZIP** | Remain **open** or **blocked** as elsewhere in this plan; not completed. |

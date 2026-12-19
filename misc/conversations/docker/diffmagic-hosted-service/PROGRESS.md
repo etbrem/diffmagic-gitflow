@@ -7,7 +7,7 @@
 - Phase A1 (LIN-21): **owner-accepted** on `cursor/lin-21-phase-a1-principal-identity-and-run-ownership-5161`; review base `54175651691e33ecaeedb831a350b38d1443195e`, code HEAD `7d1a7de5edaf1d0e486d557fcb758a7fd8ebe14e`, E-010 evidence, and final documentation snapshot `eca239034d6e2e79d1bccf14de1b60c977f1cba9`. A1 remains unmerged; accepted limitations are recorded in `A1_CUMULATIVE_REVIEW.md`.
 - Documentation branch `cursor/hosted-service-audit-606f` unchanged at `a0ce36555e257c071218a658c77fbcec0de627c3`.
 - Phase A2 (LIN-22): **owner-accepted 2026-12-19** at documented HEAD `6b3b5043ed26601ab980bb7ec938022355cdb2de`, with both E-013 limitations explicitly retained. Acceptance is recorded in the LIN-22 Linear discussion; it does not claim either limitation is fixed. No PR or merge.
-- Phase A3 (LIN-23): in progress on `etbrem3/lin-23-phase-a3-security-integration-and-regression` from accepted A2 HEAD `6b3b5043ed26601ab980bb7ec938022355cdb2de`. Executable integration suite `scripts/test-a3-integration.py`, inventory [A3_INVENTORY.md](A3_INVENTORY.md), cumulative review [A3_CUMULATIVE_REVIEW.md](A3_CUMULATIVE_REVIEW.md); evidence E-015. Manual ZIP upload remains **blocked** (no server contract).
+- Phase A3 (LIN-23): verification on `etbrem3/lin-23-phase-a3-security-integration-and-regression` from accepted A2 HEAD `6b3b5043ed26601ab980bb7ec938022355cdb2de`. Integration tests, inventory, E-015–E-018. Owner **disposition 2026-12-19** accepts documented residuals (worker log/pipeline exposure, legacy `files/` test gap, evidence retention limits) to proceed; limitations remain visible for future work. Manual ZIP **blocked**; live GitHub / full pipeline E2E **not claimed**.
 
 ## Accepted constraints
 - Public GitHub repositories must work without sign-in, OAuth, GitHub App installation, or a supplied GitHub token.
@@ -64,16 +64,17 @@
 - [x] Serving-layer inventory recorded (`A3_INVENTORY.md`); manual upload confirmed absent (blocked).
 - [x] Initial A3 REST/MCP, legacy/orphan, cache-backed `get_source`, public POST→queue (mocked), failure-path, local/operator, E-013 characterization and hook sentinel tests.
 - [x] Cumulative A1/A2 scripts + `test-a3-integration.py` executed (E-015).
-- [x] Same-session self-assessment (`A3_CUMULATIVE_REVIEW.md`); **independent review gate open**.
+- [x] Same-session self-assessment (`A3_CUMULATIVE_REVIEW.md`).
 - [ ] Live GitHub admission/fetch and full pipeline E2E (explicitly not claimed).
 - [ ] Manual ZIP criterion (blocked pending owner scope).
-- [x] Independent cumulative security review — agent `bc-6f88fab6-b9f9-5fa5-9102-01b47a18cc89` at HEAD `2effe74a8188d98eb288acf4f888926067f3a7b0` (E-017); owner acceptance still pending.
-- [ ] Owner review of A3 evidence.
+- [x] Independent cumulative security review — agent `bc-6f88fab6-b9f9-5fa5-9102-01b47a18cc89` at HEAD `2effe74a8188d98eb288acf4f888926067f3a7b0` (E-017); full report not archived in-repo.
+- [x] Owner disposition — accepts documented A3 residuals for next phase (E-018); not treated as resolved.
+- [ ] Optional future work: pipeline log redaction, legacy `files/` HTTP regression, live GitHub / E2E / manual ZIP (blocked or open per plan).
 
-## Next actions
-1. Complete the source-level inventory, including every REST route, MCP tool/resource, queue/worker transition, source/artifact filesystem path, and the actual manual ZIP upload entry point.
-2. Turn each gap into a focused real-boundary regression test before changing production code.
-3. Keep live GitHub and full pipeline E2E evidence separate from mocked tests; do not run Docker rebuild/deployment.
+## Next actions (post-disposition)
+1. Next product phase per owner; LIN-23 serving-layer verification branch is evidence-complete within accepted limitations.
+2. Future remediation (if prioritized): worker log sanitization on pipeline responses; optional legacy `.../files/...` test; E-013 hardening if threat model requires.
+3. Do not claim live GitHub, full pipeline E2E, or manual ZIP without new authorized work.
 
 ## Gates
 - No cross-principal run/result/source/artifact/MCP disclosure.

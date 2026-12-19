@@ -52,10 +52,28 @@ JSON `POST /api/runs` with public GitHub `repo_url` and revisions only. Manual L
 | Orphan list/get | `test_orphan_operator_visible_anonymous_denied` | Not artifact/source routes |
 | Orphan `artifact.zip` + REST source | `test_orphan_artifact_zip_and_rest_source_routes` | Operator bearer only |
 | Legacy missing principal | `test_legacy_job_missing_principal_operator_only` | get + `artifact.zip`; **no** `.../files/...` case |
-| Worker failure sanitization | `test_worker_failure_sanitized_no_secrets_in_job_meta_or_worker_log` | Job JSON + `.jobs/*.log` + `log_event` capture; not access-log HTTP |
+| Worker failure sanitization | `test_worker_failure_sanitized_no_secrets_in_job_meta_or_worker_log` | Asserts **job JSON** and **`log_event`** omit secrets; **`.log` may contain raw subprocess output** (owner-visible via `get_pipeline` — see Known limitations) |
 | Service-layer source fallback | `test-source-fallback.py` | ApiService + one viewer route |
 | Public POST → queue (mocked) | `test_public_post_mocked_admission_reaches_queue` | Not live GitHub |
 | Git sentinel + positive control | `test-git-security.py` | E-013 (2) verification only |
 | E-013 (1) proxy | `test_e013_urllib_may_install_proxy_handler_from_environment` | Characterization; **not fixed** |
 
 **Gap:** manual LHS/RHS ZIP upload — blocked, no server contract.
+
+## Known limitations (owner disposition 2026-12-19)
+
+### Worker log exposure via pipeline route
+
+- **Behavior:** `run_queue.py` appends worker subprocess output to `data/.jobs/{run_id}.log` (stdout+stderr). `api_service.py::get_pipeline` reads a tail of that file into `logs["run"]` after `_authorize_run_id`.
+- **REST:** `GET /api/runs/{id}/pipeline` (`serve.py` pipeline branch).
+- **Authorization:** Multi-mode anonymous principals see **404** for runs they do not own; operators with API key see all runs. **No** claim that foreign users receive log tails; **do** claim that **authorized owners** may receive secret-bearing worker output until redaction is implemented.
+
+### Legacy missing-principal REST source (`/files/`)
+
+- **Test coverage:** `test_legacy_job_missing_principal_operator_only` covers **get** and **`artifact.zip` only** — no `GET /api/runs/{legacy_id}/files/{path}?ref=...`.
+- **Expected contract (static):** same as other run-derived reads — `fetch_run_source_at_revision` → `_authorize_run_id` → `authorize_run_access`; legacy jobs without valid anonymous ownership metadata deny anonymous principals (**404**); operator bearer succeeds.
+
+### Evidence retention
+
+- E-017 independent review: reviewer id and summary in `EVIDENCE.md`; full report not in-repo.
+- Cumulative test transcript: agent-reported only unless re-run locally (see E-018).
