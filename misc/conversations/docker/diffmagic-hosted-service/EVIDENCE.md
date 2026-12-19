@@ -457,3 +457,38 @@ No PR, merge, rebase, deployment, A3, or ZIP work was performed.
 - A2 remains **pending explicit owner acceptance**. The owner should acknowledge these limitations when deciding whether to accept A2.
 - Revisit HTTP proxy isolation and real-operation hook sentinel coverage in a later security-hardening pass, or earlier if the deployment threat model requires stronger proof.
 - No live-network clone/fetch, Docker rebuild, deployment, PR, merge, or A3 implementation is claimed by this review.
+
+
+## E-014 — A2 owner acceptance and A3 planning baseline
+
+| Field | Value |
+|---|---|
+| Date | 2026-12-19 |
+| Accepted A2 HEAD | `6b3b5043ed26601ab980bb7ec938022355cdb2de` |
+| A3 branch | `etbrem3/lin-23-phase-a3-security-integration-and-regression` |
+| A3 planning commit | `0ffe031fbdb826ae95cbc3f5ee79ae6c870787c9` (initial `A3_TEST_PLAN.md`; subsequent progress reconciliation is recorded in branch history) |
+| Owner decision | Explicit A2 acceptance, retaining both E-013 limitations, recorded in LIN-22 discussion comment `2c7bb88d-e53a-4f48-8641-c7ccaa68c2d3` |
+| LIN-23 | Moved from Backlog to In Progress |
+| Method | GitHub branch/commit inspection, Linear issue/dependency inspection, source/document reads and static integration-gap analysis |
+| Test execution | **None in this entry.** No A3 application tests have been run. |
+| Runtime versions | Not measured in this planning session; A3 runs must record Python and exact MCP package versions |
+| Limitations | No local checkout/working-tree inspection in this session; no live GitHub, full pipeline, Docker or deployment validation |
+
+### A2 acceptance scope
+
+The owner accepted A2 complete with both E-013 limitations retained:
+1. Python urllib admission/public-source clients may inherit ambient HTTP proxy settings, including proxy URL credentials.
+2. Git hook isolation lacks a real-operation sentinel non-execution test.
+
+This acceptance is not remediation, proof of production safety, or deployment approval.
+
+### A3 plan and source review
+
+- Added `A3_TEST_PLAN.md` with requirement-to-evidence matrix, source-trace observations, layered test classifications and staged execution sequence.
+- Inspected A1 cumulative review, Phase A design, E-012/E-013 evidence, current API contract, and A2 implementations in `serve.py`, `api_service.py`, `mcp_server.py`, and `run_queue.py`.
+- A1 review explicitly identifies incomplete method/artifact-edge and worker-path tracing; A2 E-012 is predominantly mocked for GitHub HTTP and does not establish a live public clone or full pipeline execution.
+- Identified need for cache-backed `get_source` owner-success coverage, explicit MCP tool/resource inventory, legacy/orphan filesystem fixtures, and actual upload-entrypoint discovery before upload test implementation.
+
+### Next evidence gate
+
+No test is marked passed by this planning entry. The next entry must record the source inventory and first executable A3 validation at an exact commit, with command, exit status, relevant test names/assertions, Python/MCP versions, skips and evidence classification.
