@@ -169,6 +169,7 @@ class RunQueue:
         allow_post: bool | None = None,
         timeout_sec: int | None = None,
         on_complete: Callable[[], None] | None = None,
+        worker_enabled: bool = True,
     ) -> None:
         self.data_root = data_root.resolve()
         self.config = config or ServerConfig.from_environ()
@@ -182,6 +183,7 @@ class RunQueue:
         self.timeout_sec = timeout_sec if timeout_sec is not None else self.config.run_timeout_sec
         self.max_queue_length = self.config.max_queue_length
         self.on_complete = on_complete
+        self._worker_enabled = worker_enabled
         self._lock = threading.Lock()
         self._jobs: dict[str, RunJob] = {}
         self._dedupe_index: dict[str, str] = {}
@@ -193,7 +195,14 @@ class RunQueue:
             self._load_dedupe_index()
             self._load_jobs_from_disk()
             self._recover_interrupted()
-            self._ensure_worker()
+            if self._worker_enabled:
+                self._ensure_worker()
+
+    def start_worker(self) -> None:
+        """Start (or wake) the background worker after jobs were enqueued with it disabled."""
+        self._worker_enabled = True
+        self._ensure_worker()
+        self._wake.set()
 
     def _load_dedupe_index(self) -> None:
         if not self.dedupe_path.is_file():
@@ -242,7 +251,7 @@ class RunQueue:
         path.write_text(json.dumps(asdict(job), indent=2), encoding="utf-8")
 
     def _ensure_worker(self) -> None:
-        if self._shutdown:
+        if self._shutdown or not self._worker_enabled:
             return
         if self._worker and self._worker.is_alive():
             return

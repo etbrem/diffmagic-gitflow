@@ -365,6 +365,7 @@ cmd_run_upload() {
   local materialization="$RUN_WORK/materialization.json"
   local summary
   begin_step materialize
+  export PYTHONPATH="${DIFFMAGIC_HOME}/docker:${PYTHONPATH:-}"
   summary="$(python3 - "$lhs" "$rhs" "$RUN_FILES" "$source_id" "$materialization" <<'PY'
 import hashlib
 import json
@@ -372,6 +373,8 @@ import os
 import stat
 import sys
 from pathlib import Path
+
+from upload_tree_digest import tree_digest_from_records
 
 lhs_root, rhs_root, files_root, source_id, materialization_path = sys.argv[1:6]
 files_root = Path(files_root)
@@ -441,20 +444,6 @@ def copy_side(source_root, modes, destination_root):
     return records
 
 
-def tree_digest(records):
-    # Deterministic: one canonical JSON line per file, sorted by relative path,
-    # over path, mode, size and content hash. Identifies content, not a commit.
-    digest = hashlib.sha256()
-    for rel in sorted(records):
-        line = json.dumps(
-            {"mode": records[rel]["mode"], "path": rel,
-             "sha256": records[rel]["sha256"], "size": records[rel]["size"]},
-            sort_keys=True, separators=(",", ":"),
-        )
-        digest.update((line + "\n").encode("utf-8"))
-    return digest.hexdigest()
-
-
 lhs = copy_side(lhs_root, scan(lhs_root), files_root / "lhs")
 rhs = copy_side(rhs_root, scan(rhs_root), files_root / "rhs")
 lhs_bytes = sum(record["size"] for record in lhs.values())
@@ -463,8 +452,8 @@ changed = sum(
     1 for rel in set(lhs) | set(rhs)
     if rel not in lhs or rel not in rhs or lhs[rel]["sha256"] != rhs[rel]["sha256"]
 )
-lhs_tree = tree_digest(lhs)
-rhs_tree = tree_digest(rhs)
+lhs_tree = tree_digest_from_records(lhs)
+rhs_tree = tree_digest_from_records(rhs)
 document = {
     "source_kind": "upload",
     "mode": "upload",

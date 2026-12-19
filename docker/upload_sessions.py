@@ -18,7 +18,6 @@ paths and opened beneath a fixed root with O_NOFOLLOW.
 from __future__ import annotations
 
 import fcntl
-import hashlib
 import json
 import os
 import re
@@ -39,6 +38,7 @@ from access_policy import (
     auth_mode,
 )
 from server_config import ServerConfig
+from upload_tree_digest import tree_digest_from_root
 
 SIDES = ("lhs", "rhs")
 MODES = ("archive", "files")
@@ -134,17 +134,6 @@ def safe_upload_relative_path(value: str) -> str:
     return "/".join(parts)
 
 
-def _sha256_file(path: Path) -> str:
-    digest = hashlib.sha256()
-    with path.open("rb") as fp:
-        while True:
-            chunk = fp.read(CHUNK)
-            if not chunk:
-                break
-            digest.update(chunk)
-    return digest.hexdigest()
-
-
 class UploadPathRegistry:
     """Normalized path registry: depth, max_files, exact and case-fold collisions."""
 
@@ -162,59 +151,53 @@ class UploadPathRegistry:
         if self._depth(rel) > MAX_PATH_DEPTH:
             raise UploadError(400, "relative path exceeds the maximum depth")
 
-    def register_dir(self, rel: str) -> None:
-        self._check_depth(rel)
+    def _claim_path(self, rel: str) -> None:
+        """Record one relative path; reject case-fold collisions on any component."""
         fold = rel.casefold()
-        if rel in self._seen_exact:
-            raise UploadError(400, "duplicate upload path")
         if fold in self._seen_fold and self._seen_fold[fold] != rel:
             raise UploadError(400, "upload path conflicts by case-insensitive name")
         self._seen_exact.add(rel)
         self._seen_fold.setdefault(fold, rel)
 
+    def _register_path_prefixes(self, rel: str, *, include_leaf: bool) -> None:
+        parts = [part for part in rel.split("/") if part]
+        if not parts:
+            raise UploadError(400, "relative path is required")
+        end = len(parts) if include_leaf else max(0, len(parts) - 1)
+        for index in range(end):
+            prefix = "/".join(parts[: index + 1])
+            if prefix in self._seen_exact:
+                continue
+            self._claim_path(prefix)
+
+    def register_dir(self, rel: str) -> None:
+        self._check_depth(rel)
+        parts = [part for part in rel.split("/") if part]
+        if not parts:
+            raise UploadError(400, "relative path is required")
+        for index in range(len(parts)):
+            prefix = "/".join(parts[: index + 1])
+            if prefix in self._seen_exact:
+                raise UploadError(400, "duplicate upload path")
+            self._claim_path(prefix)
+
     def register_file(self, rel: str) -> None:
         self._check_depth(rel)
         if self._file_count >= self.max_files:
             raise UploadError(413, "upload file count limit reached")
-        fold = rel.casefold()
         if rel in self._seen_exact:
             raise UploadError(400, "duplicate upload path")
-        if fold in self._seen_fold and self._seen_fold[fold] != rel:
-            raise UploadError(400, "upload path conflicts by case-insensitive name")
-        self._seen_exact.add(rel)
-        self._seen_fold[fold] = rel
+        self._register_path_prefixes(rel, include_leaf=False)
+        self._claim_path(rel)
         self._file_count += 1
 
 
 def tree_digest(root: Path) -> tuple[str, int, int]:
-    """SHA-256 over sorted canonical JSON lines (path, mode, size, sha256).
-
-    Matches the ``run-upload`` materializer in ``docker/entrypoint.sh``.
-    """
-    digest = hashlib.sha256()
-    files = 0
-    total = 0
-    records: list[tuple[str, int, int, str]] = []
-    for path in sorted(root.rglob("*")):
-        info = path.lstat()
-        if stat.S_ISDIR(info.st_mode):
-            continue
-        if not stat.S_ISREG(info.st_mode):
-            raise UploadError(400, "upload tree contains a non-regular file")
-        rel = path.relative_to(root).as_posix()
-        mode = stat.S_IMODE(info.st_mode)
-        size = info.st_size
-        records.append((rel, mode, size, _sha256_file(path)))
-        files += 1
-        total += size
-    for rel, mode, size, content_hash in sorted(records, key=lambda item: item[0]):
-        line = json.dumps(
-            {"mode": mode, "path": rel, "sha256": content_hash, "size": size},
-            sort_keys=True,
-            separators=(",", ":"),
-        )
-        digest.update((line + "\n").encode("utf-8"))
-    return digest.hexdigest(), files, total
+    """SHA-256 over sorted canonical JSON lines (path, mode, size, sha256)."""
+    try:
+        return tree_digest_from_root(root)
+    except ValueError as exc:
+        raise UploadError(400, str(exc)) from None
 
 
 def _prepare_parent(root: Path, rel: str) -> Path:
