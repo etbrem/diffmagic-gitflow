@@ -7,10 +7,27 @@ import os
 import re
 import subprocess
 import time
+from contextlib import contextmanager
 from pathlib import Path
-from typing import Callable
+from typing import Callable, Iterator
 
 import github_source
+from repo_admission import AdmissionError, admit_public_repository
+from git_security import git_command, sanitized_git_environment, public_cache_root
+from request_log import log_event
+from access_policy import (
+    ANONYMOUS_OWNER_KIND,
+    AuthMode,
+    PolicyError,
+    Principal,
+    RequestContext,
+    ResolvedPrincipal,
+    authorize_run_access,
+    auth_mode,
+    list_trusted_job_run_ids,
+    resolve_principal,
+)
+from request_scope import current_resolved, principal_scope as _principal_scope
 from rate_limit import TokenBucketLimiter
 from semantic_report import Projection, ProjectionError
 from repo_git import safe_repo_relative_path, validate_sha_label
@@ -22,7 +39,7 @@ from run_discovery import (
     resolve_run,
     validate_run_id,
 )
-from run_queue import RunQueue
+from run_queue import RunQueue, normalize_run_request
 from server_config import ServerConfig
 
 CACHE_ROOT = Path(os.environ.get("DIFFMAGIC_REPO_CACHE", "/cache/repos"))
@@ -75,9 +92,14 @@ class ApiService:
         if source_fetcher is not None:
             self.source_fetcher = source_fetcher
         else:
-            self.source_fetcher = (
-                github_source.fetch_file if self.config.github_fetch else None
-            )
+            if not self.config.github_fetch:
+                self.source_fetcher = None
+            elif auth_mode(self.config) == AuthMode.MULTI:
+                self.source_fetcher = lambda repository, rev, path: github_source.fetch_file(
+                    repository, rev, path, public_only=True
+                )
+            else:
+                self.source_fetcher = github_source.fetch_file
         self.queue = queue
         if self.queue is None and self.config.allow_post_runs:
             self.queue = RunQueue(self.data_root, config=self.config)
@@ -92,6 +114,45 @@ class ApiService:
         self.max_output_bytes = max_output_bytes if max_output_bytes is not None else _env_int(
             "DIFFMAGIC_MCP_MAX_OUTPUT_BYTES", 1_048_576, minimum=1024
         )
+        self.config.validate_startup()
+
+    @contextmanager
+    def principal_scope(
+        self, ctx: RequestContext, *, allow_mint: bool = False
+    ) -> Iterator[ResolvedPrincipal]:
+        try:
+            with _principal_scope(self.config, ctx, allow_mint=allow_mint) as resolved:
+                yield resolved
+        except PolicyError as exc:
+            raise ApiError(exc.code, exc.message) from exc
+
+    def bind_request(self, ctx: RequestContext, *, allow_mint: bool = False) -> ResolvedPrincipal:
+        """Compatibility helper: callers must still wrap the request in principal_scope()."""
+        try:
+            return resolve_principal(self.config, ctx, allow_mint=allow_mint)
+        except PolicyError as exc:
+            raise ApiError(exc.code, exc.message) from exc
+
+    def current_principal(self) -> Principal:
+        resolved = current_resolved()
+        if resolved is not None:
+            return resolved.principal
+        return resolve_principal(self.config, RequestContext(), allow_mint=False).principal
+
+    def last_mint_metadata(self) -> tuple[str | None, int | None]:
+        resolved = current_resolved()
+        if resolved is None or not resolved.newly_minted:
+            return None, None
+        return resolved.principal_token, resolved.principal_expires_at
+
+    def _authorize_run_id(self, run_id: str) -> None:
+        if not validate_run_id(run_id):
+            raise ApiError(400, "Invalid run id")
+        principal = self.current_principal()
+        try:
+            authorize_run_access(self.config, principal, run_id, self.data_root)
+        except PolicyError as exc:
+            raise ApiError(exc.code, exc.message) from exc
 
     def check_auth(self, bearer: str | None, *, for_write: bool) -> None:
         required = (
@@ -118,11 +179,35 @@ class ApiService:
         commit: str = "",
         client_key: str = "api",
     ) -> dict:
+        principal = self.current_principal()
         self.check_rate_limit(client_key)
         if self.queue is None or not self.queue.posts_enabled():
             raise ApiError(403, "POST runs disabled (DIFFMAGIC_ALLOW_POST_RUNS=0)")
+        if auth_mode(self.config) == AuthMode.MULTI:
+            try:
+                normalized_repo = normalize_run_request(
+                    repo_url, before, after, commit=commit
+                )[0]
+                admit_public_repository(normalized_repo, phase="enqueue")
+            except AdmissionError as exc:
+                log_event("repository.admission.denied", phase="enqueue", reason=exc.reason)
+                raise ApiError(400, "Repository is not available for anonymous analysis") from None
+            except ValueError as exc:
+                raise ApiError(400, str(exc)) from exc
+        pid = None
+        pkind = None
+        if auth_mode(self.config) == AuthMode.MULTI and not principal.all_runs:
+            pid = principal.id
+            pkind = ANONYMOUS_OWNER_KIND
         try:
-            job = self.queue.enqueue(repo_url, before, after, commit=commit)
+            job = self.queue.enqueue(
+                repo_url,
+                before,
+                after,
+                commit=commit,
+                principal_id=pid,
+                principal_kind=pkind,
+            )
         except PermissionError as exc:
             raise ApiError(403, str(exc)) from exc
         except OverflowError as exc:
@@ -131,11 +216,14 @@ class ApiService:
             raise ApiError(400, str(exc)) from exc
         public = self.queue.get_public(job.id) or job.to_public()
         public["_http_status"] = 200 if public.get("cached") else 202
+        token, exp = self.last_mint_metadata()
+        if token:
+            public["principal_token"] = token
+            public["principal_expires_at"] = exp
         return public
 
     def get_run(self, run_id: str) -> dict:
-        if not validate_run_id(run_id):
-            raise ApiError(400, "Invalid run id")
+        self._authorize_run_id(run_id)
         payload = self._run_status_payload(run_id)
         if payload is None:
             raise ApiError(404, "Unknown run id")
@@ -267,8 +355,7 @@ class ApiService:
 
     def get_pipeline(self, run_id: str, tail_bytes: int = PIPELINE_LOG_TAIL_BYTES) -> dict:
         """Step timings and logs for one run (local serve viewer "Pipeline" panel)."""
-        if not validate_run_id(run_id):
-            raise ApiError(400, "Invalid run id")
+        self._authorize_run_id(run_id)
         status = self._run_status_payload(run_id)
         if status is None:
             raise ApiError(404, "Unknown run id")
@@ -394,8 +481,7 @@ class ApiService:
         hitting the whole-file cap; the returned slice never exceeds
         ``max_output_bytes``.
         """
-        if not validate_run_id(run_id):
-            raise ApiError(400, "Invalid run id")
+        self._authorize_run_id(run_id)
         try:
             rel = safe_repo_relative_path(relative_path)
         except ValueError as exc:
@@ -466,8 +552,7 @@ class ApiService:
         Raises ApiError 400/404/409 exactly like get_results so REST and MCP
         report the same failure modes.
         """
-        if not validate_run_id(run_id):
-            raise ApiError(400, "Invalid run id")
+        self._authorize_run_id(run_id)
         payload = self.get_run(run_id)
         if payload.get("status") != "done":
             raise ApiError(409, f"Run not complete (status={payload.get('status')})")
@@ -598,13 +683,17 @@ class ApiService:
             raise ApiError(400, str(exc)) from exc
 
     def config_payload(self) -> dict:
+        mode = auth_mode(self.config)
         return {
-            "mode": "local",
+            "mode": mode.value,
+            "auth_mode": mode.value,
             "schema_version": 2,
             "allow_post_runs": bool(self.queue and self.queue.posts_enabled()),
             "auth_required_post": self.config.auth_required_for_post(),
             "auth_required_get": self.config.auth_required_for_get(),
             "api_key_configured": bool(self.config.api_key),
+            "operator_key_configured": bool(self.config.api_key),
+            "principal_cookie_name": self.config.principal_cookie_name,
             "mcp_enabled": True,
         }
 
@@ -632,6 +721,7 @@ class ApiService:
         if not match:
             raise ApiError(404, "Unknown resource URI")
         run_id, kind = match.group(1), match.group(2)
+        self._authorize_run_id(run_id)
         ref = resolve_run(run_id, self.data_root)
         if ref is None:
             raise ApiError(404, "Unknown run")
@@ -647,7 +737,40 @@ class ApiService:
         data = zip_path.read_bytes()
         return __import__("base64").b64encode(data).decode("ascii"), "application/zip+base64"
 
+    def fetch_run_source_at_revision(
+        self, run_id: str, rel_path: str, rev: str
+    ) -> tuple[bytes, str]:
+        """REST source handler: authorize before any run discovery or manifest read."""
+        self._authorize_run_id(run_id)
+        rev = validate_sha_label("ref", rev)
+        ref = resolve_run(run_id, self.data_root)
+        if ref is None or ref.manifest_path is None:
+            raise ApiError(404, "Unknown run id")
+        manifest = load_manifest(ref.manifest_path)
+        repository = manifest.get("input_references", {}).get("source_repository") if manifest else None
+        if not repository:
+            raise ApiError(404, "Unknown run id")
+        found = self.read_source(repository, rev, rel_path)
+        if found is None:
+            raise ApiError(404, "Source not found")
+        return found
+
+    def artifact_zip_bytes(self, run_id: str) -> bytes:
+        self._authorize_run_id(run_id)
+        ref = resolve_run(run_id, self.data_root)
+        if ref is None:
+            raise ApiError(404, "Unknown run id")
+        zip_path = artifact_zip_path(self.data_root, ref)
+        if zip_path is None or not zip_path.is_file():
+            raise ApiError(404, "Artifact zip missing")
+        return zip_path.read_bytes()
+
     def _list_runs(self) -> list[dict]:
+        principal = self.current_principal()
+        mode = auth_mode(self.config)
+        if mode == AuthMode.MULTI and not principal.all_runs:
+            return self._list_runs_multi_anonymous(principal.id)
+
         runs: list[dict] = []
         if self.queue is not None:
             for active in self.queue.list_active():
@@ -680,6 +803,28 @@ class ApiService:
             entry.update(self._timing_block(ref.run_id))
             runs.append(entry)
         return runs
+
+    def _list_runs_multi_anonymous(self, principal_id: str) -> list[dict]:
+        runs: list[dict] = []
+        if self.queue is not None:
+            for active in self.queue.list_active_for_principal(principal_id):
+                active.setdefault("artifact_name", active.get("id"))
+                runs.append(active)
+        seen = {str(r.get("id")) for r in runs}
+        for run_id in list_trusted_job_run_ids(self.data_root, principal_id):
+            if run_id in seen:
+                continue
+            payload = self._run_status_payload(run_id)
+            if payload is not None:
+                runs.append(payload)
+                seen.add(run_id)
+        def _created_epoch(item: dict) -> float:
+            raw = item.get("created_at")
+            if isinstance(raw, (int, float)):
+                return float(raw)
+            return 0.0
+
+        return sorted(runs, key=_created_epoch, reverse=True)
 
     def _run_status_payload(self, run_id: str) -> dict | None:
         if self.queue is not None:
@@ -732,14 +877,21 @@ class ApiService:
         rev = validate_sha_label("ref", rev)
         safe_repo_relative_path(rel_path)
         owner, repo = repository.split("/", 1)
-        repo_dir = CACHE_ROOT / owner / repo
+        cache_root = public_cache_root(
+            self.config.repo_cache, mode=auth_mode(self.config).value
+        )
+        repo_dir = cache_root / owner / repo
         if not (repo_dir / ".git").is_dir():
             return None
+        env = sanitized_git_environment(mode=auth_mode(self.config).value)
+        if auth_mode(self.config) == AuthMode.MULTI:
+            env["DIFFMAGIC_AUTH_MODE"] = "multi"
         result = subprocess.run(
-            ["git", "-C", str(repo_dir), "show", f"{rev}:{rel_path}"],
+            git_command(["-C", str(repo_dir), "show", f"{rev}:{rel_path}"], env=env),
             check=False,
             stdout=subprocess.PIPE,
             stderr=subprocess.PIPE,
+            env=env,
         )
         if result.returncode != 0:
             return None

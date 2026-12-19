@@ -1,14 +1,25 @@
-Continue the Diffmagic Pipeline Serving Service workstream.
+# Continue: Independent A2 security review gate (LIN-22)
 
-Read README.md, PROGRESS.md and this NEXT_PROMPT first. Follow INDEX.md only for the documents needed by the assigned audit.
+**Repository:** `etbrem/diffmagic-gitflow`  
+**Branch:** `cursor/lin-22-phase-a2-public-repository-admission-and-credential-isolation`  
+**A2 base:** `eca239034d6e2e79d1bccf14de1b60c977f1cba9`  
+**Evidence:** E-012 (executable validation); E-011 (initial implementation)
 
-Scope is strictly serving the existing Diffmagic pipeline as a hosted/self-hostable service. The user is not responsible for Diffmagic itself. Do NOT work on:
-- semantic engine/Java/JDT/Difftastic correctness or stress-test failures;
-- report schema/projection, rich viewer or report UX;
-- changing pipeline behavior or output format.
+## State
 
-Next bounded task: perform a read-only audit of current main implementation. Inspect the Docker/API/MCP source, routes, service layer, queue/worker, persisted state and restart behavior, materialization/source fetching, caches, per-run filesystem lifecycle, artifacts, auth, and deployment configuration. Verify the actual tests and distinguish code facts from docs/proposals and unverified claims.
+- A1 owner-accepted; unmerged.
+- A2 implementation + E-012 remediation on branch; **17 test suites VERIFIED** per E-012 (mocked HTTP + real `git` subprocess tests).
+- **Not owner-accepted.** No PR per current workflow.
 
-Produce a concise gap matrix with four statuses: implemented and tested; implemented but not adequately verified; missing; deliberately deferred/out of scope. Then propose the smallest phased plan to make the existing service production-hostable. Preserve public-repository anonymous access, local/single-operator compatibility, and serialized pipeline execution unless code evidence or measurements justify a change.
+## Next gate
 
-Do not modify application code, run cloud workloads, dispatch GitHub workflows, publish images, deploy, merge or push. Documentation-only audit findings may be committed only when explicitly authorized.
+Independent cumulative security review of the full A2 diff (not only E-012 delta). Confirm no ambient credential, proxy, hook, config-injection, or redirect path remains in:
+
+- `docker/git_security.py`, `repo_git.py`, `run_queue.py`, `api_service.py`, `github_source.py`, `repo_admission.py`
+- `scripts/materialize-public-git.py`
+
+Re-run E-012 command list after any fixes. Update EVIDENCE.md.
+
+## Out of scope
+
+A3, OAuth/GitHub App, private repos, PR/merge/deploy, Docker rebuild unless needed to reproduce a finding.

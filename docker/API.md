@@ -6,19 +6,50 @@ Static files under `app/` (`/`, `/viewer.html`, modules, CSS) are served as usua
 
 **Security:** defaults are safe for localhost (`127.0.0.1`). For any untrusted network, set `DIFFMAGIC_API_KEY`, tune rate limits, and consider `DIFFMAGIC_GET_REQUIRES_API_KEY=1`. `POST /api/runs` accepts only `https://github.com/OWNER/REPO` (or `OWNER/REPO`); commits are validated and normalized to full SHAs when the repo is in `/cache/repos`. Path parameters are checked for traversal; source-file fetches use git cache only (no arbitrary URLs).
 
-**MCP:** implemented — see [MCP.md](MCP.md). Tools share `ApiService` with this REST API.
+**MCP:** implemented — see [MCP.md](MCP.md). Tools share `ApiService` with this REST API. Streamable HTTP `/mcp` accepts the same principal `Authorization: Bearer` token and `diffmagic_principal` cookie as REST (cookie is forwarded when the client sends a `Cookie` header).
+
+**Cookies:** `Set-Cookie` for principal tokens uses `HttpOnly`, `SameSite=Lax`, and `Secure` when `DIFFMAGIC_HTTPS=1` or `X-Forwarded-Proto: https` is present on the request.
 
 ## Authentication
 
-When `DIFFMAGIC_API_KEY` is set:
+`DIFFMAGIC_AUTH_MODE` selects behavior. When unset: **operator** if `DIFFMAGIC_API_KEY` is set, otherwise **local**.
+
+| Mode | Run visibility | Client credential |
+|---|---|---|
+| `local` | All runs on disk | Optional API key on `POST` when configured |
+| `operator` | All runs | API key on `POST` (and on `GET` when `DIFFMAGIC_GET_REQUIRES_API_KEY=1`) |
+| `multi` | Per anonymous principal; operator key sees all | Signed **principal token** (cookie or `Authorization: Bearer`); operator uses the API key |
+
+**Principal token contract (`multi` only):**
+
+- Requires `DIFFMAGIC_SESSION_SECRET`. TTL defaults to 30 days (`DIFFMAGIC_PRINCIPAL_TTL_SEC`).
+- A new client with **no** credential may receive a token on the first `POST /api/runs` only (also `Set-Cookie: diffmagic_principal=…`).
+- A supplied malformed, invalid, or **expired** token is rejected with `401`; the server never silently mints a replacement on that request.
+- Duplicate `principal_cookie_name` values are rejected, including across multiple `Cookie` header fields (identical duplicates included). The operator API key must not be sent as a principal cookie; use `Authorization: Bearer` for operator access.
+- Tokens are stateless HMAC bearers: there is no per-token revocation; losing a token loses access to that principal's runs unless you use the operator key.
+- Rotating `DIFFMAGIC_SESSION_SECRET` invalidates all outstanding principal tokens.
+- No refresh endpoint in Phase A; re-authenticate by obtaining a new principal on a later `POST` when no valid token is sent.
+- The operator API key is administrative (all runs). It is never returned in responses and must not be stored as a principal token.
+
+Legacy jobs and on-disk runs without trustworthy `principal_id` metadata are **operator-only** in `multi`.
+
+## Public repository admission and credential isolation
+
+In `multi` mode, `POST /api/runs` admits only repositories whose unauthenticated GitHub repository metadata confirms `private: false` and, when supplied, `visibility: "public"`. The check runs before enqueue and is repeated by the worker before commit resolution and again immediately before launching the pipeline. A repository that becomes private or unavailable after enqueue fails closed.
+
+Private, unknown, rate-limited, unavailable, malformed, redirected, and timed-out metadata requests return the same generic client error: `400 Repository is not available for anonymous analysis`. Server structured logs retain only a sanitized reason code (`visibility_denied`, `rate_limited`, `upstream_outage`, `timeout`, `malformed_response`, `redirect_rejected`, or `malformed_repository`); upstream response bodies and credentials are not logged. Admission metadata requests have an 8-second timeout and send no Authorization header.
+
+Multi-mode Git operations use a separate `multi-public` repository cache. Git subprocesses receive a sanitized environment: all `GIT_*` variables are dropped and only a minimal safe subset is restored; ambient `GITHUB_*` / `GH_*` credentials (including `GITHUB_PAT`), proxy variables, `NETRC`, and SSH agent/command overrides are removed; system/global Git configuration is redirected to `/dev/null`; terminal prompting is disabled; askpass is forced to `/bin/false`; credential helpers are cleared per invocation; `core.hooksPath` points at a non-existent path; and cached clones are scrubbed to remove credential helpers, includes, URL rewrites, proxy/extra-header/netrc settings, credential-bearing remotes, `core.hooksPath`, and executable hook scripts. The materializer uses the same isolation policy. Per-file GitHub source fallback omits server credentials in multi mode and accepts only `api.github.com` and `raw.githubusercontent.com` URLs without following HTTP redirects. Local/operator modes retain their existing credential and cache behavior.
+
+This is public-repository admission only; it does not enable private-repository access or GitHub App authentication.
 
 | Endpoint | Default | Override |
 |---|---|---|
-| `POST /api/runs` | Requires `Authorization: Bearer <key>` | always when key set |
-| `GET /api/*` | Public | `DIFFMAGIC_GET_REQUIRES_API_KEY=1` requires Bearer |
+| `POST /api/runs` | Mode-specific (see above) | always when key set in `local`/`operator` |
+| `GET /api/*` | Mode-specific | `DIFFMAGIC_GET_REQUIRES_API_KEY=1` in `operator` |
 | `GET /healthz` | Public | no auth |
 
-`/api/config` reports `auth_required_post`, `auth_required_get`, and `api_key_configured`.
+`/api/config` reports `auth_mode`, `auth_required_post`, `auth_required_get`, `operator_key_configured`, and `principal_cookie_name`.
 
 ## Rate limiting and queue
 
@@ -165,6 +196,8 @@ opens this payload from the report header ("Pipeline" button).
 
 | Name | Default | Effect |
 |---|---|---|
+| `DIFFMAGIC_AUTH_MODE` | inferred (`operator` with key, else `local`) | `local`, `operator`, or `multi`; `multi` requires a session secret and enables public-only admission |
+| `DIFFMAGIC_SESSION_SECRET` | (unset) | Required in `multi`; rotating it invalidates all outstanding principal tokens |
 | `DIFFMAGIC_API_KEY` | (unset) | Bearer token for protected routes |
 | `DIFFMAGIC_GET_REQUIRES_API_KEY` | `0` | When `1` and key set, all `GET /api/*` need Bearer |
 | `DIFFMAGIC_ALLOW_POST_RUNS` | `1` | `0` disables `POST /api/runs` |

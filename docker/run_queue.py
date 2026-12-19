@@ -21,7 +21,12 @@ from repo_git import (
     validate_sha_label,
 )
 from retention import apply_retention
+from access_policy import AuthMode, auth_mode, trusted_anonymous_owner
+from run_discovery import validate_run_id
 from server_config import ServerConfig
+from git_security import sanitized_git_environment, public_cache_root
+from repo_admission import AdmissionError, admit_public_repository
+from request_log import log_event
 
 GITHUB_HTTPS = re.compile(
     r"^https://github\.com/(?P<owner>[A-Za-z0-9_.-]+)/(?P<repo>[A-Za-z0-9_.-]+?)(?:\.git)?/?$",
@@ -50,6 +55,8 @@ class RunJob:
     request_before: str = ""
     request_after: str = ""
     request_commit: str = ""
+    principal_id: str | None = None
+    principal_kind: str | None = None
 
     def to_public(self, log_tail: str | None = None) -> dict:
         payload = {
@@ -171,6 +178,7 @@ class RunQueue:
         self._dedupe_index: dict[str, str] = {}
         self._wake = threading.Event()
         self._worker: threading.Thread | None = None
+        self._shutdown = False
         if self.allow_post:
             self.jobs_dir.mkdir(parents=True, exist_ok=True)
             self._load_dedupe_index()
@@ -195,12 +203,17 @@ class RunQueue:
         for path in sorted(self.jobs_dir.glob("*.json")):
             if path.name == "dedupe-index.json":
                 continue
+            stem = path.stem
+            if not validate_run_id(stem):
+                continue
             try:
                 raw = json.loads(path.read_text(encoding="utf-8"))
                 job = RunJob(**{k: raw[k] for k in RunJob.__dataclass_fields__ if k in raw})
-                self._jobs[job.id] = job
             except (OSError, json.JSONDecodeError, TypeError, KeyError):
                 continue
+            if job.id != stem:
+                continue
+            self._jobs[stem] = job
 
     def _recover_interrupted(self) -> None:
         changed = False
@@ -220,10 +233,22 @@ class RunQueue:
         path.write_text(json.dumps(asdict(job), indent=2), encoding="utf-8")
 
     def _ensure_worker(self) -> None:
+        if self._shutdown:
+            return
         if self._worker and self._worker.is_alive():
             return
         self._worker = threading.Thread(target=self._worker_loop, name="diffmagic-run-queue", daemon=True)
         self._worker.start()
+
+    def shutdown_and_join(self, timeout: float = 30.0) -> None:
+        """Stop the background worker and wait for it to exit (tests and graceful teardown)."""
+        if self._worker is None:
+            return
+        self._shutdown = True
+        self._wake.set()
+        self._worker.join(timeout=max(0.1, float(timeout)))
+        if self._worker.is_alive():
+            raise RuntimeError("RunQueue worker did not stop within timeout")
 
     def posts_enabled(self) -> bool:
         return self.allow_post
@@ -237,7 +262,7 @@ class RunQueue:
             )
 
     def _resolve_job_shas(self, job: RunJob) -> None:
-        cache_root = Path(self.config.repo_cache)
+        cache_root = public_cache_root(self.config.repo_cache, mode=auth_mode(self.config).value)
         log_path = Path(job.log_path) if job.log_path else self.jobs_dir / f"{job.id}.log"
         with log_path.open("ab") as log_fp:
             log_fp.write(b"\n--- resolving commit range (git) ---\n")
@@ -249,7 +274,7 @@ class RunQueue:
             commit=job.request_commit,
         )
         key = dedupe_key(job.repo, before_sha, after_sha)
-        existing = self._find_dedupe_job(key)
+        existing = self._find_dedupe_job(key, principal_id=job.principal_id)
         with self._lock:
             if existing is not None and existing.id != job.id:
                 job.status = "done"
@@ -269,7 +294,13 @@ class RunQueue:
             job.dedupe_key = key
             self._persist(job)
 
-    def _find_dedupe_job(self, key: str) -> RunJob | None:
+    def _scope_dedupe_key(self, key: str, principal_id: str | None) -> str:
+        if auth_mode(self.config) == AuthMode.MULTI and principal_id:
+            return f"{principal_id}:{key}"
+        return key
+
+    def _find_dedupe_job(self, key: str, *, principal_id: str | None = None) -> RunJob | None:
+        key = self._scope_dedupe_key(key, principal_id)
         job_id = self._dedupe_index.get(key)
         if job_id:
             job = self._jobs.get(job_id)
@@ -301,6 +332,8 @@ class RunQueue:
         after: str = "",
         *,
         commit: str = "",
+        principal_id: str | None = None,
+        principal_kind: str | None = None,
     ) -> RunJob:
         if not self.allow_post:
             raise PermissionError("POST /api/runs is disabled (DIFFMAGIC_ALLOW_POST_RUNS=0)")
@@ -321,7 +354,7 @@ class RunQueue:
             before_sha = validate_sha("before", before_v)
             after_sha = validate_sha("after", after_v)
             key = dedupe_key(repo, before_sha, after_sha)
-            existing = self._find_dedupe_job(key)
+            existing = self._find_dedupe_job(key, principal_id=principal_id)
             if existing is not None:
                 return existing
 
@@ -351,6 +384,8 @@ class RunQueue:
             request_before=before_v,
             request_after=after_v,
             request_commit=commit_v,
+            principal_id=principal_id,
+            principal_kind=principal_kind,
         )
         with self._lock:
             self._jobs[job_id] = job
@@ -380,10 +415,23 @@ class RunQueue:
                     out.append(job.to_public(log_tail=log_tail))
             return sorted(out, key=lambda item: item["created_at"])
 
+    def list_active_for_principal(self, principal_id: str) -> list[dict]:
+        with self._lock:
+            out = []
+            for job in self._jobs.values():
+                if trusted_anonymous_owner(self.data_root, job.id) != principal_id:
+                    continue
+                if job.status in ("queued", "resolving", "running"):
+                    log_tail = read_log_tail(Path(job.log_path) if job.log_path else None)
+                    out.append(job.to_public(log_tail=log_tail))
+            return sorted(out, key=lambda item: item["created_at"])
+
     def _worker_loop(self) -> None:
-        while True:
+        while not self._shutdown:
             self._wake.wait(timeout=2.0)
             self._wake.clear()
+            if self._shutdown:
+                break
             job = self._pick_next()
             if job is None:
                 continue
@@ -410,6 +458,12 @@ class RunQueue:
         out_dir = self.data_root / job.id
         log_path = Path(job.log_path) if job.log_path else self.jobs_dir / f"{job.id}.log"
         try:
+            if auth_mode(self.config) == AuthMode.MULTI:
+                try:
+                    admit_public_repository(job.repo, phase="execute")
+                except AdmissionError as exc:
+                    log_event("repository.admission.denied", phase="execute", reason=exc.reason)
+                    raise
             if job.status == "resolving":
                 try:
                     self._resolve_job_shas(job)
@@ -430,6 +484,13 @@ class RunQueue:
                 with self._lock:
                     job.status = "running"
                     self._persist(job)
+        except AdmissionError:
+            with self._lock:
+                job.status = "failed"
+                job.finished_at = time.time()
+                job.error = "Repository is not available for anonymous analysis"
+                self._persist(job)
+            return
         except Exception as exc:
             with self._lock:
                 job.status = "failed"
@@ -438,8 +499,22 @@ class RunQueue:
                 self._persist(job)
             return
 
+        if auth_mode(self.config) == AuthMode.MULTI:
+            try:
+                admit_public_repository(job.repo, phase="execute")
+            except AdmissionError as exc:
+                log_event("repository.admission.denied", phase="execute", reason=exc.reason)
+                with self._lock:
+                    job.status = "failed"
+                    job.finished_at = time.time()
+                    job.error = "Repository is not available for anonymous analysis"
+                    self._persist(job)
+                return
+
         out_dir.mkdir(parents=True, exist_ok=True)
-        env = os.environ.copy()
+        env = sanitized_git_environment(os.environ.copy(), mode=auth_mode(self.config).value)
+        env["DIFFMAGIC_AUTH_MODE"] = auth_mode(self.config).value
+        env["DIFFMAGIC_REPO_CACHE"] = str(self.config.repo_cache)
         if self.config.max_repo_bytes > 0:
             env["DIFFMAGIC_MAX_REPO_BYTES"] = str(self.config.max_repo_bytes)
         cmd = [
@@ -471,7 +546,8 @@ class RunQueue:
                 job.finished_at = time.time()
                 job.artifact_name = artifact_name
                 if job.dedupe_key:
-                    self._dedupe_index[job.dedupe_key] = job.id
+                    scoped = self._scope_dedupe_key(job.dedupe_key, job.principal_id)
+                    self._dedupe_index[scoped] = job.id
                     self._save_dedupe_index()
                 self._persist(job)
             protect = {

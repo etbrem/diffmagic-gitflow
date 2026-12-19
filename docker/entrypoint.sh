@@ -123,6 +123,14 @@ run_exit_cleanup() { # EXIT trap: always leave a timings.json behind, then clean
     fi
   fi
   rm -rf "${RUN_WORK:-}" 2>/dev/null || true
+  if [ -n "${RUN_OUT_FLOCK_OWNED:-}" ] && [ -n "${RUN_OUT_FLOCK_FD:-}" ]; then
+    if [ -f "${SCRIPTS_DIR:-}/diffmagic-directory-lock.sh" ]; then
+      # shellcheck disable=SC1091
+      source "${SCRIPTS_DIR}/diffmagic-directory-lock.sh"
+      diffmagic_flock_release_fd "$RUN_OUT_FLOCK_FD" || true
+    fi
+    RUN_OUT_FLOCK_OWNED=""
+  fi
   return "$rc"
 }
 
@@ -183,22 +191,51 @@ cmd_run() {
   done
   [[ -n "$out" ]] || { echo "--out DIR is required" >&2; exit 1; }
 
-  local work="$WORKSPACE_ROOT/run-$$"
-  mkdir -p "$work"
-  local files="$FILES_RUNTIME"
-  mkdir -p "$files"
+  # shellcheck source=../scripts/diffmagic-directory-lock.sh
+  source "$SCRIPTS_DIR/diffmagic-directory-lock.sh"
+  mkdir -p "$out"
+  local out_flock="$out/.diffmagic-run.flock"
+  local out_flock_fd=8
+  diffmagic_flock_reject_legacy_dir_lock "$out/.diffmagic-run.lock" "docker run --out" || exit 1
+  diffmagic_flock_open_fd "$out_flock" "$out_flock_fd"
+  if ! diffmagic_flock_try_exclusive "$out_flock_fd"; then
+    diffmagic_flock_release_fd "$out_flock_fd"
+    echo "Another diffmagic run is already writing to --out $out (lock: $out_flock). Use a different directory or wait." >&2
+    exit 1
+  fi
+  RUN_OUT="$out"
+  RUN_OUT_FLOCK_FD="$out_flock_fd"
+  RUN_OUT_FLOCK_FILE="$out_flock"
+  RUN_OUT_FLOCK_OWNED=1
+  trap 'run_exit_cleanup' EXIT
+  trap on_step_error ERR
+  if [[ -n "${DIFFMAGIC_RUN_FAIL_AFTER_OUT_LOCK:-}" ]]; then
+    echo "diffmagic run failed after output lock (test hook)" >&2
+    exit 1
+  fi
+  RUN_STARTED_MS="$(now_ms)"
+  DIFFMAGIC_FLOCK_PAUSE_FILE="${DIFFMAGIC_RUN_OUT_LOCK_INIT_PAUSE_FILE:-}"
+  diffmagic_flock_pause_if_requested
+  if [[ -n "${DIFFMAGIC_RUN_OUT_LOCK_HELD_NOTIFY:-}" ]]; then
+    touch "${DIFFMAGIC_RUN_OUT_LOCK_HELD_NOTIFY}"
+  fi
+
+  local work
+  work="$(mktemp -d "$WORKSPACE_ROOT/run.XXXXXX")"
+  RUN_WORK="$work"
+  if [[ -n "${DIFFMAGIC_RUN_FAIL_AFTER_WORKSPACE:-}" ]]; then
+    echo "diffmagic run failed after workspace (test hook)" >&2
+    exit 1
+  fi
+  local files="$work/Files"
+  mkdir -p "$files/lhs" "$files/rhs"
 
   # Globals (not locals) so the EXIT trap can still write timings for a
   # run that failed before finishing.
-  RUN_OUT="$out"
-  RUN_WORK="$work"
-  RUN_STARTED_MS="$(now_ms)"
   STEPS_FILE="$work/steps.jsonl"
   : >"$STEPS_FILE"
   CURRENT_STEP=""
   CURRENT_STEP_STARTED_MS=""
-  trap 'run_exit_cleanup' EXIT
-  trap on_step_error ERR
 
   local materialization="$work/materialization.json"
   begin_step materialize
@@ -210,6 +247,10 @@ cmd_run() {
     --cache-root "${DIFFMAGIC_REPO_CACHE:-/cache/repos}" \
     >"$materialization"
   end_step
+  if [[ -n "${DIFFMAGIC_RUN_FAIL_AFTER_MATERIALIZE:-}" ]]; then
+    echo "diffmagic run failed after materialize (test hook)" >&2
+    exit 1
+  fi
 
   local provenance="$work/installation-provenance.txt"
   begin_step provenance
@@ -228,7 +269,7 @@ cmd_run() {
   } >"$provenance"
   end_step
 
-  export DIFFMAGIC_ROOT FILES_DIR="$files" PROVENANCE_FILE="$provenance"
+  export DIFFMAGIC_ROOT FILES_DIR="$files" DIFFMAGIC_FILES_DIR="$files" PROVENANCE_FILE="$provenance"
   export STAGING_PARENT="$work/staging" MATERIALIZATION_FILE="$materialization"
   export ARTIFACT_PREFIX="$prefix" GITFLOW_COMMIT="docker" GITFLOW_REF="refs/heads/docker"
   export DIFFTASTIC_REVISION="$DIFFTASTIC_SHA" JAVA_REVISION="$JAVA_SHA"
@@ -241,7 +282,6 @@ cmd_run() {
   source "$work/staging-output.env"
 
   begin_step package
-  mkdir -p "$out"
   cp -a "$artifact_path" "$out/"
   (cd "$artifact_path" && zip -rq "$out/${artifact_name}.zip" .)
   echo "Artifact: $artifact_name"
@@ -253,6 +293,8 @@ cmd_run() {
   trap - ERR
   trap - EXIT
   rm -rf "$work"
+  diffmagic_flock_release_fd "${RUN_OUT_FLOCK_FD:-8}"
+  RUN_OUT_FLOCK_OWNED=""
 }
 
 cmd_mcp() {

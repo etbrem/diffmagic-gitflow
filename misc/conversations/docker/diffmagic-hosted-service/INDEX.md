@@ -1,35 +1,31 @@
 # Workspace index
 
 ## Bootstrap
-
-1. [README.md](README.md) — purpose, ownership boundary and product requirements.
-2. [PROGRESS.md](PROGRESS.md) — current status, tasks, gates and next action.
-3. [NEXT_PROMPT](NEXT_PROMPT) — bounded source-audit assignment.
+1. [README.md](README.md) — scope and anonymous-public requirement.
+2. [PROGRESS.md](PROGRESS.md) — current state and next actions.
+3. [NEXT_PROMPT](NEXT_PROMPT) — next-session task.
 
 ## Task profiles
-
 | Task | Read |
 |---|---|
-| Quick start | README, PROGRESS, NEXT_PROMPT |
-| Audit current implementation | ../diffmagic-docker/README.md, ../diffmagic-docker/PROGRESS.md, then inspect source; use ARCHITECTURE for target comparison |
-| Job lifecycle and worker design | ARCHITECTURE §8; inspect queue/service source and tests |
-| Anonymous public access | ARCHITECTURE §2; DECISIONS D-001–D-004 |
-| Private repository authorization | ARCHITECTURE §3–5; DECISIONS D-005–D-008, D-012 |
-| Tenant/run/artifact isolation | ARCHITECTURE §6–9 |
-| Deployment and operations | README, PROGRESS, then inspect Dockerfile, compose/deployment files, configuration and runbooks |
-| Materialization tradeoffs | ../diffmagic-docker/MATERIALIZATION.md and GitHub issue #36 |
-| Historical GitHub App/browser POC | ../../engineering/diffmagic-gitflow/README.md; open its SECURITY/GITHUB_PAGES only for a specific reuse question |
+| **Current source audit** | [AUDIT.md](AUDIT.md), [EVIDENCE.md](EVIDENCE.md), PROGRESS |
+| **Phase A implementation** | [PHASE_A_DESIGN.md](PHASE_A_DESIGN.md), AUDIT G-01–G-05 |
+| Overall architecture | ARCHITECTURE, DECISIONS |
+| Anonymous public access | AUDIT § Status matrix; ARCHITECTURE §2; DECISIONS D-001–D-004 |
+| Private repository authorization | AUDIT gaps G-02–G-04; ARCHITECTURE §3–5; DECISIONS D-005–D-008 |
+| Tenancy, runs and artifacts | AUDIT G-01, G-05; ARCHITECTURE §6–9 |
+| Implementation planning | AUDIT § Minimal plan; PROGRESS, NEXT_PROMPT |
+| Existing Docker behavior | ../diffmagic-docker/README.md and DESIGN/DECISIONS as needed |
+| Existing GitHub App POC | ../../engineering/diffmagic-gitflow/README.md and SECURITY/GITHUB_PAGES as needed |
+
+- Linear tracking and issue map: [TRACKING.md](TRACKING.md)
+- Phase A design amendments: [PHASE_A_DESIGN.md](PHASE_A_DESIGN.md) — mandatory review refinements
 
 ## Canonical ownership
-
-- Product scope and ownership boundary: README.md
-- Navigation and loading profiles: INDEX.md
-- Current status, tasks and gates: PROGRESS.md
-- Current session instructions: NEXT_PROMPT
-- Multi-user target architecture: ARCHITECTURE.md
-- Requirements, decisions and proposals: DECISIONS.md
-- Existing Docker/API/MCP implementation status: ../diffmagic-docker/README.md and ../diffmagic-docker/PROGRESS.md; verify against source
-- Materializer investigation: ../diffmagic-docker/MATERIALIZATION.md
+- Purpose/scope: README.md
+- Navigation: INDEX.md
+- Current state: PROGRESS.md
+- Session bootstrap: NEXT_PROMPT
+- Decisions: DECISIONS.md
+- Detailed design: ARCHITECTURE.md
 - Implementation truth: source code, configuration and tests
-
-Do not duplicate the Docker workspace's implementation chronology here. This workspace owns the hosted-serving target and the gap between the current service and that target.

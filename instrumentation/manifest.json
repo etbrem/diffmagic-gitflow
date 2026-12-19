@@ -158,6 +158,31 @@
       "events": [
         "viewer.diffs"
       ]
+    },
+    {
+      "id": "P-007",
+      "tree": "java",
+      "status": "ready",
+      "patch": "patches/P-007-java-files-dir.patch",
+      "sha256": "ff2f51b6164b50692733a0bbd1c881a62aa5630305802733512e45cd6f6da36f",
+      "targets": [
+        "diffmagicmaven/src/main/java/Main.java",
+        "novel_components.py",
+        "precompute_diffs.py"
+      ],
+      "note": "LIN-19 per-run FILES_DIR / DIFFMAGIC_FILES_DIR propagation (legacy fallback preserved)"
+    },
+    {
+      "id": "P-008",
+      "tree": "difftastic",
+      "status": "ready",
+      "patch": "patches/P-007-difftastic-files-dir.patch",
+      "sha256": "860a3b3e8d8f344fbbef49fb29dfc5cdfb016eee8f0e845ce4b28086a2853c15",
+      "targets": [
+        "diffmagic.sh",
+        "src/main.rs"
+      ],
+      "note": "LIN-19 per-run FILES_DIR / DIFFMAGIC_FILES_DIR propagation (Technion path fallback preserved)"
     }
   ]
 }
