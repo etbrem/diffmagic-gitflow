@@ -138,11 +138,16 @@ def test_sentinel_post_checkout_hook_does_not_run_on_real_git_operation():
         root = Path(temp)
         repo = root / "repo"
         marker = root / "hook-executed"
+        positive = root / "hook-positive-control"
+        git_base = ["git", "-C", str(repo), "-c", "user.email=t@e.com", "-c", "user.name=t"]
         subprocess.run(["git", "init", "-q", str(repo)], check=True)
-        subprocess.run(
-            ["git", "-C", str(repo), "-c", "user.email=t@e.com", "-c", "user.name=t", "commit", "--allow-empty", "-q", "-m", "init"],
+        subprocess.run(git_base + ["commit", "--allow-empty", "-q", "-m", "init"], check=True)
+        default_branch = subprocess.run(
+            git_base + ["branch", "--show-current"],
             check=True,
-        )
+            stdout=subprocess.PIPE,
+            text=True,
+        ).stdout.strip()
         hook_path = repo / ".git" / "hooks" / "post-checkout"
         hook_path.write_text(f"#!/bin/sh\ntouch {marker}\n", encoding="utf-8")
         hook_path.chmod(0o755)
@@ -156,8 +161,27 @@ def test_sentinel_post_checkout_hook_does_not_run_on_real_git_operation():
             ["-C", str(repo), "checkout", "-q", "-b", "sentinel-branch"],
             env=safe,
         )
-        subprocess.run(cmd, capture_output=True, check=False, env=safe)
+        completed = subprocess.run(cmd, capture_output=True, check=False, env=safe)
+        assert completed.returncode == 0, (completed.stderr, completed.stdout)
+        branch = subprocess.run(
+            git_base + ["branch", "--show-current"],
+            check=True,
+            stdout=subprocess.PIPE,
+            text=True,
+            env=env,
+        )
+        assert branch.stdout.strip() == "sentinel-branch"
         assert not marker.exists(), "post-checkout sentinel hook ran during multi-mode git checkout"
+
+        hook_path.write_text(f"#!/bin/sh\ntouch {positive}\n", encoding="utf-8")
+        hook_path.chmod(0o755)
+        plain_env = {"PATH": os.environ.get("PATH", "/usr/bin"), "HOME": str(root)}
+        subprocess.run(
+            ["git", "-C", str(repo), "checkout", "-q", default_branch],
+            check=False,
+            env=plain_env,
+        )
+        assert positive.exists(), "positive control: hook did not run under plain git checkout"
 
 
 def test_local_repo_credentials_and_rewrites_are_removed():

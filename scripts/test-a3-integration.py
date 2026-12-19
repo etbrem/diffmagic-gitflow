@@ -69,18 +69,25 @@ def test_inventory_matches_implementation() -> None:
     import mcp_server
     import serve
 
-    get_paths = set()
-    source = inspect.getsource(serve.Handler._handle_api_get)
-    for needle in (
+    get_source = inspect.getsource(serve.Handler._handle_api_get)
+    for required in (
         'path == "/api/config"',
         'path == "/api/runs"',
         'endswith("/pipeline")',
         'endswith("/artifact.zip")',
         '"/files/"',
+        "fetch_run_source_at_revision",
+        "artifact_zip_bytes",
     ):
-        assert needle.split('"')[1] if '==' in needle else needle in source, needle
+        assert required in get_source, f"missing in _handle_api_get: {required!r}"
+
+    get_root = inspect.getsource(serve.Handler.do_GET)
+    assert 'path == "/healthz"' in get_root
+    assert "health_payload" in get_root
+
     post = inspect.getsource(serve.Handler.do_POST)
-    assert 'parsed.path != "/api/runs"' in post or '/api/runs' in post
+    assert 'if parsed.path != "/api/runs":' in post
+    assert "start_run" in post
     assert "multipart" not in post.lower() and "upload" not in post.lower()
 
     cfg = multi_cfg("inv-secret")
@@ -99,6 +106,13 @@ def test_inventory_matches_implementation() -> None:
         import shutil
 
         shutil.rmtree(data, ignore_errors=True)
+
+
+def test_inventory_regression_absent_post_runs_route() -> None:
+    """Fails if POST /api/runs gate or start_run dispatch is removed from serve.py."""
+    text = (ROOT / "docker" / "serve.py").read_text(encoding="utf-8")
+    assert 'if parsed.path != "/api/runs":' in text
+    assert "api.start_run" in text
 
 
 def _git_repo(cache: Path, rel: str = "src/Main.java", *, multi: bool = True) -> str:
@@ -205,6 +219,66 @@ def test_mcp_get_source_cache_backed_without_injected_fetcher() -> None:
         harness.stop()
 
 
+def _no_github_fetcher(*_args):  # noqa: ANN001
+    raise AssertionError("GitHub source fetcher must not run when cache answers")
+
+
+def test_rest_cache_backed_source_owner_success_foreign_denied() -> None:
+    owner = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa"
+    other = "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb"
+    run_id = "restcache001"
+    with tempfile.TemporaryDirectory() as temp:
+        root = Path(temp)
+        cache = root / "repos"
+        sha = _git_repo(cache)
+        data = root / "data"
+        data.mkdir()
+        _write_cache_backed_run(data, run_id, owner, sha)
+        cfg = dataclasses.replace(
+            multi_cfg("rest-cache-src"),
+            repo_cache=str(cache),
+            github_fetch=False,
+        )
+        harness = HttpHarness(data, cfg, source_fetcher=_no_github_fetcher)
+        harness.start()
+        time.sleep(0.35)
+        path = "/api/runs/restcache001/files/src/Main.java?ref=" + sha
+        import run_discovery
+
+        with mock.patch.object(run_discovery, "resolve_run", wraps=run_discovery.resolve_run) as spy:
+            status, body, hdrs = harness.get(
+                path, {"Authorization": f"Bearer {_token(cfg, other)}"}
+            )
+            assert status == 404, (status, body)
+            spy.assert_not_called()
+        status, body, hdrs = harness.get(
+            path, {"Authorization": f"Bearer {_token(cfg, owner)}"}
+        )
+        assert status == 200, (status, body)
+        assert hdrs.get("X-Diffmagic-Source") == "cache" or hdrs.get("x-diffmagic-source") == "cache"
+        assert b"cache line" in body
+        harness.stop()
+
+
+def _write_orphan_source_manifest(data: Path, run_id: str, sha: str) -> None:
+    artifact = data / run_id / "diffmagic-orphan"
+    (artifact / "outputs").mkdir(parents=True)
+    (artifact / "manifest.json").write_text(
+        json.dumps(
+            {
+                "artifact_name": "orphan",
+                "input_references": {
+                    "source_repository": "acme/demo",
+                    "before_sha": sha,
+                    "after_sha": sha,
+                },
+            }
+        ),
+        encoding="utf-8",
+    )
+    (artifact / "outputs" / "result.txt").write_text("orphan-artifact\n", encoding="utf-8")
+
+
 def test_orphan_operator_visible_anonymous_denied() -> None:
     orphan_id = "orphanrun01"
     owner = "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb"
@@ -232,6 +306,40 @@ def test_orphan_operator_visible_anonymous_denied() -> None:
         harness.stop()
 
 
+def test_orphan_artifact_zip_and_rest_source_routes() -> None:
+    """Orphan: GET/artifact.zip and GET .../files/... via REST; no MCP-only list/get coverage."""
+    orphan_id = "orphanzips01"
+    anon = "cccccccc-cccc-4ccc-8ccc-cccccccccccc"
+    with tempfile.TemporaryDirectory() as temp:
+        root = Path(temp)
+        cache = root / "repos"
+        sha = _git_repo(cache)
+        data = root / "data"
+        data.mkdir()
+        _write_orphan_source_manifest(data, orphan_id, sha)
+        cfg = dataclasses.replace(
+            multi_cfg("orphan-routes"),
+            api_key="op-orphan-key",
+            repo_cache=str(cache),
+            github_fetch=False,
+        )
+        harness = HttpHarness(data, cfg, source_fetcher=_no_github_fetcher)
+        harness.start()
+        time.sleep(0.35)
+        anon_h = {"Authorization": f"Bearer {_token(cfg, anon)}"}
+        op_h = {"Authorization": "Bearer op-orphan-key"}
+        assert harness.get(f"/api/runs/{orphan_id}/artifact.zip", anon_h)[0] == 404
+        assert harness.get(f"/api/runs/{orphan_id}/artifact.zip", op_h)[0] == 200
+        zip_body = harness.get(f"/api/runs/{orphan_id}/artifact.zip", op_h)[1]
+        assert zip_body[:2] == b"PK"
+        src_path = f"/api/runs/{orphan_id}/files/src/Main.java?ref={sha}"
+        assert harness.get(src_path, anon_h)[0] == 404
+        st, body, hdrs = harness.get(src_path, op_h)
+        assert st == 200 and b"cache line" in body
+        assert (hdrs.get("X-Diffmagic-Source") or hdrs.get("x-diffmagic-source")) == "cache"
+        harness.stop()
+
+
 def test_legacy_job_missing_principal_operator_only() -> None:
     legacy_id = "legacyjob001"
     with tempfile.TemporaryDirectory() as temp:
@@ -252,6 +360,10 @@ def test_legacy_job_missing_principal_operator_only() -> None:
         assert status == 404
         status, body, _ = harness.get(f"/api/runs/{legacy_id}", {"Authorization": "Bearer op-legacy"})
         assert status == 200, body
+        anon_h = {"Authorization": f"Bearer {_token(cfg, owner)}"}
+        op_h = {"Authorization": "Bearer op-legacy"}
+        assert harness.get(f"/api/runs/{legacy_id}/artifact.zip", anon_h)[0] == 404
+        assert harness.get(f"/api/runs/{legacy_id}/artifact.zip", op_h)[0] == 200
         harness.stop()
 
 
@@ -419,13 +531,17 @@ def test_local_mode_list_sees_all_runs() -> None:
         harness.stop()
 
 
-def test_worker_failure_sanitized_no_secrets_in_job_meta() -> None:
+_WORKER_FAIL_SECRET = "SUPERSECRET_WORKER_LEAK_MARKER_A3"
+
+
+def test_worker_failure_sanitized_no_secrets_in_job_meta_or_worker_log() -> None:
     with tempfile.TemporaryDirectory() as temp:
         data = Path(temp)
         cfg = dataclasses.replace(
             multi_cfg("fail-worker"),
             allow_post_runs=True,
             run_timeout_sec=5,
+            structured_logs=True,
         )
         from run_queue import RunQueue
 
@@ -438,8 +554,11 @@ def test_worker_failure_sanitized_no_secrets_in_job_meta() -> None:
         import run_queue as rq
 
         def boom(cmd, stdout=None, stderr=None, timeout=None, check=False, env=None):  # noqa: ANN001
-            if stderr:
-                stderr.write(b"secret-token=SUPERSECRET\n")
+            secret_line = f"secret-token={_WORKER_FAIL_SECRET}\n".encode()
+            if stdout is not None:
+                stdout.write(secret_line)
+            elif stderr is not None:
+                stderr.write(secret_line)
             class P:
                 returncode = 1
 
@@ -447,29 +566,44 @@ def test_worker_failure_sanitized_no_secrets_in_job_meta() -> None:
 
         original = rq.subprocess.run
         rq.subprocess.run = boom
+        captured_logs: list[str] = []
+
+        def capture_log_event(event: str, **fields):  # noqa: ANN001
+            captured_logs.append(json.dumps({"event": event, **fields}))
+
         try:
             import api_service
             import repo_admission
-            import run_queue as rq
+            import run_queue as rq_mod
 
             with (
                 mock.patch.object(repo_admission, "admit_public_repository", return_value="octo/demo"),
                 mock.patch.object(api_service, "admit_public_repository", return_value="octo/demo"),
-                mock.patch.object(rq, "admit_public_repository", return_value="octo/demo"),
+                mock.patch.object(rq_mod, "admit_public_repository", return_value="octo/demo"),
+                mock.patch("request_log.log_event", side_effect=capture_log_event),
             ):
                 job = queue.enqueue("octo/demo", "a" * 40, "b" * 40)
-            deadline = time.time() + 6
-            while time.time() < deadline:
-                pub = queue.get_public(job.id)
-                if pub and pub.get("status") == "failed":
-                    break
-                time.sleep(0.1)
-            else:
-                raise AssertionError(f"job never failed: {pub}")
-            meta = json.loads((data / ".jobs" / f"{job.id}.json").read_text(encoding="utf-8"))
-            blob = json.dumps(meta)
-            assert "SUPERSECRET" not in blob
-            assert pub.get("status") == "failed"
+                deadline = time.time() + 6
+                pub = None
+                while time.time() < deadline:
+                    pub = queue.get_public(job.id)
+                    if pub and pub.get("status") == "failed":
+                        break
+                    time.sleep(0.1)
+                else:
+                    raise AssertionError(f"job never failed: {pub}")
+                meta = json.loads((data / ".jobs" / f"{job.id}.json").read_text(encoding="utf-8"))
+                meta_blob = json.dumps(meta)
+                assert _WORKER_FAIL_SECRET not in meta_blob
+                log_path = data / ".jobs" / f"{job.id}.log"
+                worker_log = (
+                    log_path.read_text(encoding="utf-8", errors="replace") if log_path.is_file() else ""
+                )
+                assert _WORKER_FAIL_SECRET in worker_log, "worker log should contain subprocess output for this test"
+                assert _WORKER_FAIL_SECRET not in meta.get("error", ""), "job.error must not echo subprocess secrets"
+                logs_joined = "\n".join(captured_logs)
+                assert _WORKER_FAIL_SECRET not in logs_joined, "structured log_event output leaked worker secret"
+                assert pub.get("status") == "failed"
         finally:
             rq.subprocess.run = original
             queue.shutdown_and_join(timeout=5)
@@ -490,17 +624,20 @@ def test_inventory_manual_upload_not_in_serve_post() -> None:
 
 def main() -> None:
     test_inventory_matches_implementation()
+    test_inventory_regression_absent_post_runs_route()
     test_inventory_manual_upload_not_in_serve_post()
     test_e013_urllib_may_install_proxy_handler_from_environment()
     test_mcp_get_source_cache_backed_without_injected_fetcher()
+    test_rest_cache_backed_source_owner_success_foreign_denied()
     test_orphan_operator_visible_anonymous_denied()
+    test_orphan_artifact_zip_and_rest_source_routes()
     test_legacy_job_missing_principal_operator_only()
     test_conflicting_bearer_and_cookie_on_get()
     test_rest_route_owner_success_matrix()
     test_post_admission_denied_generic_client_error()
     test_public_post_mocked_admission_reaches_queue()
     test_local_mode_list_sees_all_runs()
-    test_worker_failure_sanitized_no_secrets_in_job_meta()
+    test_worker_failure_sanitized_no_secrets_in_job_meta_or_worker_log()
     print("a3 integration tests passed")
 
 

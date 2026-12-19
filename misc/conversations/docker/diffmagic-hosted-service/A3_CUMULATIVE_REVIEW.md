@@ -1,28 +1,26 @@
-# Independent cumulative A3 security review
+# A3 implementation self-assessment (same session)
 
-**Reviewed HEAD:** see E-015 (branch `etbrem3/lin-23-phase-a3-security-integration-and-regression`).  
-**Baseline:** accepted A2 `6b3b5043ed26601ab980bb7ec938022355cdb2de`.
+**Not an independent security review.** The owner-required independent cumulative review gate remains **open** until a separate reviewer/session inspects the cumulative diff from accepted A2 HEAD `6b3b5043ed26601ab980bb7ec938022355cdb2de` through the corrected A3 branch HEAD.
 
-## Scope of this review
+## Executable coverage summary (this session)
 
-Serving-layer verification only: REST/MCP HTTP boundaries, queue/worker admission paths (mocked GitHub and mocked pipeline subprocess), legacy/orphan ownership, cache-backed source reads, Git subprocess isolation, failure diagnostics. No Docker rebuild, live github.com clone/fetch, full semantic pipeline E2E, or deployment.
+| Area | What runs | Gap |
+|------|-----------|-----|
+| MCP `get_source` cache-backed | `test-a3-integration.py::test_mcp_get_source_cache_backed_without_injected_fetcher` | Not live GitHub |
+| REST `GET .../files/...` cache-backed | `test_rest_cache_backed_source_owner_success_foreign_denied` (owner + foreign 404; auth before `resolve_run`) | Not github fallback path in this test |
+| Orphan list/get | `test_orphan_operator_visible_anonymous_denied` | — |
+| Orphan `artifact.zip` + REST source | `test_orphan_artifact_zip_and_rest_source_routes` | Orphan MCP resources/tools not separately re-listed |
+| Legacy missing principal | get + `artifact.zip` operator vs anonymous; **no** legacy `.../files/...` REST case yet | Add if owner wants parity |
+| Worker failure secrets | `test_worker_failure_sanitized_no_secrets_in_job_meta_or_worker_log` (job JSON + worker `.log` + patched `log_event`) | Not full HTTP access logs / Docker |
+| E-013 (1) HTTP proxy | Characterization test only | **Not fixed** |
+| E-013 (2) Git hooks | Sentinel + positive control in `test-git-security.py` | Not proof for all Git verbs |
+| Manual LHS/RHS ZIP | **Blocked** — not implemented | No server contract |
 
-## Findings
+## E-013 limitations (unchanged)
 
-| Area | Result |
-|------|--------|
-| Manual LHS/RHS ZIP upload | **Not implemented** on accepted A2/A3 trees; criterion remains **blocked** pending owner scope decision. |
-| REST inventory | Only JSON `POST /api/runs` and documented GET run-derived routes; no upload API (see `A3_INVENTORY.md`). |
-| MCP tools/resources | Eleven tools and two run resources exercised via `test-a1-http-security.py` and `test-a3-integration.py` with **mcp==1.30.0**, zero auth/tool skips. |
-| E-013 (1) HTTP proxy | **Retained.** Characterization test documents urllib `ProxyHandler` in default opener chain; not claimed fixed. |
-| E-013 (2) Git hook sentinel | **Verification added** (`test_sentinel_post_checkout_hook_does_not_run_on_real_git_operation`); does not change A2 isolation implementation. |
-| Live GitHub / full pipeline E2E | **Not executed.** Public-path test uses mocked admission and mocked `diffmagic` worker subprocess. |
+1. Ambient HTTP proxy may affect urllib admission/public-source clients.  
+2. Hook isolation: strengthened verification; not a complete remediation claim.
 
-## Residual risks (unchanged from E-013 unless noted)
+## Residual risks
 
-1. Ambient HTTP proxy may route admission/public-source urllib clients.  
-2. Hook isolation relies on per-invocation disable; sentinel test adds real-operation evidence but is not a formal proof for all Git verbs.
-
-## Owner handoff
-
-A3 adds executable integration coverage and inventory docs; manual ZIP workflow remains out of scope until a narrow contract is approved. No merge or deployment implied.
+Live GitHub clone/fetch, full pipeline E2E, Docker/deployment, and manual ZIP upload remain out of scope or blocked.

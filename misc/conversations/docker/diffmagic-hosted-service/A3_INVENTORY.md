@@ -43,13 +43,19 @@ JSON `POST /api/runs` with public GitHub `repo_url` and revisions only. Manual L
 
 ## Test map (A3)
 
-| Stream | Scripts |
-|--------|---------|
-| Inventory constants | `scripts/test-a3-integration.py` (`test_inventory_matches_implementation`) |
-| REST/MCP HTTP integration | `test-a3-integration.py`, `test-a1-http-security.py` (baseline) |
-| Legacy/orphan/operator | `test-a3-integration.py` |
-| Cache-backed `get_source` HTTP/MCP | `test-a3-integration.py`, `test-source-fallback.py` |
-| Public POST → queue (mocked admission/worker) | `test-a3-integration.py` |
-| Git adversarial + sentinel hook | `test-git-security.py` |
-| E-013 proxy characterization | `test-a3-integration.py` (not isolation proof) |
-| Failure / diagnostics | `test-a3-integration.py`, `test-api-hardening.py` |
+| Stream | Scripts | Notes |
+|--------|---------|-------|
+| Inventory (substring guards + POST regression) | `test-a3-integration.py` | `test_inventory_matches_implementation`, `test_inventory_regression_absent_post_runs_route` |
+| REST/MCP HTTP (baseline cross-principal) | `test-a1-http-security.py` | All MCP tools/resources + REST proxy |
+| MCP cache-backed `get_source` | `test-a3-integration.py::test_mcp_get_source_cache_backed_without_injected_fetcher` | Streamable HTTP MCP; not REST |
+| REST cache-backed `GET .../files/...` | `test-a3-integration.py::test_rest_cache_backed_source_owner_success_foreign_denied` | Real handler + cache; foreign 404 before `resolve_run` |
+| Orphan list/get | `test_orphan_operator_visible_anonymous_denied` | Not artifact/source routes |
+| Orphan `artifact.zip` + REST source | `test_orphan_artifact_zip_and_rest_source_routes` | Operator bearer only |
+| Legacy missing principal | `test_legacy_job_missing_principal_operator_only` | get + `artifact.zip`; **no** `.../files/...` case |
+| Worker failure sanitization | `test_worker_failure_sanitized_no_secrets_in_job_meta_or_worker_log` | Job JSON + `.jobs/*.log` + `log_event` capture; not access-log HTTP |
+| Service-layer source fallback | `test-source-fallback.py` | ApiService + one viewer route |
+| Public POST → queue (mocked) | `test_public_post_mocked_admission_reaches_queue` | Not live GitHub |
+| Git sentinel + positive control | `test-git-security.py` | E-013 (2) verification only |
+| E-013 (1) proxy | `test_e013_urllib_may_install_proxy_handler_from_environment` | Characterization; **not fixed** |
+
+**Gap:** manual LHS/RHS ZIP upload — blocked, no server contract.

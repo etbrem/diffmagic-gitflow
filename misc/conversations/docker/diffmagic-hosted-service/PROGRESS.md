@@ -64,9 +64,10 @@
 - [x] Serving-layer inventory recorded (`A3_INVENTORY.md`); manual upload confirmed absent (blocked).
 - [x] Initial A3 REST/MCP, legacy/orphan, cache-backed `get_source`, public POST→queue (mocked), failure-path, local/operator, E-013 characterization and hook sentinel tests.
 - [x] Cumulative A1/A2 scripts + `test-a3-integration.py` executed (E-015).
-- [x] Independent cumulative review draft (`A3_CUMULATIVE_REVIEW.md`).
+- [x] Same-session self-assessment (`A3_CUMULATIVE_REVIEW.md`); **independent review gate open**.
 - [ ] Live GitHub admission/fetch and full pipeline E2E (explicitly not claimed).
 - [ ] Manual ZIP criterion (blocked pending owner scope).
+- [ ] Independent cumulative security review (separate session; not this implementation agent).
 - [ ] Owner review of A3 evidence.
 
 ## Next actions

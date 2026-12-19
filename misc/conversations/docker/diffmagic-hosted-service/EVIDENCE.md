@@ -537,3 +537,30 @@ Cumulative suite (same venv): `test-access-policy.py`, `test-repo-admission.py`,
 
 - No Docker rebuild, deployment, PR, merge, rebase, or force-push.
 - Live github.com clone/fetch and full worker pipeline E2E not executed.
+
+## E-016 — A3 correction pass (LIN-23)
+
+| Field | Value |
+|---|---|
+| Date | 2026-12-19 |
+| Branch | `etbrem3/lin-23-phase-a3-security-integration-and-regression` |
+| Base | accepted A2 `6b3b5043ed26601ab980bb7ec938022355cdb2de` (ancestor verified) |
+| Environment | Python **3.12.3**; venv `/tmp/dm-venv`; **mcp==1.30.0** |
+| Independent review | **Not performed** — gate open; see `A3_CUMULATIVE_REVIEW.md` |
+
+### Corrections
+
+- Fixed inventory test substrings; added POST `/api/runs` regression guard.
+- REST cache-backed `GET .../files/...` owner/foreign tests; orphan/legacy direct `artifact.zip` routes; worker log + metadata secret assertions; strengthened git hook sentinel with positive control.
+- Docs aligned: MCP vs REST source coverage, orphan list/get vs artifact/source routes, metadata vs log sanitization.
+
+### Validation transcript
+
+Machine-readable run log: `/opt/cursor/artifacts/a3-validation-transcript.txt` (generated on the correcting agent VM with per-script exit status).
+
+### Skips
+
+- `test-semantic-report.py`: **SKIP** without `DIFFMAGIC_DATA` (unchanged).
+- Live GitHub, Docker, full pipeline E2E: not run.
+- Manual ZIP: blocked.
+- E-013 limitations: unchanged and visible.
