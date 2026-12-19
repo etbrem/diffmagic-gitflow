@@ -29,6 +29,23 @@ def bash_snippet(body: str, *, env: dict | None = None, timeout: float = 120) ->
     )
 
 
+def _wait_for_files(paths: list[Path], *, timeout: float = 30, label: str = "") -> None:
+    deadline = time.monotonic() + timeout
+    while time.monotonic() < deadline:
+        if all(p.is_file() for p in paths):
+            return
+        time.sleep(0.02)
+    missing = [str(p) for p in paths if not p.is_file()]
+    raise AssertionError(f"timeout waiting for markers ({label}): {missing}")
+
+
+def _join_threads(threads: list[threading.Thread], *, timeout: float = 30) -> None:
+    for thread in threads:
+        thread.join(timeout=timeout)
+        if thread.is_alive():
+            raise AssertionError("worker thread did not finish")
+
+
 def flock_try_nb(lock_file: Path, fd: int = 7) -> subprocess.CompletedProcess[str]:
     return bash_snippet(
         f'''
@@ -88,27 +105,37 @@ def test_pause_after_acquire_longer_than_legacy_grace() -> None:
 
 
 def test_simultaneous_acquire_one_winner() -> None:
+    contenders = 8
     with tempfile.TemporaryDirectory() as tmp:
-        lock_file = Path(tmp) / "simul.flock"
-        won = Path(tmp) / "won"
-        release = Path(tmp) / "release"
+        tmp_path = Path(tmp)
+        lock_file = tmp_path / "simul.flock"
+        won = tmp_path / "won"
+        all_attempted = tmp_path / "all-attempted"
         start = threading.Event()
         results: list[int] = []
+        threads: list[threading.Thread] = []
 
-        def worker() -> None:
+        def worker(index: int) -> None:
             start.wait()
+            attempt = tmp_path / f"attempt-{index}"
+            denied = tmp_path / f"denied-{index}"
             proc = bash_snippet(
                 f'''
 lf="{lock_file}"
 won="{won}"
-release="{release}"
+all_attempted="{all_attempted}"
+attempt="{attempt}"
+denied="{denied}"
 diffmagic_flock_open_fd "$lf" 9
 if diffmagic_flock_try_exclusive 9; then
+  touch "$attempt"
   touch "$won"
-  while [[ ! -f "$release" ]]; do sleep 0.02; done
+  while [[ ! -f "$all_attempted" ]]; do sleep 0.02; done
   diffmagic_flock_release_fd 9
   exit 0
 fi
+touch "$attempt"
+touch "$denied"
 diffmagic_flock_release_fd 9
 exit 1
 ''',
@@ -116,19 +143,29 @@ exit 1
             )
             results.append(proc.returncode)
 
-        threads = [threading.Thread(target=worker) for _ in range(8)]
-        for t in threads:
-            t.start()
-        start.set()
-        for _ in range(200):
-            if won.is_file():
-                break
-            time.sleep(0.02)
-        else:
-            raise AssertionError("no flock winner observed")
-        release.touch()
-        for t in threads:
-            t.join(timeout=30)
+        try:
+            threads = [threading.Thread(target=worker, args=(i,)) for i in range(contenders)]
+            for thread in threads:
+                thread.start()
+            start.set()
+            attempt_markers = [tmp_path / f"attempt-{i}" for i in range(contenders)]
+            _wait_for_files(attempt_markers, label="all acquisition attempts")
+            _wait_for_files([won], label="flock winner")
+            denied_markers = [tmp_path / f"denied-{i}" for i in range(contenders)]
+            deadline = time.monotonic() + 30
+            while time.monotonic() < deadline:
+                denied_count = sum(1 for p in denied_markers if p.is_file())
+                if denied_count == contenders - 1:
+                    break
+                time.sleep(0.02)
+            else:
+                raise AssertionError("not all losers recorded denial before release")
+            all_attempted.touch()
+            _join_threads(threads)
+        except Exception:
+            all_attempted.touch()
+            _join_threads(threads, timeout=5)
+            raise
         assert results.count(0) == 1, results
 
 
@@ -184,48 +221,91 @@ exec 8>&-
 touch "{released}"
 '''
         a = subprocess.Popen(["bash", "-c", script_a])
-        for _ in range(300):
-            if acquired.is_file():
-                break
-            time.sleep(0.01)
-        else:
-            a.kill()
-            raise AssertionError("A never acquired flock")
-        ch = flock_try_nb(lock_file)
-        assert ch.returncode != 0
-        b_attempted.touch()
-        b_denied.touch()
-        for _ in range(300):
-            if released.is_file():
-                break
-            time.sleep(0.01)
-        else:
-            a.kill()
-            raise AssertionError("A never released flock")
-        assert a.wait(10) == 0
-        simultaneous = bash_snippet(
-            f'''
+        race_n = 4
+        race_tmp = Path(tmp)
+        race_all_attempted = race_tmp / "race-all-attempted"
+        race_start = threading.Event()
+        race_results: list[int] = []
+        race_threads: list[threading.Thread] = []
+        try:
+            for _ in range(300):
+                if acquired.is_file():
+                    break
+                time.sleep(0.01)
+            else:
+                raise AssertionError("A never acquired flock")
+            ch = flock_try_nb(lock_file)
+            assert ch.returncode != 0
+            b_attempted.touch()
+            b_denied.touch()
+            for _ in range(300):
+                if released.is_file():
+                    break
+                time.sleep(0.01)
+            else:
+                raise AssertionError("A never released flock")
+            assert a.wait(10) == 0
+
+            def race_worker(index: int) -> None:
+                race_start.wait()
+                fd = 20 + index
+                attempt = race_tmp / f"race-attempt-{index}"
+                denied = race_tmp / f"race-denied-{index}"
+                won_mark = race_tmp / f"race-won-{index}"
+                proc = bash_snippet(
+                    f'''
 lf="{lock_file}"
-wins="{tmp}/wins.txt"
-: >"$wins"
-for i in 1 2 3 4; do
-  (
-    source "{LIB}"
-    diffmagic_flock_open_fd "$lf" "$((20 + i))"
-    if diffmagic_flock_try_exclusive "$((20 + i))"; then
-      echo "win" >>"$wins"
-      diffmagic_flock_release_fd "$((20 + i))"
-    else
-      diffmagic_flock_release_fd "$((20 + i))"
-    fi
-  ) &
-done
-wait
-count="$(wc -l <"$wins" | tr -d " ")"
-[[ "$count" -eq 1 ]] || exit 9
-'''
-        )
-        assert simultaneous.returncode == 0, (simultaneous.stdout, simultaneous.stderr)
+all_attempted="{race_all_attempted}"
+attempt="{attempt}"
+denied="{denied}"
+won_mark="{won_mark}"
+diffmagic_flock_open_fd "$lf" {fd}
+if diffmagic_flock_try_exclusive {fd}; then
+  touch "$attempt"
+  touch "$won_mark"
+  while [[ ! -f "$all_attempted" ]]; do sleep 0.02; done
+  diffmagic_flock_release_fd {fd}
+  exit 0
+fi
+touch "$attempt"
+touch "$denied"
+diffmagic_flock_release_fd {fd}
+exit 1
+''',
+                    timeout=30,
+                )
+                race_results.append(proc.returncode)
+
+            race_threads = [
+                threading.Thread(target=race_worker, args=(i,)) for i in range(1, race_n + 1)
+            ]
+            for thread in race_threads:
+                thread.start()
+            race_start.set()
+            race_attempts = [race_tmp / f"race-attempt-{i}" for i in range(1, race_n + 1)]
+            _wait_for_files(race_attempts, label="post-release race attempts")
+            race_denied = [race_tmp / f"race-denied-{i}" for i in range(1, race_n + 1)]
+            race_wins = [race_tmp / f"race-won-{i}" for i in range(1, race_n + 1)]
+            deadline = time.monotonic() + 30
+            while time.monotonic() < deadline:
+                denied_count = sum(1 for p in race_denied if p.is_file())
+                win_count = sum(1 for p in race_wins if p.is_file())
+                if denied_count == race_n - 1 and win_count == 1:
+                    break
+                time.sleep(0.02)
+            else:
+                raise AssertionError("post-release race: expected one winner and three denials")
+            race_all_attempted.touch()
+            _join_threads(race_threads)
+            assert race_results.count(0) == 1, race_results
+            assert race_results.count(1) == race_n - 1, race_results
+        except Exception:
+            race_all_attempted.touch()
+            _join_threads(race_threads, timeout=5)
+            if a.poll() is None:
+                a.kill()
+                a.wait(timeout=5)
+            raise
 
 
 def test_legacy_dir_rejected_without_modify() -> None:
