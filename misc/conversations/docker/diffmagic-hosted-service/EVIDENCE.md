@@ -586,7 +586,7 @@ Implementation agent reported a machine-readable cumulative run at `/opt/cursor/
 |---|---|
 | Date | 2026-12-19 |
 | Branch | `etbrem3/lin-23-phase-a3-security-integration-and-regression` |
-| Doc HEAD | `50e7e602a2dfe7f5809e9fd64983ae938fd9b8ed` 
+| Doc HEAD | `9420f98ec382342f99ceacfcbb62006823e71df8` |
 | Method | Documentation-only; no production or test code changes |
 
 ### Owner direction
