@@ -174,11 +174,11 @@ Example `202 Accepted` response:
 
 ```json
 {
-  "run_id": "run-0123456789abcdef",
+  "run_id": "0123456789ab",
   "status": "finalized",
   "upload_id": "0123456789abcdef01234567",
   "run": {
-    "id": "run-0123456789abcdef",
+    "id": "0123456789ab",
     "status": "queued",
     "source_kind": "upload",
     "created_at": 1797724812.0,
@@ -195,7 +195,7 @@ Finalization validates both trees, computes their digests, and enqueues one run 
 Poll the run resource until `status` is `done` or `failed`:
 
 ```bash
-RUN_ID="run-0123456789abcdef"
+RUN_ID="0123456789ab"
 curl -fsS "${AUTH[@]}" "$DIFFMAGIC_URL/api/runs/$RUN_ID"
 ```
 
@@ -203,7 +203,7 @@ Example queued response:
 
 ```json
 {
-  "id": "run-0123456789abcdef",
+  "id": "0123456789ab",
   "status": "queued",
   "source_kind": "upload",
   "created_at": 1797724812.0,
@@ -216,7 +216,7 @@ Example completed response (timestamps and artifact name are illustrative):
 
 ```json
 {
-  "id": "run-0123456789abcdef",
+  "id": "0123456789ab",
   "status": "done",
   "source_kind": "upload",
   "created_at": 1797724812.0,
@@ -261,7 +261,7 @@ Example `202 Accepted` response:
 
 ```json
 {
-  "id": "run-fedcba9876543210",
+  "id": "fedcba987654",
   "status": "queued",
   "source_kind": "repository",
   "created_at": 1797724812.0,
@@ -287,7 +287,7 @@ A completed duplicate may return `200 OK` with `cached: true`. Missing commit en
 | `429` | Rate limit or active-session cap; back off and retry where appropriate. |
 | `503` | Queue full or temporary allocation failure; retry with backoff. |
 
-Default upload limits: 100 MiB per request/file PUT, 50 MiB per ZIP side, 200 MiB extracted per side, 1,000 files per side, 20 MiB per file, 2-hour session TTL, 3 active sessions per owner, 4,000 ZIP entries and compression ratio 200. Operators can tune these with the `DIFFMAGIC_UPLOAD_*` settings; see [API.md](API.md).
+Default upload limits: 100 MiB per request body, 50 MiB per ZIP side, 200 MiB extracted per side, 1,000 files per side, 20 MiB per file PUT, 2-hour session TTL, 3 active sessions per owner, 4,000 ZIP entries and compression ratio 200. Operators can tune these with the `DIFFMAGIC_UPLOAD_*` settings; see [API.md](API.md).
 
 Important integration rules:
 
