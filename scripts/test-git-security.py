@@ -132,6 +132,34 @@ def test_multi_git_command_disables_hooks_and_sanitize_strips_executable_hooks()
         assert (hook.stat().st_mode & 0o111) == 0
 
 
+def test_sentinel_post_checkout_hook_does_not_run_on_real_git_operation():
+    """E-013 coverage: real Git op with sentinel hook; multi-mode command must not execute it."""
+    with tempfile.TemporaryDirectory() as temp:
+        root = Path(temp)
+        repo = root / "repo"
+        marker = root / "hook-executed"
+        subprocess.run(["git", "init", "-q", str(repo)], check=True)
+        subprocess.run(
+            ["git", "-C", str(repo), "-c", "user.email=t@e.com", "-c", "user.name=t", "commit", "--allow-empty", "-q", "-m", "init"],
+            check=True,
+        )
+        hook_path = repo / ".git" / "hooks" / "post-checkout"
+        hook_path.write_text(f"#!/bin/sh\ntouch {marker}\n", encoding="utf-8")
+        hook_path.chmod(0o755)
+        env = {
+            "PATH": os.environ.get("PATH", "/usr/bin"),
+            "HOME": str(root),
+            "DIFFMAGIC_AUTH_MODE": "multi",
+        }
+        safe = sanitized_git_environment(env, mode="multi")
+        cmd = git_command(
+            ["-C", str(repo), "checkout", "-q", "-b", "sentinel-branch"],
+            env=safe,
+        )
+        subprocess.run(cmd, capture_output=True, check=False, env=safe)
+        assert not marker.exists(), "post-checkout sentinel hook ran during multi-mode git checkout"
+
+
 def test_local_repo_credentials_and_rewrites_are_removed():
     with tempfile.TemporaryDirectory() as temp:
         root = Path(temp)
@@ -169,6 +197,7 @@ def main():
     test_configured_git_credential_helper_cannot_run()
     test_github_pat_and_proxy_environment_are_removed()
     test_multi_git_command_disables_hooks_and_sanitize_strips_executable_hooks()
+    test_sentinel_post_checkout_hook_does_not_run_on_real_git_operation()
     test_local_repo_credentials_and_rewrites_are_removed()
     print("Git security tests passed")
 

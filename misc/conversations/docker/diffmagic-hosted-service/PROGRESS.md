@@ -7,7 +7,7 @@
 - Phase A1 (LIN-21): **owner-accepted** on `cursor/lin-21-phase-a1-principal-identity-and-run-ownership-5161`; review base `54175651691e33ecaeedb831a350b38d1443195e`, code HEAD `7d1a7de5edaf1d0e486d557fcb758a7fd8ebe14e`, E-010 evidence, and final documentation snapshot `eca239034d6e2e79d1bccf14de1b60c977f1cba9`. A1 remains unmerged; accepted limitations are recorded in `A1_CUMULATIVE_REVIEW.md`.
 - Documentation branch `cursor/hosted-service-audit-606f` unchanged at `a0ce36555e257c071218a658c77fbcec0de627c3`.
 - Phase A2 (LIN-22): **owner-accepted 2026-12-19** at documented HEAD `6b3b5043ed26601ab980bb7ec938022355cdb2de`, with both E-013 limitations explicitly retained. Acceptance is recorded in the LIN-22 Linear discussion; it does not claim either limitation is fixed. No PR or merge.
-- Phase A3 (LIN-23): in progress on dedicated branch `etbrem3/lin-23-phase-a3-security-integration-and-regression`, created directly from accepted A2 HEAD `6b3b5043ed26601ab980bb7ec938022355cdb2de`. Initial plan: [A3_TEST_PLAN.md](A3_TEST_PLAN.md). Planning and source-gap review started; no A3 tests or implementation fixes have yet been executed.
+- Phase A3 (LIN-23): in progress on `etbrem3/lin-23-phase-a3-security-integration-and-regression` from accepted A2 HEAD `6b3b5043ed26601ab980bb7ec938022355cdb2de`. Executable integration suite `scripts/test-a3-integration.py`, inventory [A3_INVENTORY.md](A3_INVENTORY.md), cumulative review [A3_CUMULATIVE_REVIEW.md](A3_CUMULATIVE_REVIEW.md); evidence E-015. Manual ZIP upload remains **blocked** (no server contract).
 
 ## Accepted constraints
 - Public GitHub repositories must work without sign-in, OAuth, GitHub App installation, or a supplied GitHub token.
@@ -61,10 +61,13 @@
 - [x] Owner accepted A2 with both E-013 limitations retained.
 - [x] Dedicated A3 branch created from accepted A2 HEAD; A2 history remains unchanged.
 - [x] Initial requirement-to-test matrix and staged verification plan recorded in `A3_TEST_PLAN.md`.
-- [ ] Complete route/tool/resource/upload/worker/filesystem inventory and independent integration-gap review.
-- [ ] Implement focused REST/MCP, public repository, upload, legacy/orphan, concurrency, failure-path and compatibility tests/fixes.
-- [ ] Run cumulative A1/A2 regressions and complete A3 verification; independently review cumulative diff.
-- [ ] Record exact A3 evidence and owner-review handoff.
+- [x] Serving-layer inventory recorded (`A3_INVENTORY.md`); manual upload confirmed absent (blocked).
+- [x] Initial A3 REST/MCP, legacy/orphan, cache-backed `get_source`, public POST→queue (mocked), failure-path, local/operator, E-013 characterization and hook sentinel tests.
+- [x] Cumulative A1/A2 scripts + `test-a3-integration.py` executed (E-015).
+- [x] Independent cumulative review draft (`A3_CUMULATIVE_REVIEW.md`).
+- [ ] Live GitHub admission/fetch and full pipeline E2E (explicitly not claimed).
+- [ ] Manual ZIP criterion (blocked pending owner scope).
+- [ ] Owner review of A3 evidence.
 
 ## Next actions
 1. Complete the source-level inventory, including every REST route, MCP tool/resource, queue/worker transition, source/artifact filesystem path, and the actual manual ZIP upload entry point.

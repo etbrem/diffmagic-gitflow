@@ -3,7 +3,7 @@
 **Tracking:** [LIN-23](https://linear.app/linear-personal34/issue/LIN-23/phase-a3-security-integration-and-regression-verification)  
 **Base:** accepted A2 HEAD `6b3b5043ed26601ab980bb7ec938022355cdb2de`  
 **Branch:** `etbrem3/lin-23-phase-a3-security-integration-and-regression`  
-**Status:** Planning / implementation gap analysis. No A3 tests have yet been executed on this branch.
+**Status:** A3 integration tests and inventory in progress on this branch (see E-015). Manual LHS/RHS ZIP criterion remains blocked.
 
 ## Gate and accepted predecessor state
 

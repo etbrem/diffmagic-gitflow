@@ -502,3 +502,38 @@ No test is marked passed by this planning entry. The next entry must record the 
 - `app/artifact-proof.html` downloads and inspects a GitHub Actions artifact ZIP. It is not an anonymous source-upload workflow.
 - **Conclusion:** the requested manual LHS/RHS ZIP workflow is not present in the accepted A2 hosted-service implementation. A3 must not claim it verified. Do not introduce a new upload endpoint/platform without a narrow owner scope decision. Other A3 workstreams may proceed.
 - This is static source inspection only; no runtime test was run.
+
+## E-015 — A3 integration tests and cumulative regression (LIN-23)
+
+| Field | Value |
+|---|---|
+| Date | 2026-12-19 |
+| Branch | `etbrem3/lin-23-phase-a3-security-integration-and-regression` |
+| Accepted A2 base | `6b3b5043ed26601ab980bb7ec938022355cdb2de` |
+| Verified HEAD | _(see git commit for this entry)_ |
+| Environment | Cursor cloud VM; Python **3.12.3**; venv `/tmp/dm-venv`; **mcp==1.30.0** |
+| Method | HTTP/MCP integration (`test-a3-integration.py`), Git sentinel hook test, cumulative A1/A2 script re-run |
+
+### New/changed verification
+
+- `scripts/test-a3-integration.py` — inventory guard, E-013 urllib proxy characterization, MCP `get_source` cache-backed (no injected fetcher), orphan/legacy operator vs anonymous, bearer/cookie conflict, REST route matrix, admission-denied generic error, mocked public POST→queue→done, local mode list, worker failure without secret in job JSON.
+- `scripts/test-git-security.py` — `test_sentinel_post_checkout_hook_does_not_run_on_real_git_operation` (verification-only; E-013 limitation #2 not claimed fully remediated).
+- Docs: `A3_INVENTORY.md`, `A3_CUMULATIVE_REVIEW.md`; plan/progress updates.
+
+### Commands (all exit 0 unless noted)
+
+`/tmp/dm-venv/bin/python scripts/test-a3-integration.py` — **VERIFIED** pass (real REST + streamable HTTP MCP; mocked admission/worker in public-path case).
+
+Cumulative suite (same venv): `test-access-policy.py`, `test-repo-admission.py`, `test-git-security.py`, `test-github-source.py`, `test-source-fallback.py`, `test-run-queue.py`, `test-run-queue-defer.py`, `test-multi-tenant.py`, `test-api-hardening.py`, `test-mcp-api.py`, `test-mcp-multi.py`, `test-a1-concurrency.py`, `test-a1-http-security.py`, `test-serve-pipeline.py`, `test-repo-git-resolution.py`, `test-semantic-report.py`, `test-a3-integration.py`, `test-materialize.py` — **VERIFIED** pass.
+
+### Skips and classifications
+
+- `test-semantic-report.py`: optional **SKIP** when `DIFFMAGIC_DATA` unset (real-run only).
+- Public-path test: **service integration** with mocked `admit_public_repository` and mocked `diffmagic` subprocess; not live GitHub or full pipeline E2E.
+- E-013 (1): characterization test only; ambient HTTP proxy **not** claimed isolated.
+- Manual LHS/RHS ZIP: **blocked** — not implemented; no runtime verification claimed.
+
+### Residual / out of scope
+
+- No Docker rebuild, deployment, PR, merge, rebase, or force-push.
+- Live github.com clone/fetch and full worker pipeline E2E not executed.
