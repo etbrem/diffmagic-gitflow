@@ -162,15 +162,23 @@ def main() -> None:
 
         published = Path(pre_outputs["artifact_path"])
         shutil.rmtree(published)
-        lock = race_parent / f".lock-{race_name}"
-        lock.mkdir()
-        (lock / "pid").write_text("99999999\n", encoding="utf-8")
-        (lock / "started_epoch").write_text(str(int(time.time()) - 3600), encoding="utf-8")
+        stale_flock = race_parent / f".publish-{race_name}.flock"
+        stale_flock.touch()
+        stale_holder = subprocess.Popen(
+            [
+                "bash",
+                "-c",
+                f'exec 9>>"{stale_flock}"; flock 9; sleep 60',
+            ],
+        )
+        time.sleep(0.05)
+        stale_holder.kill()
+        stale_holder.wait(timeout=5)
         stale_rc, _, stale_outputs = run_helper(
             base, files, label="stale-lock", prefix=race_prefix, stage_parent=race_parent,
         )
         assert stale_rc.returncode == 0, stale_rc.stderr
-        assert not lock.exists()
+        assert stale_flock.is_file()
         assert stale_outputs["artifact_name"] == race_name
         assert Path(stale_outputs["artifact_path"]).joinpath("manifest.json").is_file()
 
@@ -178,9 +186,12 @@ def main() -> None:
         published_final = race_parent / race_name
         if published_final.exists():
             shutil.rmtree(published_final)
-        init_lock = race_parent / f".lock-{race_name}"
-        if init_lock.exists():
-            shutil.rmtree(init_lock)
+        publish_flock = race_parent / f".publish-{race_name}.flock"
+        if publish_flock.is_file():
+            publish_flock.unlink()
+        legacy_lock = race_parent / f".lock-{race_name}"
+        if legacy_lock.exists():
+            shutil.rmtree(legacy_lock)
         init_pause = base / "init-pause"
         init_pause.touch()
         init_inputs = base / "init-holder.inputs.json"
@@ -209,7 +220,6 @@ def main() -> None:
                 "GITHUB_RUN_ID": "123456",
                 "GITHUB_SERVER_URL": "https://github.com",
                 "DIFFMAGIC_STAGING_LOCK_INIT_PAUSE_FILE": str(init_pause),
-                "DIFFMAGIC_STAGING_LOCK_STALE_SEC": "60",
                 "DIFFMAGIC_STAGING_LOCK_WAIT_SEC": wait_sec,
             })
             return env
@@ -224,12 +234,7 @@ def main() -> None:
         )
         owner_ready = Path(str(init_pause) + ".owner-ready")
         for _ in range(300):
-            if (
-                owner_ready.exists()
-                and init_lock.exists()
-                and init_lock.joinpath("started_epoch").is_file()
-                and not init_lock.joinpath("ready").exists()
-            ):
+            if owner_ready.exists() and holder_proc.poll() is None:
                 break
             time.sleep(0.02)
         else:
@@ -248,16 +253,12 @@ def main() -> None:
             timeout=30,
         )
         assert challenger.returncode != 0, (challenger.stdout, challenger.stderr)
-        assert init_lock.exists()
-        assert holder_proc.poll() is None, "lock must remain with the paused holder"
+        assert holder_proc.poll() is None, "flock holder must still be running during pause"
         init_pause.unlink()
         _, holder_stderr = holder_proc.communicate(timeout=60)
         assert holder_proc.returncode == 0, holder_stderr
-        assert not init_lock.exists()
 
         published_final = race_parent / race_name
-        if init_lock.exists():
-            shutil.rmtree(init_lock)
         if published_final.exists():
             shutil.rmtree(published_final)
 

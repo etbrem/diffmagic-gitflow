@@ -123,16 +123,13 @@ run_exit_cleanup() { # EXIT trap: always leave a timings.json behind, then clean
     fi
   fi
   rm -rf "${RUN_WORK:-}" 2>/dev/null || true
-  if [ -n "${RUN_OUT_LOCK_TOKEN:-}" ] && [ -n "${RUN_OUT_LOCK:-}" ]; then
-  # shellcheck source=../scripts/diffmagic-directory-lock.sh
+  if [ -n "${RUN_OUT_FLOCK_OWNED:-}" ] && [ -n "${RUN_OUT_FLOCK_FD:-}" ]; then
     if [ -f "${SCRIPTS_DIR:-}/diffmagic-directory-lock.sh" ]; then
       # shellcheck disable=SC1091
       source "${SCRIPTS_DIR}/diffmagic-directory-lock.sh"
-      DIFFMAGIC_DIR_LOCK_TOKEN="$RUN_OUT_LOCK_TOKEN"
-      diffmagic_dir_lock_release_owned "$RUN_OUT_LOCK" || true
-    else
-      rm -rf "$RUN_OUT_LOCK" 2>/dev/null || true
+      diffmagic_flock_release_fd "$RUN_OUT_FLOCK_FD" || true
     fi
+    RUN_OUT_FLOCK_OWNED=""
   fi
   return "$rc"
 }
@@ -194,37 +191,41 @@ cmd_run() {
   done
   [[ -n "$out" ]] || { echo "--out DIR is required" >&2; exit 1; }
 
-  local out_lock_stale_sec="${DIFFMAGIC_RUN_OUT_LOCK_STALE_SEC:-3600}"
-  local out_lock_init_grace_sec="${DIFFMAGIC_RUN_OUT_LOCK_INIT_GRACE_SEC:-30}"
   # shellcheck source=../scripts/diffmagic-directory-lock.sh
   source "$SCRIPTS_DIR/diffmagic-directory-lock.sh"
   mkdir -p "$out"
-  local out_lock="$out/.diffmagic-run.lock"
-  export DIFFMAGIC_DIR_LOCK_INIT_GRACE_SEC="$out_lock_init_grace_sec"
-  DIFFMAGIC_DIR_LOCK_PATH="$out_lock"
-  DIFFMAGIC_DIR_LOCK_INIT_PAUSE_FILE="${DIFFMAGIC_RUN_OUT_LOCK_INIT_PAUSE_FILE:-}"
-  if ! diffmagic_dir_lock_try_acquire "$out_lock" "$out_lock_stale_sec" "$out_lock_init_grace_sec"; then
-    echo "Another diffmagic run is already writing to --out $out (lock: $out_lock). Use a different directory or wait." >&2
+  local out_flock="$out/.diffmagic-run.flock"
+  local out_flock_fd=8
+  diffmagic_flock_remove_legacy_dir_lock "$out/.diffmagic-run.lock"
+  diffmagic_flock_open_fd "$out_flock" "$out_flock_fd"
+  if ! diffmagic_flock_try_exclusive "$out_flock_fd"; then
+    diffmagic_flock_release_fd "$out_flock_fd"
+    echo "Another diffmagic run is already writing to --out $out (lock: $out_flock). Use a different directory or wait." >&2
     exit 1
   fi
-  diffmagic_dir_lock_write_owner_metadata "$out_lock"
   RUN_OUT="$out"
-  RUN_OUT_LOCK="$out_lock"
-  RUN_OUT_LOCK_TOKEN="$DIFFMAGIC_DIR_LOCK_TOKEN"
-  RUN_STARTED_MS="$(now_ms)"
+  RUN_OUT_FLOCK_FD="$out_flock_fd"
+  RUN_OUT_FLOCK_FILE="$out_flock"
+  RUN_OUT_FLOCK_OWNED=1
   trap 'run_exit_cleanup' EXIT
   trap on_step_error ERR
-  if [[ -n "${DIFFMAGIC_RUN_OUT_LOCK_HELD_NOTIFY:-}" ]]; then
-    touch "${DIFFMAGIC_RUN_OUT_LOCK_HELD_NOTIFY}"
-  fi
-  diffmagic_dir_lock_finish_init "$out_lock"
   if [[ -n "${DIFFMAGIC_RUN_FAIL_AFTER_OUT_LOCK:-}" ]]; then
     echo "diffmagic run failed after output lock (test hook)" >&2
     exit 1
   fi
+  RUN_STARTED_MS="$(now_ms)"
+  DIFFMAGIC_FLOCK_PAUSE_FILE="${DIFFMAGIC_RUN_OUT_LOCK_INIT_PAUSE_FILE:-}"
+  diffmagic_flock_pause_if_requested
+  if [[ -n "${DIFFMAGIC_RUN_OUT_LOCK_HELD_NOTIFY:-}" ]]; then
+    touch "${DIFFMAGIC_RUN_OUT_LOCK_HELD_NOTIFY}"
+  fi
 
   local work
   work="$(mktemp -d "$WORKSPACE_ROOT/run.XXXXXX")"
+  if [[ -n "${DIFFMAGIC_RUN_FAIL_AFTER_WORKSPACE:-}" ]]; then
+    echo "diffmagic run failed after workspace (test hook)" >&2
+    exit 1
+  fi
   local files="$work/Files"
   mkdir -p "$files/lhs" "$files/rhs"
 
@@ -246,6 +247,10 @@ cmd_run() {
     --cache-root "${DIFFMAGIC_REPO_CACHE:-/cache/repos}" \
     >"$materialization"
   end_step
+  if [[ -n "${DIFFMAGIC_RUN_FAIL_AFTER_MATERIALIZE:-}" ]]; then
+    echo "diffmagic run failed after materialize (test hook)" >&2
+    exit 1
+  fi
 
   local provenance="$work/installation-provenance.txt"
   begin_step provenance
@@ -288,8 +293,8 @@ cmd_run() {
   trap - ERR
   trap - EXIT
   rm -rf "$work"
-  DIFFMAGIC_DIR_LOCK_TOKEN="$RUN_OUT_LOCK_TOKEN"
-  diffmagic_dir_lock_release_owned "$out_lock"
+  diffmagic_flock_release_fd "${RUN_OUT_FLOCK_FD:-8}"
+  RUN_OUT_FLOCK_OWNED=""
 }
 
 cmd_mcp() {

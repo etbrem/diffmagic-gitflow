@@ -77,36 +77,32 @@ manifest = {
 }
 (root/"manifest.json").write_text(json.dumps(manifest,indent=2,sort_keys=True)+"\n")
 PY
-staging_lock="$staging_parent/.lock-$artifact_name"
+staging_flock="$staging_parent/.publish-${artifact_name}.flock"
+staging_flock_fd=9
 LOCK_WAIT_MAX_SEC="${DIFFMAGIC_STAGING_LOCK_WAIT_SEC:-120}"
-LOCK_STALE_SEC="${DIFFMAGIC_STAGING_LOCK_STALE_SEC:-60}"
-STAGING_LOCK_INIT_GRACE_SEC="${DIFFMAGIC_STAGING_LOCK_INIT_GRACE_SEC:-30}"
-export DIFFMAGIC_DIR_LOCK_INIT_GRACE_SEC="$STAGING_LOCK_INIT_GRACE_SEC"
-DIFFMAGIC_DIR_LOCK_PATH="$staging_lock"
-STAGING_LOCK_HELD_TOKEN=""
+STAGING_FLOCK_HELD=""
 
-release_staging_lock() {
-  diffmagic_dir_lock_release_owned "$staging_lock" "$STAGING_LOCK_HELD_TOKEN"
-  STAGING_LOCK_HELD_TOKEN=""
+diffmagic_flock_remove_legacy_dir_lock "$staging_parent/.lock-$artifact_name"
+
+release_staging_flock() {
+  if [[ -n "$STAGING_FLOCK_HELD" ]]; then
+    diffmagic_flock_release_fd "$staging_flock_fd"
+    STAGING_FLOCK_HELD=""
+  fi
 }
 
-try_acquire_staging_lock() {
+try_acquire_staging_flock() {
   if [[ -f "$final_path/manifest.json" ]]; then
     return 2
   fi
-  DIFFMAGIC_DIR_LOCK_INIT_PAUSE_FILE="${DIFFMAGIC_STAGING_LOCK_INIT_PAUSE_FILE:-}"
-  if ! diffmagic_dir_lock_try_acquire "$staging_lock" "$LOCK_STALE_SEC" "$STAGING_LOCK_INIT_GRACE_SEC"; then
+  diffmagic_flock_open_fd "$staging_flock" "$staging_flock_fd"
+  if ! diffmagic_flock_try_exclusive "$staging_flock_fd"; then
+    diffmagic_flock_release_fd "$staging_flock_fd"
     return 1
   fi
-  STAGING_LOCK_HELD_TOKEN="$DIFFMAGIC_DIR_LOCK_TOKEN"
-  if [[ -n "${DIFFMAGIC_STAGING_LOCK_MKDIR_PAUSE_FILE:-}" ]]; then
-    touch "${DIFFMAGIC_STAGING_LOCK_MKDIR_PAUSE_FILE}.owner-ready"
-    while [[ -f "${DIFFMAGIC_STAGING_LOCK_MKDIR_PAUSE_FILE}" ]]; do
-      sleep 0.01
-    done
-  fi
-  diffmagic_dir_lock_write_owner_metadata "$staging_lock"
-  diffmagic_dir_lock_finish_init "$staging_lock"
+  STAGING_FLOCK_HELD=1
+  DIFFMAGIC_FLOCK_PAUSE_FILE="${DIFFMAGIC_STAGING_LOCK_INIT_PAUSE_FILE:-}"
+  diffmagic_flock_pause_if_requested
   return 0
 }
 
@@ -131,7 +127,7 @@ else
       break
     fi
     set +e
-    try_acquire_staging_lock
+    try_acquire_staging_flock
     acq=$?
     set -e
     if [[ "$acq" -eq 2 ]]; then
@@ -144,11 +140,11 @@ else
       else
         publish_staged_artifact
       fi
-      release_staging_lock
+      release_staging_flock
       break
     fi
     if [[ "$(($(date +%s) - wait_started))" -ge "$LOCK_WAIT_MAX_SEC" ]]; then
-      echo "::error::Timed out waiting to publish artifact $artifact_name (lock $staging_lock)"
+      echo "::error::Timed out waiting to publish artifact $artifact_name (flock $staging_flock)"
       exit 1
     fi
     sleep 0.05

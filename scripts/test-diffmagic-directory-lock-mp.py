@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Deterministic multiprocess tests for scripts/diffmagic-directory-lock.sh."""
+"""Deterministic multiprocess tests for flock-based diffmagic-directory-lock.sh."""
 from __future__ import annotations
 
 import os
@@ -14,7 +14,7 @@ ROOT = Path(__file__).resolve().parents[1]
 LIB = ROOT / "scripts" / "diffmagic-directory-lock.sh"
 
 
-def bash_snippet(body: str, *, env: dict | None = None) -> subprocess.CompletedProcess[str]:
+def bash_snippet(body: str, *, env: dict | None = None, timeout: float = 60) -> subprocess.CompletedProcess[str]:
     script = f'set -euo pipefail\nsource "{LIB}"\n{body}'
     merged = os.environ.copy()
     if env:
@@ -25,76 +25,72 @@ def bash_snippet(body: str, *, env: dict | None = None) -> subprocess.CompletedP
         env=merged,
         text=True,
         capture_output=True,
-        timeout=60,
+        timeout=timeout,
     )
 
 
-def test_pause_after_mkdir_no_steal() -> None:
+def flock_try_nb(lock_file: Path, fd: int = 7) -> subprocess.CompletedProcess[str]:
+    return bash_snippet(
+        f'''
+lf="{lock_file}"
+diffmagic_flock_open_fd "$lf" {fd}
+if diffmagic_flock_try_exclusive {fd}; then exit 0; fi
+diffmagic_flock_release_fd {fd}
+exit 1
+'''
+    )
+
+
+def test_pause_after_acquire_longer_than_legacy_grace() -> None:
     with tempfile.TemporaryDirectory() as tmp:
-        base = Path(tmp)
-        lock = base / ".lock-artifact"
-        pause = base / "mkdir-pause"
+        lock_file = Path(tmp) / "out.flock"
+        pause = Path(tmp) / "pause"
         pause.touch()
         holder = subprocess.Popen(
             [
                 "bash",
                 "-c",
-                f'set -euo pipefail; source "{LIB}"; lock="{lock}"; pause="{pause}"; '
-                "export DIFFMAGIC_DIR_LOCK_INIT_GRACE_SEC=30; "
-                'mkdir "$lock"; touch "${pause}.owner-ready"; '
-                'while [[ -f "$pause" ]]; do sleep 0.01; done; '
-                'DIFFMAGIC_DIR_LOCK_TOKEN="$(diffmagic_dir_lock_new_token)"; '
-                'diffmagic_dir_lock_write_owner_metadata "$lock"; '
-                'diffmagic_dir_lock_finish_init "$lock"; '
-                'diffmagic_dir_lock_release_owned "$lock"',
+                f'set -euo pipefail; source "{LIB}"; lf="{lock_file}"; pause="{pause}"; '
+                f"diffmagic_flock_open_fd \"$lf\" 8; flock -n 8; "
+                'export DIFFMAGIC_FLOCK_PAUSE_FILE="$pause"; diffmagic_flock_pause_if_requested; '
+                "flock -u 8; exec 8>&-",
             ],
-            stdout=subprocess.PIPE,
-            stderr=subprocess.PIPE,
-            text=True,
         )
         ready = Path(str(pause) + ".owner-ready")
         for _ in range(200):
-            if ready.is_file() and lock.is_dir() and not lock.joinpath("started_epoch").is_file():
+            if ready.is_file():
                 break
             time.sleep(0.02)
         else:
             holder.kill()
-            raise AssertionError("holder did not pause after mkdir-only lock")
-        challenger = bash_snippet(
-            f'''
-lock="{lock}"
-export DIFFMAGIC_DIR_LOCK_INIT_GRACE_SEC=30
-if diffmagic_dir_lock_try_acquire "$lock" 60 30; then
-  echo "stole live mkdir-only lock" >&2
-  exit 9
-fi
-exit 0
-'''
-        )
-        assert challenger.returncode == 0, challenger.stderr
-        assert lock.exists()
+            raise AssertionError("holder did not reach flock pause")
+        # Former init grace was 30s; hold longer without releasing to challengers.
+        time.sleep(0.5)
+        for _ in range(5):
+            ch = flock_try_nb(lock_file)
+            assert ch.returncode != 0, "challenger must not acquire live flock during long pause"
         pause.unlink()
-        assert holder.wait(30) == 0, holder.stderr.read()
+        assert holder.wait(30) == 0
 
 
 def test_simultaneous_acquire_one_winner() -> None:
     with tempfile.TemporaryDirectory() as tmp:
-        lock = Path(tmp) / "simul.lock"
-        results: list[int] = []
+        lock_file = Path(tmp) / "simul.flock"
         start = threading.Event()
+        results: list[int] = []
 
         def worker() -> None:
             start.wait()
             proc = bash_snippet(
                 f'''
-lock="{lock}"
-export DIFFMAGIC_DIR_LOCK_INIT_GRACE_SEC=1
-if diffmagic_dir_lock_try_acquire "$lock" 60 1; then
-  diffmagic_dir_lock_write_owner_metadata "$lock"
-  diffmagic_dir_lock_finish_init "$lock"
+lf="{lock_file}"
+diffmagic_flock_open_fd "$lf" 9
+if diffmagic_flock_try_exclusive 9; then
   sleep 1
+  diffmagic_flock_release_fd 9
   exit 0
 fi
+diffmagic_flock_release_fd 9
 exit 1
 '''
             )
@@ -107,127 +103,109 @@ exit 1
         for t in threads:
             t.join()
         assert results.count(0) == 1, results
-        assert lock.exists()
 
 
-def test_stale_reclaim_many_challengers() -> None:
+def test_owner_death_releases_flock() -> None:
     with tempfile.TemporaryDirectory() as tmp:
-        lock = Path(tmp) / "stale.lock"
-        lock.mkdir()
-        (lock / "pid").write_text("99999999\n", encoding="utf-8")
-        (lock / "started_epoch").write_text(str(int(time.time()) - 7200), encoding="utf-8")
-        (lock / "owner").write_text("dead-owner\n", encoding="utf-8")
-        (lock / "ready").touch()
-        winners: list[int] = []
-        start = threading.Event()
+        lock_file = Path(tmp) / "death.flock"
+        proc = subprocess.Popen(
+            [
+                "bash",
+                "-c",
+                f'set -euo pipefail; source "{LIB}"; lf="{lock_file}"; '
+                "diffmagic_flock_open_fd \"$lf\" 8; flock -n 8 || exit 1; sleep 120",
+            ],
+            preexec_fn=os.setsid,
+        )
+        for _ in range(100):
+            if flock_try_nb(lock_file).returncode != 0:
+                break
+            time.sleep(0.02)
+        else:
+            os.killpg(proc.pid, signal.SIGKILL)
+            raise AssertionError("holder never held flock")
+        os.killpg(proc.pid, signal.SIGKILL)
+        proc.wait(timeout=5)
+        time.sleep(0.05)
+        assert flock_try_nb(lock_file).returncode == 0
 
-        def reclaimer() -> None:
-            start.wait()
-            proc = bash_snippet(
-                f'''
-lock="{lock}"
-export DIFFMAGIC_DIR_LOCK_INIT_GRACE_SEC=1
-if diffmagic_dir_lock_try_acquire "$lock" 60 1; then
-  diffmagic_dir_lock_write_owner_metadata "$lock"
-  diffmagic_dir_lock_finish_init "$lock"
-  sleep 1
-  exit 0
-fi
-exit 1
+
+def test_reclaim_interleave_cannot_steal_replacement() -> None:
+    """Barrier replay of the old dir-lock steal: B must not acquire while A holds flock."""
+    with tempfile.TemporaryDirectory() as tmp:
+        lock_file = Path(tmp) / "interleave.flock"
+        start_b = Path(tmp) / "start-b"
+        a_done = Path(tmp) / "a-holds"
+        script_a = f'''
+set -euo pipefail
+source "{LIB}"
+lf="{lock_file}"
+diffmagic_flock_open_fd "$lf" 8
+flock -n 8
+touch "{a_done}"
+while [[ ! -f "{start_b}" ]]; do sleep 0.01; done
+sleep 0.3
+flock -u 8
+exec 8>&-
 '''
-            )
-            winners.append(proc.returncode)
+        a = subprocess.Popen(["bash", "-c", script_a])
+        for _ in range(200):
+            if a_done.is_file():
+                break
+            time.sleep(0.01)
+        else:
+            a.kill()
+            raise AssertionError("A never acquired flock")
+        start_b.touch()
+        ch = flock_try_nb(lock_file)
+        assert ch.returncode != 0, "B must not acquire while A still holds flock"
+        assert a.wait(10) == 0
+        assert flock_try_nb(lock_file).returncode == 0
 
-        threads = [threading.Thread(target=reclaimer) for _ in range(6)]
+
+def test_many_challengers_one_holder() -> None:
+    with tempfile.TemporaryDirectory() as tmp:
+        lock_file = Path(tmp) / "many.flock"
+        start = threading.Event()
+        winners: list[int] = []
+
+        def contender() -> None:
+            start.wait()
+            winners.append(flock_try_nb(lock_file).returncode)
+
+        holder = subprocess.Popen(
+            [
+                "bash",
+                "-c",
+                f'set -euo pipefail; source "{LIB}"; lf="{lock_file}"; '
+                "diffmagic_flock_open_fd \"$lf\" 8; flock -n 8; sleep 2; flock -u 8",
+            ],
+        )
+        for _ in range(100):
+            if flock_try_nb(lock_file).returncode != 0:
+                break
+            time.sleep(0.02)
+        else:
+            holder.kill()
+            raise AssertionError("holder did not acquire")
+        threads = [threading.Thread(target=contender) for _ in range(6)]
         for t in threads:
             t.start()
         start.set()
         for t in threads:
             t.join()
-        assert winners.count(0) == 1, winners
-
-
-def test_owner_death_after_metadata_boundary() -> None:
-    with tempfile.TemporaryDirectory() as tmp:
-        lock = Path(tmp) / "boundary.lock"
-        proc = subprocess.Popen(
-            [
-                "bash",
-                "-c",
-                f'set -euo pipefail; source "{LIB}"; lock="{lock}"; '
-                "export DIFFMAGIC_DIR_LOCK_INIT_GRACE_SEC=1; "
-                'diffmagic_dir_lock_try_acquire "$lock" 1 1; '
-                'diffmagic_dir_lock_write_owner_metadata "$lock"; sleep 30',
-            ],
-            preexec_fn=os.setsid,
-        )
-        for _ in range(100):
-            if lock.joinpath("started_epoch").is_file():
-                break
-            time.sleep(0.02)
-        else:
-            os.killpg(proc.pid, signal.SIGKILL)
-            raise AssertionError("holder never wrote metadata")
-        os.killpg(proc.pid, signal.SIGKILL)
-        proc.wait(timeout=5)
-        time.sleep(2)
-        reclaim = bash_snippet(
-            f'''
-lock="{lock}"
-export DIFFMAGIC_DIR_LOCK_INIT_GRACE_SEC=1
-diffmagic_dir_lock_try_reclaim_stale "$lock" 1 1 || exit 2
-mkdir "$lock" 2>/dev/null || exit 1
-'''
-        )
-        assert reclaim.returncode == 0, (reclaim.stderr, reclaim.stdout)
-
-
-def test_contender_cannot_remove_winner_lock() -> None:
-    with tempfile.TemporaryDirectory() as tmp:
-        lock = Path(tmp) / "owned.lock"
-        token_path = Path(tmp) / "holder.token"
-        holder = subprocess.Popen(
-            [
-                "bash",
-                "-c",
-                f'set -euo pipefail; source "{LIB}"; lock="{lock}"; token_file="{token_path}"; '
-                "export DIFFMAGIC_DIR_LOCK_INIT_GRACE_SEC=30; "
-                'diffmagic_dir_lock_try_acquire "$lock" 3600 30; '
-                'diffmagic_dir_lock_write_owner_metadata "$lock"; '
-                'diffmagic_dir_lock_finish_init "$lock"; '
-                'echo "$DIFFMAGIC_DIR_LOCK_TOKEN" >"$token_file"; sleep 5; '
-                'diffmagic_dir_lock_release_owned "$lock"',
-            ],
-        )
-        for _ in range(100):
-            if token_path.is_file():
-                break
-            time.sleep(0.02)
-        else:
-            holder.kill()
-            raise AssertionError("holder did not publish lock token")
-        token = token_path.read_text(encoding="utf-8").strip()
-        attacker = bash_snippet(
-            f'''
-lock="{lock}"
-export DIFFMAGIC_DIR_LOCK_TOKEN="not-the-owner"
-diffmagic_dir_lock_release_owned "$lock"
-if [[ -d "$lock" ]]; then exit 0; fi
-exit 9
-'''
-        )
-        assert attacker.returncode == 0, attacker.stderr
-        assert (lock / "owner").read_text(encoding="utf-8").strip() == token
-        holder.wait(30)
+        assert winners.count(0) == 0, winners
+        assert holder.wait(10) == 0
+        assert flock_try_nb(lock_file).returncode == 0
 
 
 def main() -> None:
-    test_pause_after_mkdir_no_steal()
+    test_pause_after_acquire_longer_than_legacy_grace()
     test_simultaneous_acquire_one_winner()
-    test_stale_reclaim_many_challengers()
-    test_owner_death_after_metadata_boundary()
-    test_contender_cannot_remove_winner_lock()
-    print("diffmagic-directory-lock multiprocess tests passed")
+    test_owner_death_releases_flock()
+    test_reclaim_interleave_cannot_steal_replacement()
+    test_many_challengers_one_holder()
+    print("diffmagic flock multiprocess tests passed")
 
 
 if __name__ == "__main__":
