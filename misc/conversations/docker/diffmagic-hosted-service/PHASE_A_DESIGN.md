@@ -200,3 +200,13 @@ The HTTP MCP authentication, every relevant tool, and both resources must be exe
 
 ### Operational diagnostics
 Return generic client-facing responses for unknown/private/inaccessible repositories. In server-side structured diagnostics, preserve sanitized reason codes that distinguish at least visibility denial, GitHub rate limiting, upstream outage, timeout, and malformed response. Never log credentials or sensitive response bodies.
+
+
+### A2 known limitations retained for owner decision
+
+The current A2 implementation/review records two limitations that must remain visible in the security posture:
+
+- **Ambient HTTP proxy configuration:** Python urllib clients used by anonymous repository admission and public-source retrieval may inherit process-level proxy variables. Git subprocess environment sanitization does not isolate these HTTP clients. A configured proxy may therefore receive anonymous requests, and proxy URL credentials may be exposed to that proxy. Do not interpret Git subprocess proxy-variable stripping as HTTP proxy isolation.
+- **Git hook execution proof:** existing tests verify hook-path configuration and hardening, but do not yet run a real Git operation with a sentinel hook and prove the hook does not execute. This is a test-evidence gap; it is not a claim that the configured hook-disable mechanism is absent.
+
+These are documented residual risks, not completed fixes. They require explicit owner acknowledgement as part of A2 acceptance and should be revisited in a subsequent security-hardening pass or sooner if the deployment threat model requires it.
