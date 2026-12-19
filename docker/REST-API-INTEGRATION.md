@@ -319,6 +319,12 @@ session=$(curl -fsS "${AUTH[@]}" -H 'Content-Type: application/json' \
   -d '{"inputs":{"lhs":{"mode":"files"},"rhs":{"mode":"files"}}}' \
   "$DIFFMAGIC_URL/api/uploads")
 upload_id=$(jq -er '.upload_id' <<<"$session")
+# In multi mode, use the token minted by session creation for subsequent requests.
+minted_token=$(jq -r '.principal_token // empty' <<<"$session")
+if [[ -n "$minted_token" ]]; then
+  export DIFFMAGIC_TOKEN="$minted_token"
+  AUTH=(-H "Authorization: Bearer $DIFFMAGIC_TOKEN")
+fi
 
 upload_tree() {
   local side="$1" root="$2" file rel
@@ -357,7 +363,7 @@ curl -fsS "${AUTH[@]}" -o "$run_id.zip" \
 echo "Saved $run_id.zip"
 ```
 
-For `multi` mode without a pre-existing principal, the first session-creation response returns a token and cookie. Add that token to `DIFFMAGIC_TOKEN` before running the remaining requests, or use a cookie jar consistently across every curl call. The sample deliberately leaves credential acquisition to the deployment's chosen secret-handling mechanism.
+For `multi` mode without a pre-existing principal, the shell example automatically picks up the `principal_token` returned by session creation and uses it for subsequent requests. In a browser, retain the `Set-Cookie` value instead. Protect the token as a credential; the sample keeps it only in the current process environment.
 
 ## Related references
 
