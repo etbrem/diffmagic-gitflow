@@ -147,9 +147,78 @@ Introduce an explicit source descriptor, conceptually:
 
 The upload worker path must bypass GitHub admission, SHA resolution, GitHub materialization and repository deduplication. It must use the same serialized worker lifecycle, timeout, logs, status, retention and artifact discovery as repository runs.
 
-The existing analysis contract expects a `FILES_DIR` containing `lhs/` and `rhs/`; the shared `scripts/diffmagic-pipeline.sh` runs the Java analysis and existing artifact staging. The exact CLI integration seam is **OPEN pending inspection of the complete `diffmagic run` implementation**. Do not assume invoking the shell script directly reproduces the CLI's full provenance, output or failure contract. Prefer a narrow explicit upload-mode adapter in the existing run lifecycle.
+### 6.1 Verified lifecycle (source-backed)
 
-Keep normal manifest/report/artifact shape. Record upload provenance (source kind, upload/run ID, filenames, sizes and cryptographic content hashes) without exposing private filesystem paths or raw source contents in public metadata.
+`docker/entrypoint.sh`, `cmd_run` (175–297), is the complete run lifecycle, not just a wrapper around the shell pipeline:
+
+1. Parse `<repo> <before> <after> --out DIR [--prefix NAME]` and require `--out`.
+2. Acquire an exclusive flock on `DIR/.diffmagic-run.flock`; reject the legacy `DIR/.diffmagic-run.lock`.
+3. Create a temporary workspace under `$DIFFMAGIC_HOME/workspace` and `Files/lhs`, `Files/rhs`.
+4. Populate the two trees with `scripts/materialize-public-git.py`, redirecting its provenance JSON to `$work/materialization.json` (241–247).
+5. Write `installation-provenance.txt` (255–270) and export `FILES_DIR`, `PROVENANCE_FILE`, `STAGING_PARENT`, `MATERIALIZATION_FILE`, `ARTIFACT_PREFIX`, toolchain revisions and the timings ledger.
+6. Run `scripts/diffmagic-pipeline.sh` (280), which runs the Java analysis and `scripts/stage-diffmagic-artifact.sh`.
+7. Copy the staged artifact directory and ZIP into `--out`, write `timings.json`, remove the workspace and release the lock (284–296).
+
+The queue (`docker/run_queue.py:457-583`) invokes that CLI with `diffmagic run <repo> <before> <after> --out <data_root>/<job-id>`, enforces the timeout, logs to `.jobs/<id>.log`, detects the artifact, and applies retention. `_pick_next` (440–455) keeps execution serial. Run discovery and retention treat `<data_root>/<run-id>` as one run directory.
+
+### 6.2 Adapter decision (RESOLVED)
+
+Add one explicit CLI subcommand to `docker/entrypoint.sh`:
+
+```text
+diffmagic run-upload --lhs DIR --rhs DIR --out DIR [--prefix NAME] [--source-id ID]
+```
+
+- `--source-id` is the finalized upload-session ID or `local` for a direct CLI invocation. It is an identifier, never a filesystem path and never an authorization credential.
+- Both `--lhs` and `--rhs` must already be validated, regular-file-only trees. The CLI defensively rejects symlinks, special files, missing directories and identical/overlapping roots.
+- The command copies the trees into the temporary workspace `Files/lhs` and `Files/rhs` (the pipeline’s only input contract), computes per-side file counts, byte totals and a deterministic SHA-256 tree digest, and writes `materialization.json` itself.
+- The out-lock, step ledger, pipeline invocation, artifact packaging, timings, EXIT cleanup and exit-code behavior are shared with `cmd_run`; the repository materialize/provenance steps are the only replaced parts. Repository behavior and its CLI remain backward-compatible.
+- Do not touch `scripts/diffmagic-pipeline.sh`, `scripts/stage-diffmagic-artifact.sh`, the Java analysis or the report schema. `FILES_DIR/lhs|rhs` is the seam.
+
+Rejected alternatives: passing uploaded inputs as a fake `OWNER/REPO` plus pseudo-SHAs (violates the no-fabrication gate and triggers admission/dedupe); invoking `diffmagic-pipeline.sh` from the upload API without the CLI (loses the out lock, timings, packaging, cleanup and failure contract); a second analysis implementation (violates D-002).
+
+### 6.3 Upload provenance shape
+
+`materialization.json` for an upload run contains no `source_repository`, `before_sha` or `after_sha` keys:
+
+```json
+{
+  "source_kind": "upload",
+  "mode": "upload",
+  "source_id": "<upload-session-id-or-local>",
+  "materializer": "upload-adapter",
+  "sides": {
+    "lhs": {"files": 0, "bytes": 0, "tree_sha256": "<hex>"},
+    "rhs": {"files": 0, "bytes": 0, "tree_sha256": "<hex>"}
+  },
+  "statistics": {"changed_paths": 0, "lhs_files": 0, "rhs_files": 0, "lhs_bytes": 0, "rhs_bytes": 0}
+}
+```
+
+- `tree_sha256` is a documented deterministic digest over sorted relative path, file mode, size and content hash. It identifies content, not a Git commit.
+- `statistics.changed_paths` is the count of relative paths whose presence or content differs between the two sides; it is descriptive provenance, not a claim about semantic analysis.
+- Detailed per-file hashes may be stored in the run-local input metadata (not in public manifest metadata) when needed for audit.
+- `provenance.txt` for upload runs replaces the repository block with a truthful `## Source` block (source kind, source ID, per-side files/bytes/tree digest) and keeps the toolchain block. It contains no `Repository:`, `Before:` or `After:` lines.
+- `source_revisions.gitflow_commit`/`gitflow_ref` continue to describe the Diffmagic tool mode (`docker`), not the input; they are not filled with input hashes.
+
+### 6.4 Queue descriptor
+
+Extend `RunJob` with `source_kind` (default `"repository"`) plus upload-only fields (`source_id`, finalized `inputs_dir`). Add an enqueue path for upload jobs that:
+
+- skips GitHub URL normalization, repository admission, SHA resolution and repository dedupe;
+- still records the existing principal ID/kind ownership metadata and persists in `.jobs/`;
+- allocates the run ID and atomically promotes the finalized trees to `<data_root>/<run-id>/inputs/{lhs,rhs}` before waking the worker;
+- branches in `_execute` to the `run-upload` command; subprocess timeout, logging, failure status, artifact detection and retention stay identical.
+
+Finalize idempotency is an upload-session property (the session records its run ID), not repository dedupe.
+
+### 6.5 Source retrieval for upload runs
+
+The viewer, REST file endpoint and MCP source tools currently assume `source_repository` + commit SHAs (`docker/api_service.py:600-676,740-766,855-898`; `app/viewer-report.mjs:384-388,503-511`). Upload runs must branch on `source_kind == "upload"` and read `<run-dir>/inputs/<side>/<path>` directly, accepting explicit side labels (`lhs`/`rhs`) instead of Git SHAs. Never populate fake `before_sha`/`after_sha` to satisfy the old path. Viewer labels and links must not point at a GitHub repository for an upload run.
+
+### 6.6 Compatibility
+
+The artifact remains schema version 2 with the same seven outputs, `input-diff.patch`, `provenance.txt`, checksum map and `artifact_name` discovery. Existing repository runs keep their current provenance fields. A consumer that requires GitHub identity must treat an upload artifact as unsupported rather than infer one.
 
 ## 7. Queue and filesystem isolation
 
@@ -196,4 +265,4 @@ Keep the existing **Open report ZIP** / offline report-loading affordance distin
 9. Queue execution remains serial under simultaneous upload/finalize requests.
 10. Existing GitHub repository run and report ZIP loading regression suites pass.
 11. All upload status/finalize operations enforce principal ownership.
-12. Normal artifact discovery, manifest and report viewer work without a separate upload-only report format.
+12. Normal artifact discovery, manifest and report viewer work without a separate upload-only report format; source viewing for upload runs reads the run-local LHS/RHS trees and never fabricates a GitHub repository or revision.

@@ -48,7 +48,7 @@ Proposed routes: `POST /api/uploads`, binary `PUT` for archive/file content, `PO
 Reject traversal and absolute paths, malformed/encrypted archives, unsupported compression, symlinks/special entries, duplicate or case-colliding paths, prefix conflicts and resource-limit violations. Enforce actual decompressed bytes while extracting; never trust metadata alone or call unrestricted `extractall`.
 
 ## D-010 — Exact CLI adapter must be evidence-led
-**Status:** OPEN.
+**Status:** RESOLVED by D-012 (2026-12-19), after source inspection recorded in EVIDENCE.md E-009 through E-013.
 
 The current hosted worker invokes the `diffmagic run` CLI with repository and revision arguments. The shared shell pipeline expects `FILES_DIR/lhs` and `FILES_DIR/rhs`, but the complete CLI lifecycle and provenance contract must be inspected before choosing the upload adapter. Never fabricate GitHub repository/revision identifiers. Record the verified seam before implementation.
 
@@ -56,3 +56,33 @@ The current hosted worker invokes the `diffmagic run` CLI with repository and re
 **Status:** PROPOSED.
 
 Initial defaults: 100 MiB request body, 50 MiB archive per side, 200 MiB extracted bytes per side, 1,000 files per side, 20 MiB per file, 1,024-byte relative path, 2-hour session TTL and 3 active sessions per principal. These are not current production limits; validate them against service configuration, hosting constraints and tests before freezing the contract.
+
+## D-012 — Upload mode enters through a `run-upload` CLI subcommand
+**Status:** ACCEPTED DESIGN (2026-12-19), implementation not started.
+
+`docker/entrypoint.sh` gains `diffmagic run-upload --lhs DIR --rhs DIR --out DIR [--prefix NAME] [--source-id ID]`. It shares the existing out-lock, workspace, step ledger, `diffmagic-pipeline.sh` invocation, artifact packaging, timings, cleanup and exit behavior with `diffmagic run`; only the input-materialization and provenance steps differ. The repository CLI stays backward-compatible. No fake `OWNER/REPO` or pseudo-SHA is accepted, and the analysis pipeline/staging scripts are unchanged. Evidence: E-009 through E-012.
+
+## D-013 — Upload provenance is explicit and rejects GitHub identity fields
+**Status:** ACCEPTED DESIGN.
+
+Upload `materialization.json` carries `source_kind: upload`, `mode: upload`, `source_id`, per-side file/byte counts and deterministic SHA-256 tree digests, plus descriptive path-difference statistics. It deliberately omits `source_repository`, `before_sha` and `after_sha`. `provenance.txt` has a `## Source` block instead of the repository/before/after lines. `source_revisions.gitflow_*` remain tool-mode labels and are never filled with input hashes. Evidence: E-010, E-011, E-012.
+
+## D-014 — Source viewing branches on source kind
+**Status:** ACCEPTED DESIGN.
+
+For upload runs, REST/MCP source retrieval reads `<run-dir>/inputs/<side>/<path>` using explicit `lhs`/`rhs` side labels. It does not consult `DIFFMAGIC_REPO_CACHE`, GitHub, or any fabricated commit SHA. Viewer source links for upload runs are not GitHub commit links. Repository-run behavior is unchanged. Evidence: E-015, E-017.
+
+## D-015 — Upload jobs extend the existing queue descriptor and skip repository gates
+**Status:** ACCEPTED DESIGN.
+
+`RunJob` gains a source kind and upload-only references. Upload enqueue skips GitHub normalization, admission, SHA resolution and repository dedupe, but keeps principal ownership, `.jobs` persistence, the single worker, subprocess timeout, logging, artifact detection and retention. Finalize idempotency is recorded in the upload session. Evidence: E-013, E-014, E-016.
+
+## D-016 — A3 inventory guard must be revised explicitly, not bypassed
+**Status:** OPEN — requires user approval before queue/API integration.
+
+`scripts/test-a3-integration.py:612-621` asserts that `serve.py`'s `do_POST` contains no `upload`/`multipart` and that `run_queue.py` contains no `upload`. LIN-11 integration necessarily adds explicit upload routes and fields. The security intent (no ad-hoc multipart or base64 upload through the repository `POST /api/runs`) must be preserved, while the literal absence assertions are updated as part of LIN-11. Do not rename code to evade the test. Evidence: E-018.
+
+## D-017 — Upload-session metadata stays as per-session JSON files
+**Status:** PROPOSED.
+
+Store `.uploads/<id>/metadata.json` with atomic replace and a directory lock, mirroring `.jobs/*.json`, rather than adding SQLite. It must include the owning principal ID/kind, state, per-side mode, byte/file totals, expiry and resulting run ID so restart recovery and cleanup are possible. Revisit only if source evidence shows a concurrency or recovery need JSON cannot meet.

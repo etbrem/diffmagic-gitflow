@@ -1,6 +1,6 @@
 # LIN-11 implementation and verification plan
 
-## Phase 0 — Close source/CLI design questions (current)
+## Phase 0 — Close source/CLI design questions (DONE 2026-12-19)
 
 **Goal:** prove the supported seam for uploaded filesystem inputs.
 
@@ -11,7 +11,15 @@
 - Document exact files/functions and proposed adapter contract.
 - Confirm run ID and output directory ownership remain compatible with run discovery and retention.
 
-**Exit gate:** a source-backed adapter design that preserves the normal run lifecycle and artifacts, with no fabricated repository/revision values. No broad implementation before this gate.
+**Exit gate:** SATISFIED. The adapter is `diffmagic run-upload` sharing the existing CLI lifecycle (D-012), with explicit upload provenance (D-013), queue descriptor extension (D-015) and run-local source retrieval (D-014). Evidence is in [EVIDENCE.md](EVIDENCE.md) E-009 through E-019, and the contract is [CONTRACT.md](CONTRACT.md) §6.
+
+**Next bounded task (proposed, not started):** implement and offline-test only the `run-upload` CLI adapter in `docker/entrypoint.sh`:
+
+- Factor the common lifecycle out of `cmd_run` without changing repository-run behavior, or add `cmd_run_upload` that calls the same helper.
+- Add defensive LHS/RHS validation (directories, regular files only, no symlinks/special files, no overlapping roots), byte-preserving copy into the workspace `Files` tree, per-side counts/bytes/tree digest, upload provenance JSON and a truthful provenance text block.
+- Add a stub-based offline entrypoint test modeled on `test-entrypoint-out-collision.sh` that asserts: manifest `input_references.source_kind == "upload"`; no `source_repository`/`before_sha`/`after_sha`; provenance has no repository/before/after lines; `input-diff.patch` reflects the supplied LHS/RHS bytes; out-lock collision and failure cleanup still work.
+- Re-run the existing repository entrypoint and pipeline offline tests to prove no regression.
+- Out of scope for that task: `serve.py` routes, `run_queue.py`, upload-session storage, viewer changes, `test-a3-integration.py` (D-016 needs approval first).
 
 ## Phase 1 — Secure upload primitives
 

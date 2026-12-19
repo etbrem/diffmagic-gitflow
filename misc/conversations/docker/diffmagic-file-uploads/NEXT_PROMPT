@@ -2,12 +2,21 @@ Continue LIN-11 — File uploads in etbrem/diffmagic-gitflow.
 
 Bootstrap:
 1. Read this workspace's README.md, PROGRESS.md and NEXT_PROMPT.
-2. Read CONTRACT.md and the relevant PLAN.md section for the assigned task.
+2. Read CONTRACT.md §6 (resolved adapter design), DECISIONS.md D-012 through D-017 and EVIDENCE.md E-009 through E-019.
 3. Inspect current branch, HEAD, working tree and remotes; branch: etbrem3/lin-11-file-uploads.
-4. Inspect actual source before relying on summaries.
+4. Read the actual source before relying on summaries.
 
-Current assignment: resolve the remaining architecture questions by tracing the complete `diffmagic run` CLI implementation and the existing materialization, provenance, per-run output and artifact lifecycle. Identify and document the narrowest supported upload-mode adapter that consumes validated LHS/RHS directories without fabricated GitHub repository/revision values. Update CONTRACT.md and PLAN.md if source evidence requires it; record exact source paths and evidence in EVIDENCE.md.
+Current assignment: implement and offline-test only the `diffmagic run-upload` CLI adapter in docker/entrypoint.sh.
 
-Do not begin broad implementation in this task. After the adapter contract is clear, propose the first bounded backend implementation task and its tests.
+Required:
+- Share the existing run lifecycle with `diffmagic run` (out flock, workspace, step ledger, diffmagic-pipeline.sh invocation, artifact/ZIP packaging, timings.json, EXIT cleanup, exit codes). Repository-run behavior and its CLI must stay backward-compatible.
+- `diffmagic run-upload --lhs DIR --rhs DIR --out DIR [--prefix NAME] [--source-id ID]`.
+- Defensive input validation: both directories exist; regular files only (no symlinks/special files); reject identical or overlapping roots.
+- Copy bytes into the workspace Files/lhs and Files/rhs trees. Do not modify scripts/diffmagic-pipeline.sh, scripts/stage-diffmagic-artifact.sh, the Java analysis or the report schema.
+- Write upload provenance JSON with source_kind=upload, mode=upload, source_id, per-side files/bytes/tree_sha256 and descriptive statistics. No source_repository, before_sha or after_sha keys. Write a truthful provenance text block with no Repository/Before/After lines.
+- Add a stub-based offline test modeled on scripts/test-entrypoint-out-collision.sh: assert the manifest's input_references has source_kind=upload and no GitHub identity keys; provenance has no repository/before/after lines; input-diff.patch reflects supplied LHS/RHS bytes; out-lock collision and failure cleanup still work; repository mode still passes.
+- Verification allowed on this box: bash -n, static review and text-level tests. Do not build or run project code here unless the user asks; CI/cloud runs execution tests.
+
+Out of scope for this task: serve.py routes, run_queue.py, upload-session storage, viewer changes, and scripts/test-a3-integration.py (D-016 needs an explicit user decision first).
 
 Hard constraints: report ZIP loading is not source upload; queue execution stays serial; no queue concurrency; do not modify completed LIN-20/A1/A2/A3 work; no deployment or Docker infrastructure redesign; no unrelated auth changes. Do not deploy, push, merge or perform external/billable work without explicit authorization. Review all diffs and report exact verification.

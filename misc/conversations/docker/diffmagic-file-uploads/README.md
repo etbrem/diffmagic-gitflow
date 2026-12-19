@@ -1,6 +1,6 @@
 # LIN-11 — File uploads
 
-**Status:** Architecture approved; implementation not started.  
+**Status:** Architecture approved; CLI adapter design resolved (2026-12-19); implementation not started.
 **Linear:** [LIN-11 — File uploads](https://linear.app/linear-personal34/issue/LIN-11/file-uploads)  
 **Repository:** [etbrem/diffmagic-gitflow](https://github.com/etbrem/diffmagic-gitflow)  
 **Implementation branch:** `etbrem3/lin-11-file-uploads`
@@ -30,7 +30,7 @@ This workspace owns the LIN-11 source-upload capability from API and secure inpu
 
 ## Architecture approval
 
-The user approved the staged-upload architecture on 2026-12-19. The detailed contract and implementation gates are in [CONTRACT.md](CONTRACT.md), the rationale in [DECISIONS.md](DECISIONS.md), and the implementation/test sequence in [PLAN.md](PLAN.md).
+The user approved the staged-upload architecture on 2026-12-19. The detailed contract and implementation gates are in [CONTRACT.md](CONTRACT.md), the rationale in [DECISIONS.md](DECISIONS.md), and the implementation/test sequence in [PLAN.md](PLAN.md). The `diffmagic run` lifecycle audit is complete: the upload adapter is `diffmagic run-upload`, sharing the existing CLI run lifecycle and emitting explicit upload provenance (see CONTRACT.md §6 and EVIDENCE.md E-009 through E-019).
 
 Approval is for the architecture and bounded scope, not blanket authorization for deployment, unrelated infrastructure changes or queue concurrency.
 
