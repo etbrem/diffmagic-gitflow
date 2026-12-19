@@ -4,6 +4,8 @@ set -euo pipefail
 
 : "${DIFFMAGIC_ROOT:?DIFFMAGIC_ROOT is required (Diffmagic tree parent directory)}"
 : "${FILES_DIR:?FILES_DIR is required}"
+export DIFFMAGIC_FILES_DIR="${DIFFMAGIC_FILES_DIR:-$FILES_DIR}"
+export FILES_DIR
 : "${PROVENANCE_FILE:?PROVENANCE_FILE is required}"
 : "${STAGING_PARENT:?STAGING_PARENT is required}"
 
@@ -35,15 +37,22 @@ run_timed() { # name command...
 }
 
 mkdir -p "$DIFFMAGIC_ROOT/difftastic_for_diffmagic" "$DIFFMAGIC_ROOT/diffmagic"
-ln -sfn difftastic_for_diffmagic "$DIFFMAGIC_ROOT/difftastic"
+if [[ ! -L "$DIFFMAGIC_ROOT/difftastic" ]]; then
+  ln -sfn difftastic_for_diffmagic "$DIFFMAGIC_ROOT/difftastic"
+fi
 if [[ ! -x "$DIFFMAGIC_ROOT/difftastic_for_diffmagic/target/release/difft" ]]; then
   echo "::error::Missing Difftastic binary at $DIFFMAGIC_ROOT/difftastic_for_diffmagic/target/release/difft" >&2
   exit 1
 fi
 chmod +x "$DIFFMAGIC_ROOT/difftastic_for_diffmagic/diffmagic.sh" 2>/dev/null || true
-sudo mkdir -p /mnt/c/Users/Bitroix/Desktop/Technion/Diff 2>/dev/null || mkdir -p /mnt/c/Users/Bitroix/Desktop/Technion/Diff
-sudo ln -sfn "$DIFFMAGIC_ROOT/difftastic" /mnt/c/Users/Bitroix/Desktop/Technion/Diff/difftastic 2>/dev/null \
-  || ln -sfn "$DIFFMAGIC_ROOT/difftastic" /mnt/c/Users/Bitroix/Desktop/Technion/Diff/difftastic
+# Legacy Rust JSON path: only refresh the Technion symlink when env dirs are unset.
+if [[ -z "${DIFFMAGIC_SKIP_TECHNION_SYMLINK:-}" ]] \
+  && [[ "${DIFFMAGIC_FILES_DIR:-$FILES_DIR}" = "$DIFFMAGIC_ROOT/difftastic_for_diffmagic/Files" ]]; then
+  sudo mkdir -p /mnt/c/Users/Bitroix/Desktop/Technion/Diff 2>/dev/null \
+    || mkdir -p /mnt/c/Users/Bitroix/Desktop/Technion/Diff
+  sudo ln -sfn "$DIFFMAGIC_ROOT/difftastic" /mnt/c/Users/Bitroix/Desktop/Technion/Diff/difftastic 2>/dev/null \
+    || ln -sfn "$DIFFMAGIC_ROOT/difftastic" /mnt/c/Users/Bitroix/Desktop/Technion/Diff/difftastic
+fi
 
 rm -f "$FILES_DIR"/{lhs.json,rhs.json,result.txt,log.txt,diff_components.json,diff_nodes.json,precomputed_diffs.json}
 test -d "$FILES_DIR/lhs" && test -d "$FILES_DIR/rhs"

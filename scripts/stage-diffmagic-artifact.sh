@@ -34,8 +34,12 @@ prefix="$(printf '%s' "$prefix" | tr '[:upper:]' '[:lower:]')"
 [[ "$prefix" =~ ^[a-z0-9][a-z0-9-]{0,31}$ ]] || { echo "::error::Invalid artifact prefix"; exit 1; }
 artifact_name="$prefix-${full_hash:0:16}"
 staging_parent="${STAGING_PARENT:-$GITHUB_WORKSPACE/artifact-staging}"
-artifact_path="$staging_parent/$artifact_name"
-rm -rf "$artifact_path"
+mkdir -p "$staging_parent"
+final_path="$staging_parent/$artifact_name"
+artifact_build="$(mktemp -d "$staging_parent/.${artifact_name}.XXXXXX")"
+artifact_path="$artifact_build"
+_cleanup_build() { rm -rf "$artifact_build" 2>/dev/null || true; }
+trap '_cleanup_build; rm -f "$raw_diff_file" "$diff_file"' EXIT
 mkdir -p "$artifact_path/outputs"
 for name in "${required_outputs[@]}"; do install -m 0644 "$FILES_DIR/$name" "$artifact_path/outputs/$name"; done
 install -m 0644 "$diff_file" "$artifact_path/input-diff.patch"
@@ -71,6 +75,37 @@ manifest = {
 }
 (root/"manifest.json").write_text(json.dumps(manifest,indent=2,sort_keys=True)+"\n")
 PY
+staging_lock="$staging_parent/.lock-$artifact_name"
+if [[ -f "$final_path/manifest.json" ]]; then
+  artifact_path="$final_path"
+elif mkdir "$staging_lock" 2>/dev/null; then
+  if [[ -f "$final_path/manifest.json" ]]; then
+    artifact_path="$final_path"
+  else
+    rm -rf "$final_path"
+    mv "$artifact_build" "$final_path"
+    artifact_build=""
+    artifact_path="$final_path"
+  fi
+  rmdir "$staging_lock" 2>/dev/null || true
+else
+  while [[ ! -f "$final_path/manifest.json" ]]; do
+    if mkdir "$staging_lock" 2>/dev/null; then
+      if [[ ! -f "$final_path/manifest.json" ]]; then
+        rm -rf "$final_path"
+        mv "$artifact_build" "$final_path"
+        artifact_build=""
+      fi
+      rmdir "$staging_lock" 2>/dev/null || true
+      break
+    fi
+    sleep 0.02
+  done
+  artifact_path="$final_path"
+fi
+_cleanup_build
+trap 'rm -f "$raw_diff_file" "$diff_file"' EXIT
+export ARTIFACT_PATH="$artifact_path"
 if [[ -n "${GITHUB_SERVER_URL:-}" && -n "${GITHUB_REPOSITORY:-}" && -n "${GITHUB_RUN_ID:-}" ]]; then
   run_url="${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID}"
 else

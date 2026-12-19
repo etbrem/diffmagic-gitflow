@@ -185,8 +185,8 @@ cmd_run() {
 
   local work="$WORKSPACE_ROOT/run-$$"
   mkdir -p "$work"
-  local files="$FILES_RUNTIME"
-  mkdir -p "$files"
+  local files="$work/Files"
+  mkdir -p "$files/lhs" "$files/rhs"
 
   # Globals (not locals) so the EXIT trap can still write timings for a
   # run that failed before finishing.
@@ -228,7 +228,7 @@ cmd_run() {
   } >"$provenance"
   end_step
 
-  export DIFFMAGIC_ROOT FILES_DIR="$files" PROVENANCE_FILE="$provenance"
+  export DIFFMAGIC_ROOT FILES_DIR="$files" DIFFMAGIC_FILES_DIR="$files" PROVENANCE_FILE="$provenance"
   export STAGING_PARENT="$work/staging" MATERIALIZATION_FILE="$materialization"
   export ARTIFACT_PREFIX="$prefix" GITFLOW_COMMIT="docker" GITFLOW_REF="refs/heads/docker"
   export DIFFTASTIC_REVISION="$DIFFTASTIC_SHA" JAVA_REVISION="$JAVA_SHA"
