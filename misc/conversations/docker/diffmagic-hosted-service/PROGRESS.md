@@ -67,7 +67,7 @@
 - [x] Same-session self-assessment (`A3_CUMULATIVE_REVIEW.md`); **independent review gate open**.
 - [ ] Live GitHub admission/fetch and full pipeline E2E (explicitly not claimed).
 - [ ] Manual ZIP criterion (blocked pending owner scope).
-- [ ] Independent cumulative security review (separate session; not this implementation agent).
+- [x] Independent cumulative security review — agent `bc-6f88fab6-b9f9-5fa5-9102-01b47a18cc89` at HEAD `2effe74a8188d98eb288acf4f888926067f3a7b0` (E-017); owner acceptance still pending.
 - [ ] Owner review of A3 evidence.
 
 ## Next actions
