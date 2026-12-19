@@ -411,7 +411,7 @@ No PR, merge, rebase, deployment, A3, or ZIP work was performed.
 | Branch | `cursor/lin-22-phase-a2-public-repository-admission-and-credential-isolation` |
 | A2 base | `eca239034d6e2e79d1bccf14de1b60c977f1cba9` |
 | Starting HEAD | `445b61b8dce7f19cae9f4fad4c4b1772530471bf` |
-| Verified HEAD | `fa33cc836e4ca22d6c7ba8c5478b3a14a74d4349` |
+| Verified HEAD | `561625f1b34f3f54bbfc71eb7d96bd70de5756b9` |
 | Environment | Cursor cloud VM; Python **3.12.3**; venv `/tmp/dm-venv`; **mcp==1.30.0** |
 | Method | Independent static review + real-subprocess Git security tests + mocked admission/HTTP tests + A1 regression suites |
 
@@ -420,7 +420,7 @@ No PR, merge, rebase, deployment, A3, or ZIP work was performed.
 | Finding | Severity | Status |
 |---|---|---|
 | `GITHUB_PAT` / broader `GITHUB_*`/`GH_*` env not stripped | High | **Fixed** — `docker/git_security.py`; `test_github_pat_and_proxy_environment_are_removed` |
-| Proxy / `NETRC` inheritance | Medium | **Fixed** — explicit denylist |
+| Git subprocess proxy / `NETRC` inheritance | Medium | **Fixed** — explicit denylist in the sanitized Git subprocess environment; Python HTTP proxy inheritance remains a documented limitation (E-013) |
 | Cache hooks / `core.hooksPath` | High | **Fixed** — per-invocation disable + cache scrub + hook chmod |
 | Source fallback redirect / off-host fetch | Medium | **Fixed** — `github_source.py` no-redirect + host allowlist for `public_only` |
 | Semantic report cache fixture drift | Medium | **Fixed** — `repo_cache` on `ServerConfig` in test |
@@ -434,3 +434,26 @@ No PR, merge, rebase, deployment, A3, or ZIP work was performed.
 - No Docker rebuild; no live github.com git fetch/clone in `multi` over the network.
 - Admission and most GitHub HTTP paths are mocked; redirect policy is not live-probed.
 - A2 is **not owner-accepted**; next gate: independent cumulative security review on the branch diff.
+
+
+## E-013 — Independent A2 review: accepted residual limitations
+
+| Field | Value |
+|---|---|
+| Date | 2026-12-19 |
+| Branch | `cursor/lin-22-phase-a2-public-repository-admission-and-credential-isolation` |
+| Reviewed HEAD | `561625f1b34f3f54bbfc71eb7d96bd70de5756b9` |
+| Review scope | Cumulative A2 implementation and E-012 validation evidence |
+| Result | Two residual limitations recorded for explicit owner acknowledgement; no further remediation requested at this stage |
+
+### Known limitations
+
+1. **Ambient HTTP proxy configuration is not isolated.** The anonymous Python HTTP clients in repository admission and public-source retrieval use urllib openers that may inherit proxy settings from the process environment. Git subprocess environment sanitization does not cover these HTTP clients. If the service process has `HTTP_PROXY`, `HTTPS_PROXY`, or related proxy variables configured, anonymous requests may be routed through that proxy; credentials embedded in a proxy URL may consequently be disclosed to the configured proxy. E-012's proxy-removal evidence applies to Git subprocesses only and must not be read as proof of HTTP proxy isolation.
+2. **Git hook non-execution lacks a direct sentinel test.** Existing tests inspect the Git invocation/configuration and hook-path hardening, but do not execute a real Git operation with a sentinel hook installed and assert that the hook did not run. This is a verification-coverage limitation; the configured per-invocation hook disabling remains the implementation defense.
+
+### Acceptance and follow-up
+
+- These limitations are knowingly retained for the current A2 review; they are not represented as fixed or fully tested.
+- A2 remains **pending explicit owner acceptance**. The owner should acknowledge these limitations when deciding whether to accept A2.
+- Revisit HTTP proxy isolation and real-operation hook sentinel coverage in a later security-hardening pass, or earlier if the deployment threat model requires stronger proof.
+- No live-network clone/fetch, Docker rebuild, deployment, PR, merge, or A3 implementation is claimed by this review.
