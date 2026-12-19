@@ -15,7 +15,7 @@ LIB = ROOT / "scripts" / "diffmagic-directory-lock.sh"
 
 
 def bash_snippet(body: str, *, env: dict | None = None, timeout: float = 120) -> subprocess.CompletedProcess[str]:
-    script = f'set -euo pipefail\nsource "{LIB}"\n{body}'
+    script = "set -euo pipefail" + chr(10) + f'source "{LIB}"' + chr(10) + body
     merged = os.environ.copy()
     if env:
         merged.update(env)
@@ -230,7 +230,7 @@ def test_owner_death_releases_flock() -> None:
     with tempfile.TemporaryDirectory() as tmp:
         lock_file = Path(tmp) / "death.flock"
         alive = Path(tmp) / "holder-alive"
-        proc = subprocess.Popen(
+        proc = _tracked_popen(
             [
                 "bash",
                 "-c",
