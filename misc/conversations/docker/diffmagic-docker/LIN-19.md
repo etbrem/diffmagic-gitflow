@@ -148,3 +148,82 @@ Static note (inspection only): `_managed_bash_snippet` builds its bash `-c` scri
 - **20× multiprocess stress:** **not passed** (1/20, exit 1).
 - **Seven checks:** 6/7 passed as commanded; check 7 **failed** (exit 2).
 - **LIN-19 acceptance:** not claimed; milestone not closed.
+
+---
+
+## Independent verification — correction + retest (same agent thread)
+
+**When:** 2026-12-19 20:37 IST (cloud VM; serial queue unchanged).  
+**Branch:** `etbrem3/lin-19-multi-run-pipeline`  
+**Starting HEAD (docs-only prior commit):** `29688ee8f02b16fd7f203405e673df90cc22deee`  
+**Implementation baseline (unchanged production lock):** `34997249f591758aa202237883513da55b8adbc6`
+
+Narrow scope: one-line test-harness fix (`_managed_bash_snippet` newlines), re-verification, and this documentation block. No production lock changes.
+
+### Test correction (diff scope)
+
+`scripts/test-diffmagic-directory-lock-mp.py`: `_managed_bash_snippet()` now uses real newline characters in the f-string (`\n`), not literal `\\n`, so `bash -c` receives separate commands.
+
+### Metacharacter regression — executed, not just present
+
+Explicit ordered run (each test printed `=== EXECUTE … ===` / `=== PASS … ===` before continuing):
+
+```
+=== EXECUTE test_lock_path_metacharacters_are_not_executed ===
+=== PASS test_lock_path_metacharacters_are_not_executed ===
+```
+
+(Full ordered module run: all six multiprocess tests passed; ~31s wall time.)
+
+### Multiprocess flock stress (20 consecutive runs, post-fix)
+
+Command (same as before); log: `/opt/cursor/artifacts/lin19-mp-20x-rerun.log`.
+
+| Iteration | Exit | Result |
+| ---: | ---: | --- |
+| 1–20 | 0 | PASS (`diffmagic flock multiprocess tests passed` each iteration) |
+
+First-run attempt during this work was aborted by the runner after iteration 18/20 began iteration 19 without finishing; the completed rerun above is the recorded evidence.
+
+### `validate-patches.py` — intended paths (from repo callers)
+
+Sources (no guessing):
+
+- `instrumentation/scripts/apply-patches.sh`: defaults `manifest=$root/manifest.json`, `patches_root=$root` with `root` = `instrumentation/`.
+- `instrumentation/tests/test-patch-tooling.sh` §10 (“static validation of the real manifest”):  
+  `--manifest "$(cd "$scripts/.." && pwd)/manifest.json"` and `--patches-root "$(cd "$scripts/.." && pwd)"`.
+
+Command run independently:
+
+```bash
+python3 instrumentation/scripts/validate-patches.py \
+  --manifest "$(cd instrumentation && pwd)/manifest.json" \
+  --patches-root "$(cd instrumentation && pwd)" \
+  --require-ready
+```
+
+| Exit | Output |
+| ---: | --- |
+| 0 | `validate-patches: ok (8 patches, 8 ready, 0 planned/disabled)` |
+
+(The bare `--require-ready` invocation from the earlier verification table remains invalid at this HEAD; use manifest + patches-root as above.)
+
+### Final evidence review (read-only, post-fix)
+
+| Item | Status |
+| --- | --- |
+| Branch / HEAD at start of retest | `etbrem3/lin-19-multi-run-pipeline` @ `29688ee…` |
+| Unrelated production diff | None (`scripts/diffmagic-directory-lock.sh` untouched) |
+| Lock path quoting in `eval` | Still `eval "exec ${fd}>>\"\$lock_file\""`; pathname via `$lock_file` |
+| Descriptor validation | Numeric `fd` regex on open/release unchanged |
+| Metacharacter regression | Executed and passed (see above) |
+| Subprocess cleanup | `start_new_session` + `killpg` + `_terminate_managed_processes` unchanged |
+
+### Verdict (correction session)
+
+- **20× multiprocess stress:** **passed** (20/20, exit 0 each).
+- **Metacharacter test:** **executed and passed**.
+- **validate-patches (correct args):** **passed** (exit 0).
+- **LIN-19 acceptance:** not claimed; milestone not closed.
+
+**Commits (this thread):** prior independent evidence doc `29688ee8f02b16fd7f203405e673df90cc22deee`; test fix + this section `8c5299deaf8ee66ec2a00c5862d8214069084c4f`.

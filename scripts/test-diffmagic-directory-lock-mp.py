@@ -34,7 +34,7 @@ _ACTIVE_PROCESSES_LOCK = threading.Lock()
 
 def _managed_bash_snippet(body: str, *, env: dict | None = None, timeout: float = 30) -> subprocess.CompletedProcess[str]:
     """Run a worker shell in its own process group for deterministic cleanup."""
-    script = f'set -euo pipefail\\nsource "{LIB}"\\n{body}'
+    script = f'set -euo pipefail\nsource "{LIB}"\n{body}'
     merged = os.environ.copy()
     if env:
         merged.update(env)
