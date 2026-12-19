@@ -141,6 +141,8 @@ class UploadPathRegistry:
         self.max_files = max_files
         self._file_count = 0
         self._seen_exact: set[str] = set()
+        self._seen_files: set[str] = set()
+        self._seen_dirs: set[str] = set()
         self._seen_fold: dict[str, str] = {}
 
     @staticmethod
@@ -175,20 +177,28 @@ class UploadPathRegistry:
         parts = [part for part in rel.split("/") if part]
         if not parts:
             raise UploadError(400, "relative path is required")
+        # Parent directories may have been implicit (or explicitly listed).
+        # Only the leaf's explicit registration is a duplicate; a file at any
+        # component remains a file/directory collision.
         for index in range(len(parts)):
             prefix = "/".join(parts[: index + 1])
-            if prefix in self._seen_exact:
-                raise UploadError(400, "duplicate upload path")
-            self._claim_path(prefix)
+            if prefix in self._seen_files:
+                raise UploadError(400, "file/directory path collision")
+            if prefix not in self._seen_exact:
+                self._claim_path(prefix)
+        if rel in self._seen_dirs:
+            raise UploadError(400, "duplicate upload path")
+        self._seen_dirs.add(rel)
 
     def register_file(self, rel: str) -> None:
         self._check_depth(rel)
         if self._file_count >= self.max_files:
             raise UploadError(413, "upload file count limit reached")
-        if rel in self._seen_exact:
+        if rel in self._seen_files or rel in self._seen_dirs:
             raise UploadError(400, "duplicate upload path")
         self._register_path_prefixes(rel, include_leaf=False)
         self._claim_path(rel)
+        self._seen_files.add(rel)
         self._file_count += 1
 
 
