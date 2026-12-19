@@ -76,32 +76,91 @@ manifest = {
 (root/"manifest.json").write_text(json.dumps(manifest,indent=2,sort_keys=True)+"\n")
 PY
 staging_lock="$staging_parent/.lock-$artifact_name"
-if [[ -f "$final_path/manifest.json" ]]; then
-  artifact_path="$final_path"
-elif mkdir "$staging_lock" 2>/dev/null; then
+LOCK_WAIT_MAX_SEC="${DIFFMAGIC_STAGING_LOCK_WAIT_SEC:-120}"
+LOCK_STALE_SEC="${DIFFMAGIC_STAGING_LOCK_STALE_SEC:-60}"
+
+release_staging_lock() {
+  rm -rf "$staging_lock" 2>/dev/null || true
+}
+
+staging_lock_is_stale() {
+  [[ -d "$staging_lock" ]] || return 1
+  local owner_pid="" born=""
+  if [[ -f "$staging_lock/pid" ]]; then
+    owner_pid="$(<"$staging_lock/pid")"
+    if [[ -n "$owner_pid" ]] && kill -0 "$owner_pid" 2>/dev/null; then
+      return 1
+    fi
+  fi
+  if [[ -f "$staging_lock/started_epoch" ]]; then
+    born="$(<"$staging_lock/started_epoch")"
+    if [[ -n "$born" ]] && [[ "$(($(date +%s) - born))" -lt "$LOCK_STALE_SEC" ]]; then
+      return 1
+    fi
+  fi
+  rm -rf "$staging_lock"
+  return 0
+}
+
+try_acquire_staging_lock() {
+  if [[ -f "$final_path/manifest.json" ]]; then
+    return 2
+  fi
+  if mkdir "$staging_lock" 2>/dev/null; then
+    printf '%s\n' "$$" >"$staging_lock/pid"
+    date +%s >"$staging_lock/started_epoch"
+    return 0
+  fi
+  staging_lock_is_stale || return 1
+  mkdir "$staging_lock" 2>/dev/null && {
+    printf '%s\n' "$$" >"$staging_lock/pid"
+    date +%s >"$staging_lock/started_epoch"
+    return 0
+  }
+  return 1
+}
+
+publish_staged_artifact() {
   if [[ -f "$final_path/manifest.json" ]]; then
     artifact_path="$final_path"
-  else
-    rm -rf "$final_path"
-    mv "$artifact_build" "$final_path"
-    artifact_build=""
-    artifact_path="$final_path"
+    return
   fi
-  rmdir "$staging_lock" 2>/dev/null || true
+  rm -rf "$final_path"
+  mv "$artifact_build" "$final_path"
+  artifact_build=""
+  artifact_path="$final_path"
+}
+
+if [[ -f "$final_path/manifest.json" ]]; then
+  artifact_path="$final_path"
 else
-  while [[ ! -f "$final_path/manifest.json" ]]; do
-    if mkdir "$staging_lock" 2>/dev/null; then
-      if [[ ! -f "$final_path/manifest.json" ]]; then
-        rm -rf "$final_path"
-        mv "$artifact_build" "$final_path"
-        artifact_build=""
-      fi
-      rmdir "$staging_lock" 2>/dev/null || true
+  wait_started=$(date +%s)
+  while true; do
+    if [[ -f "$final_path/manifest.json" ]]; then
+      artifact_path="$final_path"
       break
     fi
-    sleep 0.02
+    try_acquire_staging_lock
+    acq=$?
+    if [[ "$acq" -eq 2 ]]; then
+      artifact_path="$final_path"
+      break
+    fi
+    if [[ "$acq" -eq 0 ]]; then
+      if [[ -f "$final_path/manifest.json" ]]; then
+        artifact_path="$final_path"
+      else
+        publish_staged_artifact
+      fi
+      release_staging_lock
+      break
+    fi
+    if [[ "$(($(date +%s) - wait_started))" -ge "$LOCK_WAIT_MAX_SEC" ]]; then
+      echo "::error::Timed out waiting to publish artifact $artifact_name (lock $staging_lock)"
+      exit 1
+    fi
+    sleep 0.05
   done
-  artifact_path="$final_path"
 fi
 _cleanup_build
 trap 'rm -f "$raw_diff_file" "$diff_file"' EXIT

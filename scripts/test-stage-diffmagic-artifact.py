@@ -5,8 +5,11 @@ import hashlib
 import json
 import os
 from pathlib import Path
+import shutil
 import subprocess
 import tempfile
+import threading
+import time
 
 ROOT = Path(__file__).resolve().parents[1]
 HELPER = ROOT / "scripts/stage-diffmagic-artifact.sh"
@@ -31,9 +34,15 @@ def git_repo(path: Path) -> None:
     subprocess.run(["git", "-C", str(path), "commit", "-qm", "fixture revision"], check=True)
 
 
-def run_helper(base: Path, files: Path, prefix: str = "", label: str = "run") -> tuple[subprocess.CompletedProcess, Path, dict]:
+def run_helper(
+    base: Path,
+    files: Path,
+    prefix: str = "",
+    label: str = "run",
+    stage_parent: Path | None = None,
+) -> tuple[subprocess.CompletedProcess, Path, dict]:
     output_file = base / f"{label}.outputs"
-    stage_parent = base / f"staging-{label}"
+    stage_parent = stage_parent or (base / f"staging-{label}")
     inputs_file = base / f"{label}.inputs.json"
     inputs_file.write_text(json.dumps({"mode": "directory-pair", "selectors": {"lhs": "https://github.com/acme/a/tree/main/src", "rhs": "https://github.com/acme/b/tree/main/src"}, "statistics": {"lhs_files": 2, "rhs_files": 2}}), encoding="utf-8")
     env = os.environ.copy()
@@ -142,13 +151,59 @@ def main() -> None:
         assert different_outputs["artifact_name"] != name
 
         # Missing a genuinely required output still fails closed.
+        race_parent = base / "staging-shared"
+        race_parent.mkdir()
+        race_prefix = "race"
+        pre, _, pre_outputs = run_helper(
+            base, files, label="race-pre", prefix=race_prefix, stage_parent=race_parent,
+        )
+        assert pre.returncode == 0, pre.stderr
+        race_name = pre_outputs["artifact_name"]
+
+        published = Path(pre_outputs["artifact_path"])
+        shutil.rmtree(published)
+        lock = race_parent / f".lock-{race_name}"
+        lock.mkdir()
+        (lock / "pid").write_text("99999999\n", encoding="utf-8")
+        (lock / "started_epoch").write_text(str(int(time.time()) - 3600), encoding="utf-8")
+        stale_rc, _, stale_outputs = run_helper(
+            base, files, label="stale-lock", prefix=race_prefix, stage_parent=race_parent,
+        )
+        assert stale_rc.returncode == 0, stale_rc.stderr
+        assert not lock.exists()
+        assert stale_outputs["artifact_name"] == race_name
+        assert Path(stale_outputs["artifact_path"]).joinpath("manifest.json").is_file()
+
+        results: list[tuple[subprocess.CompletedProcess, dict]] = []
+
+        def race_worker(label: str) -> None:
+            proc, _, outputs = run_helper(
+                base, files, label=label, prefix=race_prefix, stage_parent=race_parent,
+            )
+            results.append((proc, outputs))
+
+        threads = [threading.Thread(target=race_worker, args=(f"race{i}",)) for i in range(2)]
+        for thread in threads:
+            thread.start()
+        for thread in threads:
+            thread.join()
+        assert len(results) == 2
+        for proc, outputs in results:
+            assert proc.returncode == 0, proc.stderr
+            assert outputs["artifact_name"] == race_name
+            assert Path(outputs["artifact_path"]).joinpath("manifest.json").is_file()
+
         (files / "diff_nodes.json").unlink()
         missing, missing_parent, _ = run_helper(base, files, label="missing")
         assert missing.returncode != 0
         assert "Required Diffmagic output is missing or empty" in missing.stdout
         assert not missing_parent.exists()
 
-    print("Artifact staging tests passed: seven required outputs, stale-file exclusion, default/prefixed naming, stable diff identity, exact-root staging, and fail-closed validation.")
+    print(
+        "Artifact staging tests passed: seven required outputs, stale-file exclusion, "
+        "default/prefixed naming, stable diff identity, exact-root staging, stale lock recovery, "
+        "concurrent identical-input staging, and fail-closed validation."
+    )
 
 
 if __name__ == "__main__":

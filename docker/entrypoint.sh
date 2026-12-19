@@ -123,6 +123,9 @@ run_exit_cleanup() { # EXIT trap: always leave a timings.json behind, then clean
     fi
   fi
   rm -rf "${RUN_WORK:-}" 2>/dev/null || true
+  if [ -n "${RUN_OUT_LOCK:-}" ]; then
+    rm -rf "$RUN_OUT_LOCK" 2>/dev/null || true
+  fi
   return "$rc"
 }
 
@@ -183,14 +186,23 @@ cmd_run() {
   done
   [[ -n "$out" ]] || { echo "--out DIR is required" >&2; exit 1; }
 
-  local work="$WORKSPACE_ROOT/run-$$"
-  mkdir -p "$work"
+  mkdir -p "$out"
+  local out_lock="$out/.diffmagic-run.lock"
+  if ! mkdir "$out_lock" 2>/dev/null; then
+    echo "Another diffmagic run is already writing to --out $out (lock: $out_lock). Use a different directory or wait." >&2
+    exit 1
+  fi
+  printf '%s\n' "$$" >"$out_lock/pid"
+
+  local work
+  work="$(mktemp -d "$WORKSPACE_ROOT/run.XXXXXX")"
   local files="$work/Files"
   mkdir -p "$files/lhs" "$files/rhs"
 
   # Globals (not locals) so the EXIT trap can still write timings for a
   # run that failed before finishing.
   RUN_OUT="$out"
+  RUN_OUT_LOCK="$out_lock"
   RUN_WORK="$work"
   RUN_STARTED_MS="$(now_ms)"
   STEPS_FILE="$work/steps.jsonl"
@@ -241,7 +253,6 @@ cmd_run() {
   source "$work/staging-output.env"
 
   begin_step package
-  mkdir -p "$out"
   cp -a "$artifact_path" "$out/"
   (cd "$artifact_path" && zip -rq "$out/${artifact_name}.zip" .)
   echo "Artifact: $artifact_name"
@@ -253,6 +264,7 @@ cmd_run() {
   trap - ERR
   trap - EXIT
   rm -rf "$work"
+  rm -rf "$out_lock"
 }
 
 cmd_mcp() {
