@@ -1,33 +1,40 @@
 # LIN-19 — Phase 1 filesystem isolation (multi-run pipeline)
 
-**Status:** follow-up on `etbrem3/lin-19-multi-run-pipeline` (queue concurrency deferred).
+**Branch:** `etbrem3/lin-19-multi-run-pipeline` (same Cursor session as `1b973ca`).
 
-**Branch HEAD:** `8fee341` → flock remediation commit (same Cursor session as `8fee341`).
+## Lock protocol (race-safe)
 
-## Race-safe lock protocol
+**Kernel `flock` on persistent files** — never unlink/recreate while contended; process death releases the kernel lock.
 
-Directory `mkdir` + `mv` reclamation was replaced with **kernel advisory `flock` on persistent files**:
+| Lock | Path |
+| --- | --- |
+| Docker `--out` | `$out/.diffmagic-run.flock` (fd 8) |
+| Staging publish | `$STAGING_PARENT/.publish-<artifact_name>.flock` (fd 9) |
 
-| Lock | Path | FD | Lifecycle |
-| --- | --- | ---: | --- |
-| Docker `--out` | `$out/.diffmagic-run.flock` | 8 | Created once with `>>` if missing; **never unlinked** while a run may hold it. Released on `flock -u` / process exit (EXIT trap). |
-| Artifact publish | `$STAGING_PARENT/.publish-<artifact_name>.flock` | 9 | Same persistence rule; held only across publish critical section. |
+Acquisition is `open >>` (create if missing) + `flock -n`. No mkdir/mv reclamation, no grace/age stealing.
 
-**Why this is race-safe:** ownership is the open file description + exclusive flock. Competing processes block or fail `flock -n` on the **same inode**; there is no check-then-rename window. Process death (including `SIGKILL`) closes the fd and releases the kernel lock without stale-directory logic or age/grace heuristics.
+**Docker ordering:** non-blocking `flock` success → `RUN_OUT_FLOCK_OWNED` + EXIT trap → optional fail hooks → `now_ms` → workspace `mktemp` with immediate `RUN_WORK` assignment.
 
-**Docker `cmd_run` ordering:** after `flock -n` succeeds, the EXIT trap and `RUN_OUT_FLOCK_OWNED` are registered **before** `now_ms`, pause hooks, workspace `mktemp`, or materialization. Test hooks: `DIFFMAGIC_RUN_FAIL_AFTER_OUT_LOCK`, `DIFFMAGIC_RUN_FAIL_AFTER_WORKSPACE`, `DIFFMAGIC_RUN_FAIL_AFTER_MATERIALIZE`.
+## Legacy directory locks (fail closed)
 
-**Legacy migration:** prior `.diffmagic-run.lock/` and `.lock-<artifact>/` **directories** are best-effort `rm -rf` on acquire paths only; they are not read for ownership. Existing flock files are reused (same inode).
+Pre-flock directory locks (`.diffmagic-run.lock/`, `.lock-<artifact>/`) are **not** removed automatically.
 
-## Path contract (unchanged)
+If a legacy directory exists, staging/`run --out` **refuses** flock acquisition and prints an operator diagnostic. Safe procedure:
 
-Per-run `FILES_DIR` / `DIFFMAGIC_FILES_DIR` / `STAGING_PARENT`; P-007/P-008 env-first consumers with legacy fallbacks.
+1. Stop all old-version diffmagic processes and containers that may still use directory locks.
+2. Confirm they are stopped (do not trust PID files or directory mtimes alone).
+3. Manually remove the legacy directory.
+4. Retry under the flock protocol.
 
-## Queue
+## Deterministic tests (design)
 
-Serial (`docker/run_queue.py`).
+| Test file | Highlights |
+| --- | --- |
+| `test-diffmagic-directory-lock-mp.py` | 31s+ live hold with file-barrier release; challengers denied while held; barrier interleave (no sleep sync); simultaneous post-release acquire (exactly one winner); legacy dir rejected unchanged |
+| `test-stage-diffmagic-artifact.py` | Legacy `.lock-*` blocks staging; succeeds after manual removal |
+| `test-entrypoint-out-collision.sh` | Legacy output dir blocks; dead-holder recovery; two-run barrier; seven outputs + manifest SHA-256 + ZIP contents; timings JSON; workspace residue check after `FAIL_AFTER_WORKSPACE`; injected failures after flock/workspace/materialize |
 
-## Evidence (executed on VM, no Docker rebuild)
+## Evidence (executed on VM)
 
 | Command | Exit |
 | --- | ---: |
@@ -40,14 +47,10 @@ Serial (`docker/run_queue.py`).
 | `bash instrumentation/tests/test-patch-tooling.sh` | 0 |
 | `python3 instrumentation/scripts/validate-patches.py --require-ready` | 0 |
 
-Focused tests include: flock pause longer than former init grace (all challengers denied), simultaneous acquire (one winner), owner death, interleave barrier (no steal while holder lives), entrypoint two-run barrier on `DIFFMAGIC_RUN_OUT_LOCK_HELD_NOTIFY`, `unzip -t`, `timings.json` JSON/schema checks, fault injection after flock / workspace / materialize with recovery acquire.
-
-## Writer exclusivity
-
-Fetched `origin/etbrem3/lin-19-multi-run-pipeline` at `8fee3415170f604060de1e290119fe8cda268294` before edits; no other push to this branch during the pass.
+Queue remains serial; P-001–P-008 unchanged.
 
 ## Limitations
 
-- Requires Linux `flock` (entrypoint image assumption).
-- Legacy directory locks are dropped but not migrated into flock metadata.
-- Shared Git/Maven/Python caches still not isolated; Actions workflow global `Files/` out of scope.
+- Linux `flock` required.
+- Legacy directories must be operator-cleared; flock cannot prove old processes are gone.
+- Shared caches / Actions global `Files/` still out of scope.

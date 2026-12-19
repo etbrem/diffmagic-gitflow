@@ -162,6 +162,25 @@ def main() -> None:
 
         published = Path(pre_outputs["artifact_path"])
         shutil.rmtree(published)
+        legacy_dir = race_parent / f".lock-{race_name}"
+        legacy_dir.mkdir()
+        (legacy_dir / "pid").write_text("424242\n", encoding="utf-8")
+        legacy_mtime = legacy_dir.stat().st_mtime_ns
+        legacy_rc, _, _ = run_helper(
+            base, files, label="legacy-reject", prefix=race_prefix, stage_parent=race_parent,
+        )
+        assert legacy_rc.returncode != 0, "legacy directory must block staging flock acquire"
+        assert legacy_dir.is_dir()
+        assert legacy_dir.joinpath("pid").read_text(encoding="utf-8") == "424242\n"
+        assert legacy_dir.stat().st_mtime_ns == legacy_mtime
+        shutil.rmtree(legacy_dir)
+        legacy_ok, _, legacy_outputs = run_helper(
+            base, files, label="legacy-cleared", prefix=race_prefix, stage_parent=race_parent,
+        )
+        assert legacy_ok.returncode == 0, legacy_ok.stderr
+        assert Path(legacy_outputs["artifact_path"]).joinpath("manifest.json").is_file()
+        shutil.rmtree(Path(legacy_outputs["artifact_path"]))
+
         stale_flock = race_parent / f".publish-{race_name}.flock"
         stale_flock.touch()
         stale_holder = subprocess.Popen(

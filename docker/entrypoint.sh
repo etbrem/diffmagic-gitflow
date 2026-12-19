@@ -196,7 +196,7 @@ cmd_run() {
   mkdir -p "$out"
   local out_flock="$out/.diffmagic-run.flock"
   local out_flock_fd=8
-  diffmagic_flock_remove_legacy_dir_lock "$out/.diffmagic-run.lock"
+  diffmagic_flock_reject_legacy_dir_lock "$out/.diffmagic-run.lock" "docker run --out" || exit 1
   diffmagic_flock_open_fd "$out_flock" "$out_flock_fd"
   if ! diffmagic_flock_try_exclusive "$out_flock_fd"; then
     diffmagic_flock_release_fd "$out_flock_fd"
@@ -222,6 +222,7 @@ cmd_run() {
 
   local work
   work="$(mktemp -d "$WORKSPACE_ROOT/run.XXXXXX")"
+  RUN_WORK="$work"
   if [[ -n "${DIFFMAGIC_RUN_FAIL_AFTER_WORKSPACE:-}" ]]; then
     echo "diffmagic run failed after workspace (test hook)" >&2
     exit 1
@@ -231,7 +232,6 @@ cmd_run() {
 
   # Globals (not locals) so the EXIT trap can still write timings for a
   # run that failed before finishing.
-  RUN_WORK="$work"
   STEPS_FILE="$work/steps.jsonl"
   : >"$STEPS_FILE"
   CURRENT_STEP=""

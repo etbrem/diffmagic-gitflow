@@ -92,6 +92,10 @@ run_entrypoint() {
   printf '%s' "$rc"
 }
 
+count_run_workspaces() {
+  find "$WORKSPACE_ROOT" -maxdepth 1 -type d -name 'run.*' 2>/dev/null | wc -l | tr -d ' '
+}
+
 assert_timings_json() {
   local dir="$1"
   python3 - "$dir/timings.json" <<'PY'
@@ -102,31 +106,66 @@ with open(path, encoding="utf-8") as f:
 for key in ("schema_version", "started_ms", "finished_ms", "total_ms", "steps"):
     assert key in doc, key
 assert isinstance(doc["steps"], list)
+assert doc["finished_ms"] >= doc["started_ms"]
+assert doc["total_ms"] >= 0
+assert doc["total_ms"] == doc["finished_ms"] - doc["started_ms"]
 PY
 }
 
 assert_artifact_tree() {
   local out="$1"
   local prefix="$2"
-  local artifact_dir
-  artifact_dir="$(find "$out" -maxdepth 1 -mindepth 1 -type d ! -name '.*' -name "${prefix}-*" | head -n1)"
-  [[ -n "$artifact_dir" ]] || { echo "FAIL: artifact dir missing for $prefix"; exit 1; }
-  [[ -f "$artifact_dir/manifest.json" && -f "$artifact_dir/outputs/lhs.json" ]] \
-    || { echo "FAIL: manifest/outputs missing"; exit 1; }
-  python3 - "$artifact_dir/manifest.json" <<'PY'
-import json, sys
-json.load(open(sys.argv[1], encoding="utf-8"))
+  python3 - "$out" "$prefix" <<'PY'
+import hashlib
+import json
+import subprocess
+import sys
+import zipfile
+from pathlib import Path
+
+out_dir = Path(sys.argv[1])
+prefix = sys.argv[2]
+dirs = sorted(
+    p for p in out_dir.iterdir()
+    if p.is_dir() and not p.name.startswith(".") and p.name.startswith(prefix + "-")
+)
+assert len(dirs) == 1, dirs
+artifact_dir = dirs[0]
+required = [
+    "lhs.json", "rhs.json", "result.txt", "log.txt",
+    "diff_components.json", "diff_nodes.json", "precomputed_diffs.json",
+]
+outputs = artifact_dir / "outputs"
+for name in required:
+    path = outputs / name
+    assert path.is_file() and path.stat().st_size > 0, name
+manifest_path = artifact_dir / "manifest.json"
+manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+assert manifest.get("schema_version") == 2
+checksums = manifest.get("file_checksums_sha256") or {}
+assert checksums, "manifest checksum map empty"
+for rel, want in checksums.items():
+    data_path = artifact_dir / rel
+    assert data_path.is_file(), rel
+    got = hashlib.sha256(data_path.read_bytes()).hexdigest()
+    assert got == want, rel
+zip_path = out_dir / f"{artifact_dir.name}.zip"
+assert zip_path.is_file(), "zip missing"
+subprocess.run(["unzip", "-t", str(zip_path)], check=True, capture_output=True)
+with zipfile.ZipFile(zip_path) as zf:
+    zip_names = set(zf.namelist())
+for rel in checksums:
+    assert rel in zip_names, rel
 PY
-  local zip_path="$out/${artifact_dir##*/}.zip"
-  [[ -f "$zip_path" ]] || { echo "FAIL: zip missing"; exit 1; }
-  unzip -t "$zip_path" >/dev/null
 }
 
 inject_fail_recover() {
   local hook_var="$1"
   local tag="$2"
   local out="$WORK/out-fail-$tag"
+  local ws_before ws_after
   mkdir -p "$out"
+  ws_before="$(count_run_workspaces)"
   set +e
   env "$hook_var=1" bash "$ENTRYPOINT" run acme/demo aa11aa bb22bb --out "$out" --prefix "$tag" \
     >"$WORK/fail-$tag.log" 2>&1
@@ -134,9 +173,38 @@ inject_fail_recover() {
   set -e
   [[ "$rc" -ne 0 ]] || { echo "FAIL: expected $hook_var failure"; exit 1; }
   try_out_flock_nb "$out" || { echo "FAIL: flock still held after $hook_var"; cat "$WORK/fail-$tag.log"; exit 1; }
+  ws_after="$(count_run_workspaces)"
+  [[ "$ws_after" -eq "$ws_before" ]] || {
+    echo "FAIL: workspace residue after $hook_var (before=$ws_before after=$ws_after)"
+    find "$WORKSPACE_ROOT" -maxdepth 1 -type d -name 'run.*'
+    exit 1
+  }
   rc="$(run_entrypoint "$out" "recover-$tag")"
   [[ "$rc" -eq 0 ]] || { echo "FAIL: recovery after $hook_var rc=$rc"; cat "$WORK/recover-$tag.log"; exit 1; }
+  assert_artifact_tree "$out" "recover-$tag"
+  assert_timings_json "$out"
 }
+
+# Legacy directory lock must fail closed without modification.
+OUT_LEGACY="$WORK/out-legacy-dir"
+mkdir -p "$OUT_LEGACY/.diffmagic-run.lock"
+printf '1\n' >"$OUT_LEGACY/.diffmagic-run.lock/pid"
+legacy_mtime="$(stat -c %Y "$OUT_LEGACY/.diffmagic-run.lock")"
+set +e
+bash "$ENTRYPOINT" run acme/demo cafebabe deadbeef --out "$OUT_LEGACY" --prefix legacy-block \
+  >"$WORK/legacy-block.log" 2>&1
+legacy_rc=$?
+set -e
+[[ "$legacy_rc" -ne 0 ]] || { echo "FAIL: legacy dir must block flock acquire"; exit 1; }
+grep -q 'legacy directory lock' "$WORK/legacy-block.log" || {
+  echo "FAIL: missing legacy diagnostic"
+  cat "$WORK/legacy-block.log"
+  exit 1
+}
+[[ "$(stat -c %Y "$OUT_LEGACY/.diffmagic-run.lock")" = "$legacy_mtime" ]]
+rm -rf "$OUT_LEGACY/.diffmagic-run.lock"
+rc="$(run_entrypoint "$OUT_LEGACY" "legacy-cleared")"
+[[ "$rc" -eq 0 ]] || { echo "FAIL: run after legacy removal rc=$rc"; cat "$WORK/legacy-cleared.log"; exit 1; }
 
 # Dead flock holder must not block the output directory after process exit.
 OUT_DIR="$WORK/out-dead-flock"
@@ -200,6 +268,12 @@ if find "$OUT2" -maxdepth 1 -type d -name 'challenger-*' | grep -q .; then
   echo "FAIL: challenger left partial artifact tree"
   exit 1
 fi
+if find "$OUT2" -maxdepth 1 -name 'challenger-*.zip' | grep -q .; then
+  echo "FAIL: challenger left unexpected zip"
+  exit 1
+fi
+holder_dirs="$(find "$OUT2" -maxdepth 1 -mindepth 1 -type d ! -name '.*' | wc -l | tr -d ' ')"
+[[ "$holder_dirs" -eq 1 ]] || { echo "FAIL: expected one artifact dir, got $holder_dirs"; exit 1; }
 assert_artifact_tree "$OUT2" "holder"
 assert_timings_json "$OUT2"
 

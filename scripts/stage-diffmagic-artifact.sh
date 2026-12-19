@@ -82,7 +82,7 @@ staging_flock_fd=9
 LOCK_WAIT_MAX_SEC="${DIFFMAGIC_STAGING_LOCK_WAIT_SEC:-120}"
 STAGING_FLOCK_HELD=""
 
-diffmagic_flock_remove_legacy_dir_lock "$staging_parent/.lock-$artifact_name"
+diffmagic_flock_reject_legacy_dir_lock "$staging_parent/.lock-$artifact_name" "artifact staging publish" || exit 1
 
 release_staging_flock() {
   if [[ -n "$STAGING_FLOCK_HELD" ]]; then

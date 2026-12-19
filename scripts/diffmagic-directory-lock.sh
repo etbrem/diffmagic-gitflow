@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 # Advisory flock on persistent lock files (Linux kernel). Never unlink/recreate the
 # lock file while any process may hold the lock — that splits the inode lock domain.
-# Legacy directory locks (.diffmagic-run.lock/, .lock-<artifact>/) are removed on
-# acquire paths only; they are not consulted for ownership.
+# Legacy directory locks (.diffmagic-run.lock/, .lock-<artifact>/) must be removed
+# manually after operators confirm old-protocol processes are stopped (fail closed).
 set -euo pipefail
 
 diffmagic_flock_ensure_file() {
@@ -49,8 +49,16 @@ diffmagic_flock_pause_if_requested() {
   done
 }
 
-diffmagic_flock_remove_legacy_dir_lock() {
+diffmagic_flock_reject_legacy_dir_lock() {
   local legacy_dir="$1"
-  [[ -d "$legacy_dir" ]] || return 0
-  rm -rf "$legacy_dir"
+  local context="${2:-flock acquire}"
+  if [[ ! -d "$legacy_dir" ]]; then
+    return 0
+  fi
+  {
+    echo "::error::Refusing ${context}: legacy directory lock still present at ${legacy_dir}."
+    echo "Stop all pre-flock diffmagic processes and containers that may use the old directory-lock protocol."
+    echo "Verify they are stopped (do not rely on PID files or directory age alone), then manually remove ${legacy_dir} and retry."
+  } >&2
+  return 1
 }
