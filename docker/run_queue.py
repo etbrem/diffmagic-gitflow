@@ -57,16 +57,24 @@ class RunJob:
     request_commit: str = ""
     principal_id: str | None = None
     principal_kind: str | None = None
+    source_kind: str = "repository"  # repository | upload
+    upload_id: str | None = None
+    source_id: str | None = None
 
     def to_public(self, log_tail: str | None = None) -> dict:
         payload = {
             "id": self.id,
             "status": self.status,
-            "source_repository": self.repo,
-            "before": self.before,
-            "after": self.after,
+            "source_kind": self.source_kind,
             "created_at": self.created_at,
         }
+        if self.source_kind == "upload":
+            payload["source_id"] = self.source_id
+            payload["upload_id"] = self.upload_id
+        else:
+            payload["source_repository"] = self.repo
+            payload["before"] = self.before
+            payload["after"] = self.after
         if self.started_at is not None:
             payload["started_at"] = self.started_at
         if self.finished_at is not None:
@@ -394,6 +402,74 @@ class RunQueue:
         self._ensure_worker()
         return job
 
+    def upload_side_dir(self, upload_id: str, side: str) -> Path:
+        """Server-generated finalized input tree for one upload side."""
+        if side not in ("lhs", "rhs"):
+            raise ValueError("side must be lhs or rhs")
+        if not re.fullmatch(r"[0-9a-f]{24}", upload_id or ""):
+            raise ValueError("invalid upload id")
+        return self.data_root / ".uploads" / upload_id / "extracted" / side
+
+    def enqueue_upload(
+        self,
+        upload_id: str,
+        source_id: str,
+        lhs_path: str,
+        rhs_path: str,
+        *,
+        principal_id: str | None = None,
+        principal_kind: str | None = None,
+    ) -> RunJob:
+        """Queue a run over finalized upload trees; no repo admission/SHA/dedupe."""
+        if not self.allow_post:
+            raise PermissionError("POST /api/runs is disabled (DIFFMAGIC_ALLOW_POST_RUNS=0)")
+        if not isinstance(source_id, str) or not source_id or len(source_id) > 128:
+            raise ValueError("invalid source id")
+        for side, given in (("lhs", lhs_path), ("rhs", rhs_path)):
+            expected = self.upload_side_dir(upload_id, side).resolve()
+            try:
+                actual = Path(given).resolve()
+            except (OSError, TypeError) as exc:
+                raise ValueError(f"invalid {side} path") from exc
+            if actual != expected or not actual.is_dir():
+                raise ValueError(f"{side} path is not the finalized upload tree")
+
+        # Idempotent finalize: one run per upload session, including after a crash
+        # between a successful enqueue and the session metadata write.
+        with self._lock:
+            for existing in self._jobs.values():
+                if existing.source_kind == "upload" and existing.upload_id == upload_id:
+                    return existing
+            active = sum(
+                1 for j in self._jobs.values() if j.status in ("queued", "resolving", "running")
+            )
+            if active >= self.max_queue_length:
+                raise OverflowError(
+                    f"Queue is full ({active} jobs, limit {self.max_queue_length}); try again later"
+                )
+
+        job_id = uuid.uuid4().hex[:12]
+        job = RunJob(
+            id=job_id,
+            repo="",
+            before="",
+            after="",
+            status="queued",
+            created_at=time.time(),
+            log_path=str(self.jobs_dir / f"{job_id}.log"),
+            principal_id=principal_id,
+            principal_kind=principal_kind,
+            source_kind="upload",
+            upload_id=upload_id,
+            source_id=source_id,
+        )
+        with self._lock:
+            self._jobs[job_id] = job
+            self._persist(job)
+        self._wake.set()
+        self._ensure_worker()
+        return job
+
     def get(self, job_id: str) -> RunJob | None:
         with self._lock:
             return self._jobs.get(job_id)
@@ -444,7 +520,7 @@ class RunQueue:
             for job in sorted(self._jobs.values(), key=lambda j: j.created_at):
                 if job.status == "queued":
                     job.started_at = time.time()
-                    if needs_async_resolution(
+                    if job.source_kind == "repository" and needs_async_resolution(
                         job.request_before, job.request_after, job.request_commit
                     ):
                         job.status = "resolving"
@@ -458,7 +534,7 @@ class RunQueue:
         out_dir = self.data_root / job.id
         log_path = Path(job.log_path) if job.log_path else self.jobs_dir / f"{job.id}.log"
         try:
-            if auth_mode(self.config) == AuthMode.MULTI:
+            if job.source_kind == "repository" and auth_mode(self.config) == AuthMode.MULTI:
                 try:
                     admit_public_repository(job.repo, phase="execute")
                 except AdmissionError as exc:
@@ -499,7 +575,7 @@ class RunQueue:
                 self._persist(job)
             return
 
-        if auth_mode(self.config) == AuthMode.MULTI:
+        if job.source_kind == "repository" and auth_mode(self.config) == AuthMode.MULTI:
             try:
                 admit_public_repository(job.repo, phase="execute")
             except AdmissionError as exc:
@@ -517,18 +593,36 @@ class RunQueue:
         env["DIFFMAGIC_REPO_CACHE"] = str(self.config.repo_cache)
         if self.config.max_repo_bytes > 0:
             env["DIFFMAGIC_MAX_REPO_BYTES"] = str(self.config.max_repo_bytes)
-        cmd = [
-            self.diffmagic_bin,
-            "run",
-            job.repo,
-            job.before,
-            job.after,
-            "--out",
-            str(out_dir),
-        ]
+        if job.source_kind == "upload":
+            lhs = self.upload_side_dir(job.upload_id or "", "lhs")
+            rhs = self.upload_side_dir(job.upload_id or "", "rhs")
+            cmd = [
+                self.diffmagic_bin,
+                "run-upload",
+                "--lhs",
+                str(lhs),
+                "--rhs",
+                str(rhs),
+                "--out",
+                str(out_dir),
+                "--source-id",
+                str(job.source_id),
+            ]
+            log_line = f"\n--- diffmagic run-upload {job.source_id} ---\n"
+        else:
+            cmd = [
+                self.diffmagic_bin,
+                "run",
+                job.repo,
+                job.before,
+                job.after,
+                "--out",
+                str(out_dir),
+            ]
+            log_line = f"\n--- diffmagic run {job.repo} {job.before} -> {job.after} ---\n"
         try:
             with log_path.open("ab") as log_fp:
-                log_fp.write(f"\n--- diffmagic run {job.repo} {job.before} -> {job.after} ---\n".encode())
+                log_fp.write(log_line.encode())
                 log_fp.flush()
                 result = subprocess.run(
                     cmd,

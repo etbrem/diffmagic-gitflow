@@ -13,7 +13,7 @@
 
 **Exit gate:** SATISFIED. The adapter is `diffmagic run-upload` sharing the existing CLI lifecycle (D-012), with explicit upload provenance (D-013), queue descriptor extension (D-015) and run-local source retrieval (D-014). Evidence is in [EVIDENCE.md](EVIDENCE.md) E-009 through E-019, and the contract is [CONTRACT.md](CONTRACT.md) §6.
 
-**Next bounded task (proposed, not started):** implement and offline-test only the `run-upload` CLI adapter in `docker/entrypoint.sh`:
+**Bounded task (DONE 2026-12-19; see E-021):** implement and offline-test only the `run-upload` CLI adapter in `docker/entrypoint.sh`:
 
 - Factor the common lifecycle out of `cmd_run` without changing repository-run behavior, or add `cmd_run_upload` that calls the same helper.
 - Add defensive LHS/RHS validation (directories, regular files only, no symlinks/special files, no overlapping roots), byte-preserving copy into the workspace `Files` tree, per-side counts/bytes/tree digest, upload provenance JSON and a truthful provenance text block.
@@ -21,7 +21,7 @@
 - Re-run the existing repository entrypoint and pipeline offline tests to prove no regression.
 - Out of scope for that task: `serve.py` routes, `run_queue.py`, upload-session storage, viewer changes, `test-a3-integration.py` (D-016 needs approval first).
 
-## Phase 1 — Secure upload primitives
+## Phase 1 — Secure upload primitives (DONE 2026-12-19, E-022)
 
 - Add validated configurable limits.
 - Add upload-session metadata and owner binding.
@@ -33,7 +33,7 @@
 
 **Exit gate:** security tests prove path containment, actual byte limits, fail-closed extraction and cleanup.
 
-## Phase 2 — Upload API
+## Phase 2 — Upload API (DONE 2026-12-19 offline, E-022)
 
 Implement the staged routes in [CONTRACT.md](CONTRACT.md):
 - Create upload session.
@@ -46,7 +46,7 @@ Keep existing repository `POST /api/runs` unchanged.
 
 **Exit gate:** API tests cover ownership, malformed requests, limits, interrupted transfer and repeated finalize.
 
-## Phase 3 — Queue and pipeline integration
+## Phase 3 — Queue and pipeline integration (IN PROGRESS: code + offline tests done, E2E gate pending a builder)
 
 - Extend job/source descriptor with explicit repository vs upload source kind.
 - Ensure upload jobs bypass GitHub URL/SHA normalization, repository admission, GitHub materialization and repository dedupe.

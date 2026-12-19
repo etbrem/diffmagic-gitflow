@@ -339,7 +339,7 @@ export function startLocalViewer(options = {}) {
       }
       for (const run of runs) {
         const row = el('tr', 'runs-row');
-        const repo = run.source_repository || '—';
+        const repo = run.source_repository || run.source_id || (run.source_kind === 'upload' ? 'upload' : '—');
         const rangeText = formatRunRange(run);
         const openRun = () => loadRun(run).catch(handleError);
         const repoCell = el('td', '');

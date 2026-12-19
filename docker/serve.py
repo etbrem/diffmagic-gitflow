@@ -26,6 +26,7 @@ from request_log import log_event  # noqa: E402
 from run_discovery import validate_run_id  # noqa: E402
 from run_queue import RunQueue  # noqa: E402
 from server_config import ServerConfig  # noqa: E402
+from upload_sessions import UPLOAD_ID_RE  # noqa: E402
 
 # Re-export for scripts/test-serve-discovery.py compatibility
 from run_discovery import RunRef, discover_runs, load_manifest  # noqa: E402, F401
@@ -136,10 +137,116 @@ class Handler(BaseHTTPRequestHandler):
         self.end_headers()
         self.wfile.write(data)
 
+    def _parse_upload_route(
+        self, path: str, method: str
+    ) -> tuple[str, str | None, str | None, str | None] | None:
+        """Route /api/uploads[/...] for one HTTP method."""
+        if path == "/api/uploads":
+            return ("create", None, None, None) if method == "POST" else None
+        prefix = "/api/uploads/"
+        if not path.startswith(prefix):
+            return None
+        rest = path[len(prefix):]
+        parts = rest.split("/")
+        upload_id = parts[0]
+        if not UPLOAD_ID_RE.match(upload_id):
+            raise ApiError(400, "Invalid upload id")
+        if method == "GET" and len(parts) == 1:
+            return ("state", upload_id, None, None)
+        if method == "POST" and len(parts) == 2 and parts[1] == "finalize":
+            return ("finalize", upload_id, None, None)
+        if method == "PUT" and len(parts) >= 3 and parts[1] in ("lhs", "rhs"):
+            side = parts[1]
+            if parts[2] == "archive" and len(parts) == 3:
+                return ("archive", upload_id, side, None)
+            if parts[2] == "files" and len(parts) >= 4:
+                # URL-decoded exactly once; the store validates it as a safe path.
+                return ("file", upload_id, side, unquote("/".join(parts[3:])))
+        return None
+
+    def _upload_json_body(self) -> dict:
+        length = int(self.headers.get("Content-Length", "0"))
+        if length <= 0 or length > 65_536:
+            raise ApiError(400, "Request body must be 1–65536 bytes of JSON")
+        try:
+            payload = json.loads(self._read_body().decode("utf-8"))
+        except (UnicodeDecodeError, json.JSONDecodeError) as exc:
+            raise ApiError(400, f"invalid JSON body: {exc}") from exc
+        if not isinstance(payload, dict):
+            raise ApiError(400, "JSON body must be an object")
+        return payload
+
+    def _handle_upload_post(self, route: tuple[str, str | None, str | None, str | None]) -> None:
+        kind, upload_id, _side, _rel = route
+        if kind == "create":
+            with self.api.principal_scope(self._request_context(), allow_mint=True):
+                payload = self._upload_json_body()
+                result = self.api.create_upload(payload, client_key=self._client_ip())
+                extra: list[tuple[str, str]] = []
+                token = result.get("principal_token")
+                exp = result.get("principal_expires_at")
+                if token and exp:
+                    max_age = max(0, int(exp) - int(__import__("time").time()))
+                    extra.append(("Set-Cookie", self._principal_set_cookie(token, max_age)))
+                self._json_response(201, result, extra_headers=extra or None)
+            return
+        if kind == "finalize":
+            with self.api.principal_scope(self._request_context(), allow_mint=False):
+                result = self.api.finalize_upload(upload_id or "", client_key=self._client_ip())
+                self._json_response(202, result)
+            return
+        self.send_error(404)
+
+    def do_PUT(self) -> None:  # noqa: N802
+        parsed = urlparse(self.path)
+        try:
+            route = self._parse_upload_route(parsed.path, "PUT")
+            if route is None:
+                self.send_error(404)
+                return
+            kind, upload_id, side, rel = route
+            length_header = self.headers.get("Content-Length")
+            if length_header is None:
+                self.close_connection = True
+                raise ApiError(411, "Content-Length is required")
+            try:
+                length = int(length_header)
+            except ValueError:
+                self.close_connection = True
+                raise ApiError(400, "Invalid Content-Length") from None
+            if length <= 0:
+                raise ApiError(400, "Request body is required")
+            with self.api.principal_scope(self._request_context(), allow_mint=False):
+                if kind == "archive":
+                    result = self.api.put_upload_archive(upload_id or "", side or "", self.rfile, length)
+                elif kind == "file":
+                    result = self.api.put_upload_file(
+                        upload_id or "", side or "", rel or "", self.rfile, length
+                    )
+                else:
+                    self.send_error(404)
+                    return
+            self._json_response(200, result)
+        except ApiError as exc:
+            # An unread request body would desynchronize a keep-alive connection.
+            self.close_connection = True
+            self._handle_api_error(exc)
+
     def do_POST(self) -> None:  # noqa: N802
         parsed = urlparse(self.path)
         if self._mcp_path(parsed.path):
             self._proxy_mcp("POST")
+            return
+        try:
+            route = self._parse_upload_route(parsed.path, "POST")
+        except ApiError as exc:
+            self._handle_api_error(exc)
+            return
+        if route is not None:
+            try:
+                self._handle_upload_post(route)
+            except ApiError as exc:
+                self._handle_api_error(exc)
             return
         if parsed.path != "/api/runs":
             self.send_error(404)
@@ -218,6 +325,18 @@ class Handler(BaseHTTPRequestHandler):
     def _handle_api_get(self, path: str, parsed) -> None:  # noqa: ANN001
         if path == "/api/config":
             self._json_response(200, self.api.config_payload())
+            return
+        try:
+            upload_route = self._parse_upload_route(path, "GET")
+        except ApiError as exc:
+            self._handle_api_error(exc)
+            return
+        if upload_route is not None:
+            _kind, upload_id, _side, _rel = upload_route
+            try:
+                self._json_response(200, self.api.get_upload(upload_id or ""))
+            except ApiError as exc:
+                self._handle_api_error(exc)
             return
         if path == "/api/runs":
             self._json_response(200, self.api.list_runs(limit=500))

@@ -1,6 +1,6 @@
 # LIN-11 — File uploads
 
-**Status:** Architecture approved; CLI adapter design resolved (2026-12-19); implementation not started.
+**Status:** Architecture approved; `diffmagic run-upload` CLI adapter implemented and offline-tested (2026-12-19); API/queue integration in progress.
 **Linear:** [LIN-11 — File uploads](https://linear.app/linear-personal34/issue/LIN-11/file-uploads)  
 **Repository:** [etbrem/diffmagic-gitflow](https://github.com/etbrem/diffmagic-gitflow)  
 **Implementation branch:** `etbrem3/lin-11-file-uploads`

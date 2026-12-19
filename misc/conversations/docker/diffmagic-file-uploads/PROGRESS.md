@@ -21,15 +21,17 @@
 - **VERIFIED:** The A3 inventory test literally forbids `upload` in `serve.do_POST` and `run_queue.py` (E-018); this needs an approved guard update before queue/API integration (D-016).
 - **RESOLVED:** The adapter is a new `diffmagic run-upload` subcommand sharing the CLI lifecycle (D-012), with explicit upload provenance (D-013), a source-kind queue descriptor (D-015) and run-local source retrieval (D-014). Contract: CONTRACT.md §6.
 - **PROPOSED:** upload-session metadata as per-session JSON under `.uploads/<id>/metadata.json` (D-017).
-- **NOT STARTED:** no LIN-11 implementation code or tests have been committed.
+- **DONE 2026-12-19:** `diffmagic run-upload` CLI adapter implemented in `docker/entrypoint.sh` and offline-tested by `scripts/test-entrypoint-run-upload.sh` (E-021); repository `cmd_run` refactored onto shared lifecycle helpers with parity verified by `scripts/test-entrypoint-out-collision.sh`. Commit `90c9657` was the prior docs commit; this work adds the adapter.
+- **APPROVED 2026-12-19:** D-016 Approach 1 (intent-preserving rewrite of the A3 inventory guard) — E-020.
+- **DONE 2026-12-19 (offline):** Phase 1 upload primitives (`docker/upload_sessions.py`, D-017 implemented), Phase 2 staged `/api/uploads` routes, and Phase 3 queue/source integration (`enqueue_upload`, `run-upload` execution, upload source retrieval, upload-aware viewer labels) with the D-016 guard rewrite. Tests: `scripts/test-upload-sessions.py`, `test-upload-api.py`, `test-run-queue.py` (E-022, D-018).
+- **PENDING:** Phase 3 end-to-end exit gate (a real uploaded-source run producing the ordinary report) needs a builder/cloud agent; Phase 4 UI and Phase 5 security review not started.
 
 ## Immediate next actions
 
-1. Implement the bounded `run-upload` CLI adapter and its offline entrypoint test as described in [PLAN.md](PLAN.md) Phase 0 “Next bounded task”. Do not touch `serve.py`, `run_queue.py` or the viewer in that task.
-2. Obtain an explicit decision on D-016 before queue/API integration, since the A3 inventory guard currently asserts that upload code is absent.
-3. After the CLI adapter is verified, implement secure upload-session primitives and archive validation (Phase 1), then the staged API (Phase 2).
-4. Integrate the upload descriptor into the existing serialized queue and source retrieval (Phase 3), preserving repository behavior.
-5. Add UI and end-to-end/regression tests only after the backend contract is stable.
+1. On a builder/cloud agent, run the Phase 3 end-to-end gate: one real uploaded-source run through `serve` + queue produces the ordinary manifest/report/artifact, and repository runs still pass.
+2. Add the hosted UI composer for LHS/RHS ZIP or multi-file selection (Phase 4).
+3. Run the independent security/regression matrix (Phase 5) before any release.
+4. Keep reviewing open questions: per-file PUT vs multipart batches, mixed ZIP+files per side, upload source labels in viewer/MCP.
 
 ## Gates
 
