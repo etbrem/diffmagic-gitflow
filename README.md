@@ -36,7 +36,7 @@ The image is published to GHCR by [`.github/workflows/publish-image.yml`](.githu
 
 **Operator guide:** [docker/README.md](docker/README.md) — build, `run`, `serve`, volumes, PUID/PGID, networking, troubleshooting.
 
-**HTTP API:** [docker/API.md](docker/API.md) — local `/api/*` routes and OpenAPI subset.
+**HTTP API:** [docker/API.md](docker/API.md) — local `/api/*` routes and OpenAPI subset. [REST integration guide](docker/REST-API-INTEGRATION.md) — complete upload/run workflow, request/response examples and a shell client.
 
 Conversation workspace (design, decisions, evidence): [misc/conversations/docker/diffmagic-docker/](misc/conversations/docker/diffmagic-docker/).
 
