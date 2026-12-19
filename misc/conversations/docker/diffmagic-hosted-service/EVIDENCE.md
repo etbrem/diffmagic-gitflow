@@ -492,3 +492,13 @@ This acceptance is not remediation, proof of production safety, or deployment ap
 ### Next evidence gate
 
 No test is marked passed by this planning entry. The next entry must record the source inventory and first executable A3 validation at an exact commit, with command, exit status, relevant test names/assertions, Python/MCP versions, skips and evidence classification.
+
+
+### E-014 source-inventory addendum — manual upload contract
+
+- Inspected the complete REST handler route dispatch in `docker/serve.py`: `POST` accepts only `/api/runs` (apart from MCP proxying), parses JSON and invokes repository-based `ApiService.start_run`. No multipart or ZIP upload route exists.
+- Inspected `RunQueue.enqueue`: its inputs are repository URL and commit/ref values; there is no uploaded LHS/RHS tree input.
+- Inspected `docker/entrypoint.sh` run argument parsing: current `cmd_run` accepts a GitHub repository and before/after revisions; it does not implement the older design-note `--lhs/--rhs` form.
+- `app/artifact-proof.html` downloads and inspects a GitHub Actions artifact ZIP. It is not an anonymous source-upload workflow.
+- **Conclusion:** the requested manual LHS/RHS ZIP workflow is not present in the accepted A2 hosted-service implementation. A3 must not claim it verified. Do not introduce a new upload endpoint/platform without a narrow owner scope decision. Other A3 workstreams may proceed.
+- This is static source inspection only; no runtime test was run.
