@@ -16,6 +16,7 @@ mkdir -p "$WORKSPACE_ROOT" "$STUB_SCRIPTS" "$DIFFMAGIC_ROOT/diffmagic/diffmagicm
 
 install -m 0644 "$ROOT/scripts/diffmagic-pipeline.sh" "$STUB_SCRIPTS/"
 install -m 0644 "$ROOT/scripts/stage-diffmagic-artifact.sh" "$STUB_SCRIPTS/"
+install -m 0644 "$ROOT/scripts/diffmagic-directory-lock.sh" "$STUB_SCRIPTS/"
 
 cat >"$STUB_SCRIPTS/materialize-public-git.py" <<'PY'
 #!/usr/bin/env python3
@@ -113,13 +114,25 @@ zip_count="$(find "$OUT_DIR" -maxdepth 1 -name '*.zip' | wc -l | tr -d ' ')"
 
 OUT2="$WORK/out-live"
 mkdir -p "$OUT2"
-install -m 0755 "$STUB_SCRIPTS/materialize-public-git-slow.py" "$STUB_SCRIPTS/materialize-public-git.py"
+HELD_NOTIFY="$WORK/holder-out-lock-held"
+rm -f "$HELD_NOTIFY"
+export DIFFMAGIC_RUN_OUT_LOCK_HELD_NOTIFY="$HELD_NOTIFY"
 (
   bash "$ENTRYPOINT" run acme/demo aaa1111 bbb2222 --out "$OUT2" --prefix holder \
     >"$WORK/holder.log" 2>&1
 ) &
 holder_pid=$!
-sleep 0.5
+for _ in $(seq 1 300); do
+  [[ -f "$HELD_NOTIFY" && -f "$OUT2/.diffmagic-run.lock/owner" ]] && break
+  sleep 0.02
+done
+[[ -f "$HELD_NOTIFY" ]] || {
+  echo "FAIL: holder never signaled output-lock acquisition"
+  kill "$holder_pid" 2>/dev/null || true
+  wait "$holder_pid" 2>/dev/null || true
+  cat "$WORK/holder.log"
+  exit 1
+}
 set +e
 bash "$ENTRYPOINT" run acme/demo ccc3333 ddd4444 --out "$OUT2" --prefix challenger \
   >"$WORK/challenger.log" 2>&1
@@ -137,6 +150,30 @@ if find "$OUT2" -maxdepth 1 -type d -name 'challenger-*' | grep -q .; then
   echo "FAIL: challenger left partial artifact tree"
   exit 1
 fi
+zip_path="$(find "$OUT2" -maxdepth 1 -name 'holder-*.zip' | head -n1)"
+[[ -n "$zip_path" ]] || { echo "FAIL: holder zip missing"; exit 1; }
+unzip -t "$zip_path" >/dev/null
+
+OUT_FAIL="$WORK/out-fail-lock"
+mkdir -p "$OUT_FAIL"
+set +e
+DIFFMAGIC_RUN_FAIL_AFTER_OUT_LOCK=1 \
+  bash "$ENTRYPOINT" run acme/demo eeEEee ffFFff --out "$OUT_FAIL" --prefix fail-lock \
+  >"$WORK/fail-lock.log" 2>&1
+fail_rc=$?
+set -e
+unset DIFFMAGIC_RUN_FAIL_AFTER_OUT_LOCK
+[[ "$fail_rc" -ne 0 ]] || { echo "FAIL: expected failure after lock hook"; exit 1; }
+[[ ! -d "$OUT_FAIL/.diffmagic-run.lock" ]] || {
+  echo "FAIL: output lock left behind after fail-after-lock"
+  exit 1
+}
+rc="$(run_entrypoint "$OUT_FAIL" "recover-after-fail-lock")"
+[[ "$rc" -eq 0 ]] || {
+  echo "FAIL: expected recovery run success, rc=$rc"
+  cat "$WORK/recover-after-fail-lock.log"
+  exit 1
+}
 
 install -m 0755 "$STUB_SCRIPTS/materialize-public-git.py.bak" "$STUB_SCRIPTS/materialize-public-git.py"
 

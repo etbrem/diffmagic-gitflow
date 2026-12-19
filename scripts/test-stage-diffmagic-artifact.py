@@ -255,13 +255,19 @@ def main() -> None:
         assert holder_proc.returncode == 0, holder_stderr
         assert not init_lock.exists()
 
-        results: list[tuple[subprocess.CompletedProcess, dict]] = []
+        published_final = race_parent / race_name
+        if init_lock.exists():
+            shutil.rmtree(init_lock)
+        if published_final.exists():
+            shutil.rmtree(published_final)
+
+        results: list[tuple[str, subprocess.CompletedProcess, dict]] = []
 
         def race_worker(label: str) -> None:
             proc, _, outputs = run_helper(
                 base, files, label=label, prefix=race_prefix, stage_parent=race_parent,
             )
-            results.append((proc, outputs))
+            results.append((label, proc, outputs))
 
         threads = [threading.Thread(target=race_worker, args=(f"race{i}",)) for i in range(2)]
         for thread in threads:
@@ -269,8 +275,8 @@ def main() -> None:
         for thread in threads:
             thread.join()
         assert len(results) == 2
-        for proc, outputs in results:
-            assert proc.returncode == 0, proc.stderr
+        for label, proc, outputs in results:
+            assert proc.returncode == 0, (label, proc.stderr or proc.stdout)
             assert outputs["artifact_name"] == race_name
             assert Path(outputs["artifact_path"]).joinpath("manifest.json").is_file()
 

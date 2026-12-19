@@ -1,6 +1,8 @@
 #!/usr/bin/env bash
 # Validate and stage only the seven supported Diffmagic outputs.
 set -euo pipefail
+# shellcheck source=diffmagic-directory-lock.sh
+source "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/diffmagic-directory-lock.sh"
 : "${FILES_DIR:?FILES_DIR is required}"
 : "${PROVENANCE_FILE:?PROVENANCE_FILE is required}"
 if [[ -z "${GITHUB_OUTPUT:-}" ]]; then
@@ -78,61 +80,33 @@ PY
 staging_lock="$staging_parent/.lock-$artifact_name"
 LOCK_WAIT_MAX_SEC="${DIFFMAGIC_STAGING_LOCK_WAIT_SEC:-120}"
 LOCK_STALE_SEC="${DIFFMAGIC_STAGING_LOCK_STALE_SEC:-60}"
+STAGING_LOCK_INIT_GRACE_SEC="${DIFFMAGIC_STAGING_LOCK_INIT_GRACE_SEC:-30}"
+export DIFFMAGIC_DIR_LOCK_INIT_GRACE_SEC="$STAGING_LOCK_INIT_GRACE_SEC"
+DIFFMAGIC_DIR_LOCK_PATH="$staging_lock"
+STAGING_LOCK_HELD_TOKEN=""
 
 release_staging_lock() {
-  rm -rf "$staging_lock" 2>/dev/null || true
-}
-
-staging_lock_owner_alive() {
-  local owner_pid=""
-  [[ -f "$staging_lock/pid" ]] || return 1
-  owner_pid="$(<"$staging_lock/pid")"
-  [[ -n "$owner_pid" ]] && kill -0 "$owner_pid" 2>/dev/null
-}
-
-staging_lock_is_stale() {
-  [[ -d "$staging_lock" ]] || return 1
-  if staging_lock_owner_alive; then
-    return 1
-  fi
-  # A lock directory without started_epoch is a new owner still installing metadata.
-  if [[ ! -f "$staging_lock/started_epoch" ]]; then
-    return 1
-  fi
-  if [[ -f "$staging_lock/ready" ]]; then
-    rm -rf "$staging_lock"
-    return 0
-  fi
-  local born="" age=0
-  born="$(<"$staging_lock/started_epoch")"
-  [[ -n "$born" ]] || return 1
-  age=$(( $(date +%s) - born ))
-  [[ "$age" -ge "$LOCK_STALE_SEC" ]] || return 1
-  rm -rf "$staging_lock"
-  return 0
-}
-
-finish_staging_lock_init() {
-  if [[ -n "${DIFFMAGIC_STAGING_LOCK_INIT_PAUSE_FILE:-}" ]]; then
-    touch "${DIFFMAGIC_STAGING_LOCK_INIT_PAUSE_FILE}.owner-ready"
-    while [[ -f "${DIFFMAGIC_STAGING_LOCK_INIT_PAUSE_FILE}" ]]; do
-      sleep 0.01
-    done
-  fi
-  touch "$staging_lock/ready"
+  diffmagic_dir_lock_release_owned "$staging_lock" "$STAGING_LOCK_HELD_TOKEN"
+  STAGING_LOCK_HELD_TOKEN=""
 }
 
 try_acquire_staging_lock() {
   if [[ -f "$final_path/manifest.json" ]]; then
     return 2
   fi
-  if ! mkdir "$staging_lock" 2>/dev/null; then
-    staging_lock_is_stale || return 1
-    mkdir "$staging_lock" 2>/dev/null || return 1
+  DIFFMAGIC_DIR_LOCK_INIT_PAUSE_FILE="${DIFFMAGIC_STAGING_LOCK_INIT_PAUSE_FILE:-}"
+  if ! diffmagic_dir_lock_try_acquire "$staging_lock" "$LOCK_STALE_SEC" "$STAGING_LOCK_INIT_GRACE_SEC"; then
+    return 1
   fi
-  date +%s >"$staging_lock/started_epoch"
-  printf '%s\n' "$$" >"$staging_lock/pid"
-  finish_staging_lock_init
+  STAGING_LOCK_HELD_TOKEN="$DIFFMAGIC_DIR_LOCK_TOKEN"
+  if [[ -n "${DIFFMAGIC_STAGING_LOCK_MKDIR_PAUSE_FILE:-}" ]]; then
+    touch "${DIFFMAGIC_STAGING_LOCK_MKDIR_PAUSE_FILE}.owner-ready"
+    while [[ -f "${DIFFMAGIC_STAGING_LOCK_MKDIR_PAUSE_FILE}" ]]; do
+      sleep 0.01
+    done
+  fi
+  diffmagic_dir_lock_write_owner_metadata "$staging_lock"
+  diffmagic_dir_lock_finish_init "$staging_lock"
   return 0
 }
 
@@ -156,8 +130,10 @@ else
       artifact_path="$final_path"
       break
     fi
+    set +e
     try_acquire_staging_lock
     acq=$?
+    set -e
     if [[ "$acq" -eq 2 ]]; then
       artifact_path="$final_path"
       break
