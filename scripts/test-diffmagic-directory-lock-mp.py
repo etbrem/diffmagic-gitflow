@@ -56,6 +56,14 @@ def _managed_bash_snippet(body: str, *, env: dict | None = None, timeout: float 
         with _ACTIVE_PROCESSES_LOCK:
             _ACTIVE_PROCESSES.discard(proc)
 
+def _tracked_popen(*args, **kwargs) -> subprocess.Popen[str]:
+    """Register standalone holders so the test runner can always terminate/reap them."""
+    kwargs.setdefault("start_new_session", True)
+    proc = subprocess.Popen(*args, **kwargs)
+    with _ACTIVE_PROCESSES_LOCK:
+        _ACTIVE_PROCESSES.add(proc)
+    return proc
+
 def _terminate_managed_processes() -> None:
     with _ACTIVE_PROCESSES_LOCK:
         processes = list(_ACTIVE_PROCESSES)
@@ -114,7 +122,7 @@ def test_pause_after_acquire_longer_than_legacy_grace() -> None:
         lock_file = Path(tmp) / "out.flock"
         acquired = Path(tmp) / "acquired"
         release = Path(tmp) / "release"
-        holder = subprocess.Popen(
+        holder = _tracked_popen(
             [
                 "bash",
                 "-c",
@@ -229,7 +237,6 @@ def test_owner_death_releases_flock() -> None:
                 f'set -euo pipefail; source "{LIB}"; lf="{lock_file}"; alive="{alive}"; '
                 "diffmagic_flock_open_fd \"$lf\" 8; flock -n 8 || exit 1; touch \"$alive\"; sleep 120",
             ],
-            preexec_fn=os.setsid,
         )
         for _ in range(100):
             if alive.is_file():
@@ -269,7 +276,7 @@ flock -u 8
 exec 8>&-
 touch "{released}"
 '''
-        a = subprocess.Popen(["bash", "-c", script_a])
+        a = _tracked_popen(["bash", "-c", script_a])
         race_n = 4
         race_tmp = Path(tmp)
         race_all_attempted = race_tmp / "race-all-attempted"
@@ -391,13 +398,16 @@ exit 0
 
 
 def main() -> None:
-    test_pause_after_acquire_longer_than_legacy_grace()
-    test_simultaneous_acquire_one_winner()
-    test_owner_death_releases_flock()
-    test_barrier_no_steal_then_single_successor()
-    test_lock_path_metacharacters_are_not_executed()
-    test_legacy_dir_rejected_without_modify()
-    print("diffmagic flock multiprocess tests passed")
+    try:
+        test_pause_after_acquire_longer_than_legacy_grace()
+        test_simultaneous_acquire_one_winner()
+        test_owner_death_releases_flock()
+        test_barrier_no_steal_then_single_successor()
+        test_lock_path_metacharacters_are_not_executed()
+        test_legacy_dir_rejected_without_modify()
+        print("diffmagic flock multiprocess tests passed")
+    finally:
+        _terminate_managed_processes()
 
 
 if __name__ == "__main__":
