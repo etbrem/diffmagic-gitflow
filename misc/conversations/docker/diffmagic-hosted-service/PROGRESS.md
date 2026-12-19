@@ -54,12 +54,13 @@
 - [x] Source fallback: no server token in `multi`; trusted-host + no-redirect policy for `public_only` fetches.
 - [x] Principal-scoped dedupe; local/operator regressions preserved in test suites.
 - [x] Executable validation recorded in E-012 (17 script suites; real `git` subprocess tests in `test-git-security.py`).
-- [ ] Independent cumulative A2 security review (next gate). Owner acceptance not requested.
+- [x] Independent cumulative A2 security review completed; two residual limitations recorded in E-013 and the design constraints.
+- [ ] Explicit owner decision on A2 acceptance, acknowledging the E-013 limitations. A2 is not accepted until this is recorded.
 
 ## Next actions
-1. Independent reviewer: line-by-line cumulative diff from `eca239034d6e2e79d1bccf14de1b60c977f1cba9`, focusing on any remaining subprocess/HTTP paths not covered by E-012.
-2. Optional: live-network multi-mode clone smoke (out of current evidence scope).
-3. A3 (LIN-23) remains blocked until A2 review and owner acceptance.
+1. Owner: decide whether to accept A2 with the two documented E-013 limitations.
+2. If accepted, begin A3 (LIN-23) as a separate, explicitly scoped security-integration and regression-verification phase; do not fold A3 work into A2.
+3. Keep live-network multi-mode clone smoke and Docker rebuild/deployment as separately authorized verification/operations; neither is implied by A2 acceptance.
 
 ## Gates
 - No cross-principal run/result/source/artifact/MCP disclosure.
