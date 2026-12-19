@@ -546,7 +546,8 @@ Cumulative suite (same venv): `test-access-policy.py`, `test-repo-admission.py`,
 | Branch | `etbrem3/lin-23-phase-a3-security-integration-and-regression` |
 | Base | accepted A2 `6b3b5043ed26601ab980bb7ec938022355cdb2de` (ancestor verified) |
 | Environment | Python **3.12.3**; venv `/tmp/dm-venv`; **mcp==1.30.0** |
-| Independent review | **Not performed** — gate open; see `A3_CUMULATIVE_REVIEW.md` |
+| Verified HEAD | `2effe74a8188d98eb288acf4f888926067f3a7b0` |
+| Independent review | **Not performed in this session** — gate open; see `A3_CUMULATIVE_REVIEW.md` |
 
 ### Corrections
 
@@ -564,3 +565,16 @@ Machine-readable run log: `/opt/cursor/artifacts/a3-validation-transcript.txt` (
 - Live GitHub, Docker, full pipeline E2E: not run.
 - Manual ZIP: blocked.
 - E-013 limitations: unchanged and visible.
+
+## E-017 — Independent cumulative security review (separate agent)
+
+| Field | Value |
+|---|---|
+| Date | 2026-12-19 |
+| Reviewer agent | `bc-6f88fab6-b9f9-5fa5-9102-01b47a18cc89` (not implementation agent `bc-c7d23ba7`) |
+| Reviewed HEAD | `2effe74a8188d98eb288acf4f888926067f3a7b0` |
+| Diff base | accepted A2 `6b3b5043ed26601ab980bb7ec938022355cdb2de` |
+| Scope | Full cumulative diff A2→HEAD (tests/docs only; no `docker/` production changes) |
+| Reviewer re-ran at HEAD | `scripts/test-a3-integration.py`, `scripts/test-git-security.py` — exit 0 |
+| Result | No high/critical new defects in diff; E-013 residuals unchanged; findings low/info (worker log vs pipeline API sanitization gap, legacy REST `files/` test gap, E-015 wording). Full report: independent agent turn on `bc-6f88fab6-b9f9-5fa5-9102-01b47a18cc89`. |
+| LIN-23 complete? | Reviewer: **no** — live GitHub, full pipeline E2E, manual ZIP remain open/blocked by plan |
