@@ -168,6 +168,8 @@ class UploadPathRegistry:
         end = len(parts) if include_leaf else max(0, len(parts) - 1)
         for index in range(end):
             prefix = "/".join(parts[: index + 1])
+            if prefix in self._seen_files:
+                raise UploadError(400, "file/directory path collision")
             if prefix in self._seen_exact:
                 continue
             self._claim_path(prefix)

@@ -83,6 +83,7 @@ fi
 export DIFFMAGIC_HOME DIFFMAGIC_ROOT DIFFMAGIC_SCRIPTS_DIR="$STUB_SCRIPTS" DIFFMAGIC_PRIV_DROP=1
 export DIFFMAGIC_REPO_CACHE="$WORK/cache/repos"
 export MAVEN_HOME="$DIFFMAGIC_ROOT/runtime/apache-maven-3.8.7"
+export PYTHONPATH="$ROOT/docker${PYTHONPATH:+:$PYTHONPATH}"
 export PATH="$STUB_BIN:$MAVEN_HOME/bin:$PATH"
 
 fail() { echo "FAIL: $*" >&2; exit 1; }

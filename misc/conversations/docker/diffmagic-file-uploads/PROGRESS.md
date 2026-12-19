@@ -24,6 +24,7 @@
 - **DONE 2026-12-19:** `diffmagic run-upload` CLI adapter implemented in `docker/entrypoint.sh` and offline-tested by `scripts/test-entrypoint-run-upload.sh` (E-021); repository `cmd_run` refactored onto shared lifecycle helpers with parity verified by `scripts/test-entrypoint-out-collision.sh`. Commit `90c9657` was the prior docs commit; this work adds the adapter.
 - **APPROVED 2026-12-19:** D-016 Approach 1 (intent-preserving rewrite of the A3 inventory guard) — E-020.
 - **DONE 2026-12-19 (offline):** Phase 1 upload primitives (`docker/upload_sessions.py`, D-017 implemented), Phase 2 staged `/api/uploads` routes, and Phase 3 queue/source integration (`enqueue_upload`, `run-upload` execution, upload source retrieval, upload-aware viewer labels) with the D-016 guard rewrite. Tests: `scripts/test-upload-sessions.py`, `test-upload-api.py`, `test-run-queue.py` (E-022, D-018).
+- **DONE 2026-12-20 (offline):** Final remediation: `UploadPathRegistry` accepts nested explicit ZIP directories and implicit parents while still rejecting duplicate explicit directories, file/directory collisions and case-fold collisions; regression tests in `scripts/test-upload-sessions.py`; `/api/uploads` documented in `docker/API.md` and `docker/README.md`; the run-upload test harness exports `PYTHONPATH` so it can import `upload_tree_digest`.
 - **PENDING:** Phase 3 end-to-end exit gate (a real uploaded-source run producing the ordinary report) needs a builder/cloud agent; Phase 4 UI and Phase 5 security review not started.
 
 ## Immediate next actions

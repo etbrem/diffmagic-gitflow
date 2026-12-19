@@ -816,6 +816,60 @@ def test_duplicate_explicit_directory_entries() -> None:
         expect_error(400, store.finalize, upload_id, LOCAL, fake_enqueue([]))
 
 
+def test_nested_explicit_directory_entries_with_file() -> None:
+    with tempfile.TemporaryDirectory() as temp:
+        store = UploadStore(Path(temp), make_config(), UploadLimits(max_active_sessions=20))
+        upload_id = create(store, modes=("archive", "files"))
+        archive = make_zip([("pkg/", b""), ("pkg/sub/", b""), ("pkg/sub/A.java", b"x")])
+        store.write_archive(upload_id, "lhs", io.BytesIO(archive), len(archive), LOCAL)
+        store.write_file(upload_id, "rhs", "ok.txt", io.BytesIO(b"ok"), 2, LOCAL)
+        calls: list = []
+        store.finalize(upload_id, LOCAL, fake_enqueue(calls))
+        assert len(calls) == 1
+        assert (store.root / upload_id / "extracted" / "lhs" / "pkg" / "sub" / "A.java").read_bytes() == b"x"
+
+
+def test_explicit_parent_directory_after_file_entry() -> None:
+    with tempfile.TemporaryDirectory() as temp:
+        store = UploadStore(Path(temp), make_config(), UploadLimits(max_active_sessions=20))
+        upload_id = create(store, modes=("archive", "files"))
+        archive = make_zip([("pkg/sub/A.java", b"x"), ("pkg/", b""), ("pkg/sub/", b"")])
+        store.write_archive(upload_id, "lhs", io.BytesIO(archive), len(archive), LOCAL)
+        store.write_file(upload_id, "rhs", "ok.txt", io.BytesIO(b"ok"), 2, LOCAL)
+        calls: list = []
+        store.finalize(upload_id, LOCAL, fake_enqueue(calls))
+        assert len(calls) == 1
+
+
+def test_file_directory_collision_archive() -> None:
+    for entries in (
+        [("a", b"x"), ("a/b", b"y")],
+        [("a/b", b"y"), ("a", b"x")],
+        [("a/", b""), ("a", b"x")],
+        [("a", b"x"), ("a/", b"")],
+    ):
+        with tempfile.TemporaryDirectory() as temp:
+            store = UploadStore(Path(temp), make_config(), UploadLimits(max_active_sessions=20))
+            upload_id = create(store, modes=("archive", "files"))
+            archive = make_zip(entries)
+            store.write_archive(upload_id, "lhs", io.BytesIO(archive), len(archive), LOCAL)
+            store.write_file(upload_id, "rhs", "ok.txt", io.BytesIO(b"ok"), 2, LOCAL)
+            expect_error(400, store.finalize, upload_id, LOCAL, fake_enqueue([]))
+
+
+def test_file_mode_nested_paths_still_work() -> None:
+    with tempfile.TemporaryDirectory() as temp:
+        store = UploadStore(Path(temp), make_config())
+        upload_id = create(store)
+        store.write_file(upload_id, "lhs", "pkg/sub/A.java", io.BytesIO(b"l"), 1, LOCAL)
+        store.write_file(upload_id, "lhs", "pkg/other/B.java", io.BytesIO(b"m"), 1, LOCAL)
+        store.write_file(upload_id, "rhs", "pkg/sub/A.java", io.BytesIO(b"r"), 1, LOCAL)
+        store.write_file(upload_id, "rhs", "pkg/other/B.java", io.BytesIO(b"n"), 1, LOCAL)
+        calls: list = []
+        store.finalize(upload_id, LOCAL, fake_enqueue(calls))
+        assert len(calls) == 1
+
+
 def test_unsupported_archive_compression_returns_400() -> None:
     with tempfile.TemporaryDirectory() as temp:
         store = UploadStore(Path(temp), make_config(), UploadLimits(max_active_sessions=20))
@@ -894,6 +948,10 @@ def main() -> None:
     test_archive_respects_max_files()
     test_max_path_depth_rejected_files_and_archive()
     test_duplicate_explicit_directory_entries()
+    test_nested_explicit_directory_entries_with_file()
+    test_explicit_parent_directory_after_file_entry()
+    test_file_directory_collision_archive()
+    test_file_mode_nested_paths_still_work()
     test_unsupported_archive_compression_returns_400()
     test_max_request_bytes_enforced_on_put()
     test_tree_digest_equals_production_run_upload_and_session_metadata()
