@@ -33,43 +33,24 @@ env -u INSTRUMENTATION -u DIFFMAGIC_INSTRUMENTATION \
   bash "$apply" --require-ready --tree java="$tmp/java" --tree difftastic="$tmp/difftastic"
 grep -q 'filesBaseDir()' "$tmp/java/diffmagicmaven/src/main/java/Main.java"
 
-java_probe="$tmp/FilesDirProbe.java"
-cat >"$java_probe" <<'JAVA'
-import java.io.File;
-
-public class FilesDirProbe {
-    static String filesBaseDir() {
-        String fromEnv = System.getenv("DIFFMAGIC_FILES_DIR");
-        if (fromEnv == null || fromEnv.isEmpty()) {
-            fromEnv = System.getenv("FILES_DIR");
-        }
-        if (fromEnv != null && !fromEnv.isEmpty()) {
-            String path = new File(fromEnv).getAbsolutePath();
-            return path.endsWith(File.separator) ? path : path + File.separator;
-        }
-        return "legacy" + File.separator;
-    }
-    public static void main(String[] args) {
-        if ("expect-legacy".equals(args[0])) {
-            String base = filesBaseDir();
-            if (!base.equals("legacy" + File.separator)) {
-                throw new IllegalStateException("unexpected legacy base: " + base);
-            }
-            return;
-        }
-        String expected = System.getenv("FILES_DIR");
-        String base = filesBaseDir();
-        if (expected == null || !base.contains(new File(expected).getAbsolutePath())) {
-            throw new IllegalStateException("unexpected base: " + base + " expected " + expected);
-        }
-    }
-}
-JAVA
-javac "$java_probe"
+echo "Compiling patched Java consumer (mvn compile only)..."
+(
+  cd "$tmp/java/diffmagicmaven"
+  mvn -B -q -DskipTests compile dependency:build-classpath -Dmdep.outputFile="$tmp/java-cp.txt"
+)
+java_mvn="$tmp/java/diffmagicmaven"
+java_cp="$java_mvn/target/classes:$(tr -d '\n' <"$tmp/java-cp.txt")"
+mkdir -p "$tmp/java-probe-classes"
+javac -cp "$java_cp" "$here/MainFilesBaseProbe.java" -d "$tmp/java-probe-classes"
 java_files="$(mktemp -d)"
 FILES_DIR="$java_files" DIFFMAGIC_FILES_DIR="$java_files" \
-  java -cp "$tmp" FilesDirProbe "$java_files"
-env -u FILES_DIR -u DIFFMAGIC_FILES_DIR java -cp "$tmp" FilesDirProbe expect-legacy
+  java -cp "$tmp/java-probe-classes:$java_cp" MainFilesBaseProbe "$java_files"
+mkdir -p "$tmp/difftastic/Files/lhs" "$tmp/difftastic/Files/rhs"
+(
+  cd "$tmp/java/diffmagicmaven"
+  env -u FILES_DIR -u DIFFMAGIC_FILES_DIR \
+    java -cp "$tmp/java-probe-classes:$java_cp" MainFilesBaseProbe expect-legacy
+)
 
 # --- Python consumers: per-run FILES_DIR -------------------------------------
 py_files="$(mktemp -d)"
@@ -165,38 +146,38 @@ env -u FILES_DIR -u DIFFMAGIC_FILES_DIR DIFFMAGIC_INSTRUMENTATION=0 \
   bash -c "cd '$legacy_shell' && bash diffmagic.sh"
 grep -q 'fake-diff' "$legacy_shell/Files/result.txt"
 
-# --- Rust helper (compile tiny harness against patched main.rs logic) --------
+# --- Rust consumer: diffmagic_files_json excerpt from patched src/main.rs ------
 rust_files="$(mktemp -d)"
-printf '[123]\n' >"$rust_files/lhs.json"
-printf '[456]\n' >"$rust_files/rhs.json"
-export FILES_DIR="$rust_files" DIFFMAGIC_FILES_DIR="$rust_files"
+printf '[env-lhs]\n' >"$rust_files/lhs.json"
 rustc_test="$tmp/rust_path_probe.rs"
-cat >"$rustc_test" <<'RS'
-fn diffmagic_files_json(name: &str) -> String {
-    use std::path::PathBuf;
-    let base = std::env::var("DIFFMAGIC_FILES_DIR")
-        .or_else(|_| std::env::var("FILES_DIR"))
-        .unwrap_or_else(|_| "/mnt/c/Users/Bitroix/Desktop/Technion/Diff/difftastic/Files".to_string());
-    let mut path = PathBuf::from(base);
-    path.push(name);
-    path.to_string_lossy().into_owned()
-}
+{
+  sed -n '/^fn diffmagic_files_json/,/^}/p' "$tmp/difftastic/src/main.rs"
+  cat <<'RS'
+
 fn main() {
     let mode = std::env::args().nth(1).unwrap_or_default();
     if mode == "expect-default" {
         let p = diffmagic_files_json("lhs.json");
         if !p.contains("Technion/Diff/difftastic/Files") {
-            std::process::exit(1);
+            std::process::exit(2);
         }
         return;
     }
     let p = diffmagic_files_json("lhs.json");
-    assert!(p.ends_with("lhs.json"));
-    let body = std::fs::read_to_string(&p).expect("read lhs");
-    assert!(body.contains('['));
+    if !p.ends_with("lhs.json") {
+        eprintln!("bad path {p}");
+        std::process::exit(3);
+    }
+    let body = std::fs::read_to_string(&p).expect("read lhs.json");
+    if !body.contains("env-lhs") {
+        eprintln!("unexpected lhs body {body}");
+        std::process::exit(4);
+    }
 }
 RS
+} >"$rustc_test"
 rustc -O "$rustc_test" -o "$tmp/rust_path_probe"
+export FILES_DIR="$rust_files" DIFFMAGIC_FILES_DIR="$rust_files"
 "$tmp/rust_path_probe"
 
 env -u FILES_DIR -u DIFFMAGIC_FILES_DIR "$tmp/rust_path_probe" expect-default

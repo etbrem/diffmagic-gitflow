@@ -1,8 +1,8 @@
 # LIN-19 — Phase 1 filesystem isolation (multi-run pipeline)
 
-**Status:** remediation on `etbrem3/lin-19-multi-run-pipeline` after independent review (queue concurrency still deferred).
+**Status:** follow-up on `etbrem3/lin-19-multi-run-pipeline` (queue concurrency still deferred).
 
-**Remediation agent:** https://cursor.com/agents/bc-e1ae1cd4-0802-5d29-a6d7-0270422b2fb6 (Composer 2.5 Standard, cloudenv).
+**Follow-up agent (this pass):** Composer 2.5 Standard cloud agent on HEAD `47ec6b98` → follow-up commit (artifact lock ownership, real consumer path tests, real entrypoint collision test).
 
 ## Problem
 
@@ -24,17 +24,18 @@ P-007/P-008 keep **env-first** paths with legacy fallbacks unchanged from the im
 
 - Python `_dm_files_base()` with `FILES_DIR` set and with both env vars unset (legacy `../difftastic/Files` layout).
 - Patched `diffmagic.sh` with a stub `difft` into a private `FILES_DIR` and with legacy `$BASE_PATH/Files`.
-- A small Java `FilesDirProbe` mirroring `Main.filesBaseDir()` (env + legacy) and a Rust harness mirroring `diffmagic_files_json()` env + Technion default path.
+- **Java:** `mvn -DskipTests compile` on the patched pinned tree, then `instrumentation/tests/MainFilesBaseProbe.java` calling the real private `Main.filesBaseDir()` via reflection (env + legacy `../../difftastic/Files` layout).
+- **Rust:** `sed` excerpt of `fn diffmagic_files_json` from patched `src/main.rs` compiled with `rustc` (not a reimplemented probe); env + Technion default path.
 
-**Note:** Full `mvn exec:java` on patched `Main.java` is not run in this milestone (heavy JDT toolchain); Java coverage is apply-patches plus the `filesBaseDir()` probe.
+**Note:** Full `mvn exec:java` / Difftastic binary syntax path is still not exercised here; path **selection** is what these tests cover.
 
 ## Staging lock (identical inputs, same `STAGING_PARENT`)
 
-`stage-diffmagic-artifact.sh` builds in a private temp dir, then publishes under `.lock-<artifact_name>/` with `pid` + `started_epoch`. Waiters steal **stale** locks (dead owner or age > `DIFFMAGIC_STAGING_LOCK_STALE_SEC`, default 60s) and time out after `DIFFMAGIC_STAGING_LOCK_WAIT_SEC` (default 120s). Release uses `rm -rf` on the lock directory so pid metadata cannot leave a stuck mutex.
+`stage-diffmagic-artifact.sh` builds in a private temp dir, then publishes under `.lock-<artifact_name>/` using an **ownership** sequence: `mkdir` → `started_epoch` + `pid` → optional test pause (`DIFFMAGIC_STAGING_LOCK_INIT_PAUSE_FILE`) → `ready`. A directory without `started_epoch` is never classified stale (fixes new-lock steal). Waiters steal only when the owner PID is dead and either `ready` is present or initialization age ≥ `DIFFMAGIC_STAGING_LOCK_STALE_SEC` (default 60s). Time out after `DIFFMAGIC_STAGING_LOCK_WAIT_SEC` (default 120s). Release uses `rm -rf` on the lock directory.
 
 ## Docker `run` output directory collision
 
-`cmd_run` acquires `$out/.diffmagic-run.lock` (mkdir) before materialize/package. A second concurrent `diffmagic run --out DIR` exits with a clear diagnostic. Workspace roots use `mktemp -d "$WORKSPACE_ROOT/run.XXXXXX"` instead of `run-$$` + `mkdir -p`.
+`cmd_run` acquires `$out/.diffmagic-run.lock` with the same `started_epoch` / `pid` / `ready` ownership metadata as staging locks. A second concurrent `diffmagic run --out DIR` fails closed while the owner lives; **stale** locks (dead PID, `ready` set or init age ≥ `DIFFMAGIC_RUN_OUT_LOCK_STALE_SEC`, default 3600s) are removed and the run proceeds. Workspace roots use `mktemp -d "$WORKSPACE_ROOT/run.XXXXXX"`.
 
 ## Global symlinks
 
@@ -44,17 +45,17 @@ P-007/P-008 keep **env-first** paths with legacy fallbacks unchanged from the im
 
 `docker/run_queue.py` remains **serial**. No queue concurrency in this remediation.
 
-## Evidence (executed on remediation VM, no Docker rebuild)
+## Evidence (executed on follow-up VM, no Docker rebuild)
 
-| Command | Exit |
-| --- | ---: |
-| `bash scripts/test-pipeline-filesystem-isolation.sh` | 0 |
-| `bash scripts/test-entrypoint-out-collision.sh` | 0 |
-| `python3 scripts/test-stage-diffmagic-artifact.py` | 0 |
-| `bash instrumentation/tests/test-patch-tooling.sh` | 0 |
-| `bash instrumentation/tests/test-p007-consumer-paths.sh` | 0 |
-| `bash scripts/test-diffmagic-pipeline-offline.sh` | 0 |
-| `python3 instrumentation/scripts/validate-patches.py --manifest instrumentation/manifest.json --patches-root instrumentation --require-ready` | 0 |
+| Command | Exit | Notes |
+| --- | ---: | --- |
+| `python3 scripts/test-stage-diffmagic-artifact.py` | 0 | Includes paused init + challenger timeout (no steal) |
+| `bash scripts/test-entrypoint-out-collision.sh` | 0 | Real `docker/entrypoint.sh`; stub materialize/mvn only |
+| `bash instrumentation/tests/test-p007-consumer-paths.sh` | 0 | Fresh pinned clones; `mvn compile` + `rustc` on patched sources |
+| `bash scripts/test-pipeline-filesystem-isolation.sh` | 0 | Unchanged overlap scenario |
+| `bash scripts/test-diffmagic-pipeline-offline.sh` | 0 | |
+| `bash instrumentation/tests/test-patch-tooling.sh` | 0 | |
+| `python3 instrumentation/scripts/validate-patches.py --manifest instrumentation/manifest.json --patches-root instrumentation --require-ready` | 0 | P-001–P-008 ready |
 
 ### Acceptance gaps closed
 
@@ -62,8 +63,8 @@ P-007/P-008 keep **env-first** paths with legacy fallbacks unchanged from the im
 | --- | --- |
 | A. Overlap + failure isolation | Scenario 1: barrier-proved overlap; scenario 2: failing run cleanup while sibling blocked at mvn, sentinels intact, sibling completes. |
 | B. Consumer path propagation | `test-p007-consumer-paths.sh` on fresh pinned clones + legacy fallback tests. |
-| C. Staging lock / crash | Stale lock steal + wait timeout; tests for stale recovery and concurrent identical-input staging. |
-| D. `--out` collision | mkdir lock in `entrypoint.sh` + `test-entrypoint-out-collision.sh`. |
+| C. Staging lock / crash | Ownership + `ready`; paused-init simultaneous acquisition test; stale recovery; concurrent identical-input staging. |
+| D. `--out` collision | Live lock deny + stale recovery through real entrypoint; no duplicated lock helper in test. |
 | E. Workspace lifecycle | `mktemp -d` run workspace (narrow). |
 
 ## Limitations (unchanged / explicit)

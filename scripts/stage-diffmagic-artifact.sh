@@ -83,41 +83,57 @@ release_staging_lock() {
   rm -rf "$staging_lock" 2>/dev/null || true
 }
 
+staging_lock_owner_alive() {
+  local owner_pid=""
+  [[ -f "$staging_lock/pid" ]] || return 1
+  owner_pid="$(<"$staging_lock/pid")"
+  [[ -n "$owner_pid" ]] && kill -0 "$owner_pid" 2>/dev/null
+}
+
 staging_lock_is_stale() {
   [[ -d "$staging_lock" ]] || return 1
-  local owner_pid="" born=""
-  if [[ -f "$staging_lock/pid" ]]; then
-    owner_pid="$(<"$staging_lock/pid")"
-    if [[ -n "$owner_pid" ]] && kill -0 "$owner_pid" 2>/dev/null; then
-      return 1
-    fi
+  if staging_lock_owner_alive; then
+    return 1
   fi
-  if [[ -f "$staging_lock/started_epoch" ]]; then
-    born="$(<"$staging_lock/started_epoch")"
-    if [[ -n "$born" ]] && [[ "$(($(date +%s) - born))" -lt "$LOCK_STALE_SEC" ]]; then
-      return 1
-    fi
+  # A lock directory without started_epoch is a new owner still installing metadata.
+  if [[ ! -f "$staging_lock/started_epoch" ]]; then
+    return 1
   fi
+  if [[ -f "$staging_lock/ready" ]]; then
+    rm -rf "$staging_lock"
+    return 0
+  fi
+  local born="" age=0
+  born="$(<"$staging_lock/started_epoch")"
+  [[ -n "$born" ]] || return 1
+  age=$(( $(date +%s) - born ))
+  [[ "$age" -ge "$LOCK_STALE_SEC" ]] || return 1
   rm -rf "$staging_lock"
   return 0
+}
+
+finish_staging_lock_init() {
+  if [[ -n "${DIFFMAGIC_STAGING_LOCK_INIT_PAUSE_FILE:-}" ]]; then
+    touch "${DIFFMAGIC_STAGING_LOCK_INIT_PAUSE_FILE}.owner-ready"
+    while [[ -f "${DIFFMAGIC_STAGING_LOCK_INIT_PAUSE_FILE}" ]]; do
+      sleep 0.01
+    done
+  fi
+  touch "$staging_lock/ready"
 }
 
 try_acquire_staging_lock() {
   if [[ -f "$final_path/manifest.json" ]]; then
     return 2
   fi
-  if mkdir "$staging_lock" 2>/dev/null; then
-    printf '%s\n' "$$" >"$staging_lock/pid"
-    date +%s >"$staging_lock/started_epoch"
-    return 0
+  if ! mkdir "$staging_lock" 2>/dev/null; then
+    staging_lock_is_stale || return 1
+    mkdir "$staging_lock" 2>/dev/null || return 1
   fi
-  staging_lock_is_stale || return 1
-  mkdir "$staging_lock" 2>/dev/null && {
-    printf '%s\n' "$$" >"$staging_lock/pid"
-    date +%s >"$staging_lock/started_epoch"
-    return 0
-  }
-  return 1
+  date +%s >"$staging_lock/started_epoch"
+  printf '%s\n' "$$" >"$staging_lock/pid"
+  finish_staging_lock_init
+  return 0
 }
 
 publish_staged_artifact() {

@@ -174,6 +174,87 @@ def main() -> None:
         assert stale_outputs["artifact_name"] == race_name
         assert Path(stale_outputs["artifact_path"]).joinpath("manifest.json").is_file()
 
+        # Paused initialization must not let a challenger steal a live lock.
+        published_final = race_parent / race_name
+        if published_final.exists():
+            shutil.rmtree(published_final)
+        init_lock = race_parent / f".lock-{race_name}"
+        if init_lock.exists():
+            shutil.rmtree(init_lock)
+        init_pause = base / "init-pause"
+        init_pause.touch()
+        init_inputs = base / "init-holder.inputs.json"
+        init_inputs.write_text(
+            json.dumps({"mode": "directory-pair", "selectors": {}, "statistics": {}}),
+            encoding="utf-8",
+        )
+
+        def paused_helper_env(label: str, wait_sec: str) -> dict:
+            env = os.environ.copy()
+            env.update({
+                "FILES_DIR": str(files),
+                "DIFFMAGIC_ROOT": str(base / "Diffmagic"),
+                "FIXTURE_ROOT": str(base / "change_viewer-examples"),
+                "PROVENANCE_FILE": str(provenance),
+                "MATERIALIZATION_FILE": str(init_inputs),
+                "DIFFTASTIC_REVISION": "d" * 40,
+                "JAVA_REVISION": "j" * 40,
+                "ARTIFACT_PREFIX": race_prefix,
+                "STAGING_PARENT": str(race_parent),
+                "GITHUB_OUTPUT": str(base / f"{label}.outputs"),
+                "GITHUB_WORKSPACE": str(base),
+                "GITHUB_REPOSITORY": "etbrem/diffmagic-gitflow",
+                "GITHUB_SHA": "a" * 40,
+                "GITHUB_REF": "refs/heads/artifact-tests",
+                "GITHUB_RUN_ID": "123456",
+                "GITHUB_SERVER_URL": "https://github.com",
+                "DIFFMAGIC_STAGING_LOCK_INIT_PAUSE_FILE": str(init_pause),
+                "DIFFMAGIC_STAGING_LOCK_STALE_SEC": "60",
+                "DIFFMAGIC_STAGING_LOCK_WAIT_SEC": wait_sec,
+            })
+            return env
+
+        holder_proc = subprocess.Popen(
+            ["bash", str(HELPER)],
+            cwd=ROOT,
+            env=paused_helper_env("init-holder", "120"),
+            text=True,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+        )
+        owner_ready = Path(str(init_pause) + ".owner-ready")
+        for _ in range(300):
+            if (
+                owner_ready.exists()
+                and init_lock.exists()
+                and init_lock.joinpath("started_epoch").is_file()
+                and not init_lock.joinpath("ready").exists()
+            ):
+                break
+            time.sleep(0.02)
+        else:
+            holder_proc.kill()
+            out, err = holder_proc.communicate(timeout=5)
+            raise AssertionError(
+                "lock holder did not reach initialization pause: "
+                f"rc={holder_proc.returncode} stdout={out!r} stderr={err!r}"
+            )
+        challenger = subprocess.run(
+            ["bash", str(HELPER)],
+            cwd=ROOT,
+            env=paused_helper_env("challenger", "2"),
+            text=True,
+            capture_output=True,
+            timeout=30,
+        )
+        assert challenger.returncode != 0, (challenger.stdout, challenger.stderr)
+        assert init_lock.exists()
+        assert holder_proc.poll() is None, "lock must remain with the paused holder"
+        init_pause.unlink()
+        _, holder_stderr = holder_proc.communicate(timeout=60)
+        assert holder_proc.returncode == 0, holder_stderr
+        assert not init_lock.exists()
+
         results: list[tuple[subprocess.CompletedProcess, dict]] = []
 
         def race_worker(label: str) -> None:
@@ -202,7 +283,8 @@ def main() -> None:
     print(
         "Artifact staging tests passed: seven required outputs, stale-file exclusion, "
         "default/prefixed naming, stable diff identity, exact-root staging, stale lock recovery, "
-        "concurrent identical-input staging, and fail-closed validation."
+        "paused lock acquisition (no steal during init), concurrent identical-input staging, "
+        "and fail-closed validation."
     )
 
 

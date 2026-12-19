@@ -186,13 +186,45 @@ cmd_run() {
   done
   [[ -n "$out" ]] || { echo "--out DIR is required" >&2; exit 1; }
 
+  local out_lock_stale_sec="${DIFFMAGIC_RUN_OUT_LOCK_STALE_SEC:-3600}"
   mkdir -p "$out"
   local out_lock="$out/.diffmagic-run.lock"
-  if ! mkdir "$out_lock" 2>/dev/null; then
-    echo "Another diffmagic run is already writing to --out $out (lock: $out_lock). Use a different directory or wait." >&2
-    exit 1
-  fi
-  printf '%s\n' "$$" >"$out_lock/pid"
+  out_lock_owner_alive() {
+    local pid=""
+    [[ -f "$out_lock/pid" ]] || return 1
+    pid="$(<"$out_lock/pid")"
+    [[ -n "$pid" ]] && kill -0 "$pid" 2>/dev/null
+  }
+  out_lock_is_stale() {
+    [[ -d "$out_lock" ]] || return 1
+    out_lock_owner_alive && return 1
+    [[ -f "$out_lock/started_epoch" ]] || return 1
+    local born="" age=0
+    born="$(<"$out_lock/started_epoch")"
+    [[ -n "$born" ]] || return 1
+    age=$(( $(date +%s) - born ))
+    if [[ -f "$out_lock/ready" ]]; then
+      rm -rf "$out_lock"
+      return 0
+    fi
+    [[ "$age" -ge "$out_lock_stale_sec" ]] || return 1
+    rm -rf "$out_lock"
+    return 0
+  }
+  try_acquire_out_lock() {
+    if mkdir "$out_lock" 2>/dev/null; then
+      :
+    elif out_lock_is_stale && mkdir "$out_lock" 2>/dev/null; then
+      :
+    else
+      echo "Another diffmagic run is already writing to --out $out (lock: $out_lock). Use a different directory or wait." >&2
+      exit 1
+    fi
+    date +%s >"$out_lock/started_epoch"
+    printf '%s\n' "$$" >"$out_lock/pid"
+    touch "$out_lock/ready"
+  }
+  try_acquire_out_lock
 
   local work
   work="$(mktemp -d "$WORKSPACE_ROOT/run.XXXXXX")"
