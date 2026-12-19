@@ -383,9 +383,13 @@ export function createReportRenderer({ reportEl, getContext, sourceCache, client
     }
     const beforeSha = current.report.manifest.input_references.before_sha;
     const afterSha = current.report.manifest.input_references.after_sha;
+    const uploadSource = current.report.manifest.input_references.source_kind === 'upload';
   for (const range of ranges.slice(0, 20)) {
       if (sequence !== componentSourceSequence) return;
-      const sha = range.side === 'before' ? beforeSha : afterSha;
+      // Upload runs have no Git revisions: the REST source route uses the side name.
+      const sha = uploadSource
+        ? (range.side === 'before' ? 'lhs' : 'rhs')
+        : (range.side === 'before' ? beforeSha : afterSha);
       try {
         const source = await fetchSourceFile(client, current.repository, range.file, sha, sourceCache, {
           runId: current.localRunId
@@ -499,19 +503,29 @@ export function createReportRenderer({ reportEl, getContext, sourceCache, client
     attachKeyboard();
     attachResizeRepaint();
 
-    const repo = data.manifest.input_references.source_repository;
-    const beforeSha = data.manifest.input_references.before_sha;
-    const afterSha = data.manifest.input_references.after_sha;
+    const refs = data.manifest.input_references;
+    const uploadSource = refs.source_kind === 'upload';
+    const repo = refs.source_repository || (uploadSource ? (refs.source_id || 'upload') : 'local/artifact');
+    const beforeSha = refs.before_sha;
+    const afterSha = refs.after_sha;
     const range = el('div', 'report-range revision-line');
-    const beforeLink = el('a', '', shortSha(beforeSha));
-    beforeLink.href = `https://github.com/${repo}/commit/${beforeSha}`;
-    beforeLink.target = '_blank';
-    beforeLink.rel = 'noopener noreferrer';
-    const afterLink = el('a', '', shortSha(afterSha));
-    afterLink.href = `https://github.com/${repo}/commit/${afterSha}`;
-    afterLink.target = '_blank';
-    afterLink.rel = 'noopener noreferrer';
-    range.append(beforeLink, el('span', '', ' … '), afterLink);
+    if (uploadSource) {
+      range.append(
+        el('span', 'report-range-mode', 'Uploaded inputs'),
+        el('span', '', ' · LHS … RHS'),
+        el('span', 'muted', refs.source_id ? ` (${refs.source_id})` : '')
+      );
+    } else {
+      const beforeLink = el('a', '', shortSha(beforeSha));
+      beforeLink.href = `https://github.com/${repo}/commit/${beforeSha}`;
+      beforeLink.target = '_blank';
+      beforeLink.rel = 'noopener noreferrer';
+      const afterLink = el('a', '', shortSha(afterSha));
+      afterLink.href = `https://github.com/${repo}/commit/${afterSha}`;
+      afterLink.target = '_blank';
+      afterLink.rel = 'noopener noreferrer';
+      range.append(beforeLink, el('span', '', ' … '), afterLink);
+    }
     const chips = el('div', 'report-stat-chips');
     chips.append(
       statChip(data.manifest.input_references.statistics?.changed_paths ?? '—', 'files'),

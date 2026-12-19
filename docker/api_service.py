@@ -41,6 +41,7 @@ from run_discovery import (
 )
 from run_queue import RunQueue, normalize_run_request
 from server_config import ServerConfig
+from upload_sessions import UploadError, UploadStore
 
 CACHE_ROOT = Path(os.environ.get("DIFFMAGIC_REPO_CACHE", "/cache/repos"))
 PIPELINE_LOG_TAIL_BYTES = 262_144
@@ -115,6 +116,7 @@ class ApiService:
             "DIFFMAGIC_MCP_MAX_OUTPUT_BYTES", 1_048_576, minimum=1024
         )
         self.config.validate_startup()
+        self.uploads = UploadStore(self.data_root, self.config)
 
     @contextmanager
     def principal_scope(
@@ -221,6 +223,87 @@ class ApiService:
             public["principal_token"] = token
             public["principal_expires_at"] = exp
         return public
+
+    # -- upload sessions (LIN-11) -----------------------------------------
+
+    @staticmethod
+    def _owner_fields(principal: Principal) -> tuple[str | None, str | None]:
+        if principal.all_runs:
+            return None, None
+        return principal.id, ANONYMOUS_OWNER_KIND
+
+    def create_upload(self, payload: object, *, client_key: str = "api") -> dict:
+        self.check_rate_limit(client_key)
+        try:
+            result = self.uploads.create_session(payload, self.current_principal())
+        except UploadError as exc:
+            raise ApiError(exc.code, exc.message) from exc
+        token, exp = self.last_mint_metadata()
+        if token:
+            result["principal_token"] = token
+            result["principal_expires_at"] = exp
+        return result
+
+    def get_upload(self, upload_id: str) -> dict:
+        try:
+            return self.uploads.get_session(upload_id, self.current_principal())
+        except UploadError as exc:
+            raise ApiError(exc.code, exc.message) from exc
+
+    def put_upload_archive(self, upload_id: str, side: str, stream, length: int) -> dict:
+        try:
+            return self.uploads.write_archive(
+                upload_id, side, stream, length, self.current_principal()
+            )
+        except UploadError as exc:
+            raise ApiError(exc.code, exc.message) from exc
+
+    def put_upload_file(
+        self, upload_id: str, side: str, rel_path: str, stream, length: int
+    ) -> dict:
+        try:
+            return self.uploads.write_file(
+                upload_id, side, rel_path, stream, length, self.current_principal()
+            )
+        except UploadError as exc:
+            raise ApiError(exc.code, exc.message) from exc
+
+    def finalize_upload(self, upload_id: str, *, client_key: str = "api") -> dict:
+        self.check_rate_limit(client_key)
+        if self.queue is None or not self.queue.posts_enabled():
+            raise ApiError(403, "POST runs disabled (DIFFMAGIC_ALLOW_POST_RUNS=0)")
+        principal = self.current_principal()
+        principal_id, principal_kind = self._owner_fields(principal)
+
+        def enqueue(up_id: str, source_id: str, lhs: str, rhs: str) -> dict:
+            job = self.queue.enqueue_upload(
+                up_id,
+                source_id,
+                lhs,
+                rhs,
+                principal_id=principal_id,
+                principal_kind=principal_kind,
+            )
+            public = self.queue.get_public(job.id) or job.to_public()
+            public["_http_status"] = 202
+            return public
+
+        def lookup_upload_job(up_id: str) -> dict | None:
+            if self.queue is None:
+                return None
+            return self.queue.find_upload_job_public(up_id)
+
+        try:
+            result = self.uploads.finalize(upload_id, principal, enqueue, lookup_upload_job)
+        except UploadError as exc:
+            raise ApiError(exc.code, exc.message) from exc
+        except PermissionError as exc:
+            raise ApiError(403, str(exc)) from exc
+        except OverflowError as exc:
+            raise ApiError(503, str(exc)) from exc
+        except ValueError as exc:
+            raise ApiError(400, str(exc)) from exc
+        return result
 
     def get_run(self, run_id: str) -> dict:
         self._authorize_run_id(run_id)
@@ -628,19 +711,26 @@ class ApiService:
             raise ApiError(400, "start_line and end_line must be integers") from exc
 
         identity = self._semantic_projection(run_id).run_identity()
-        repository = identity.get("repository")
-        revision = identity.get(side)
-        if not repository or not revision:
-            raise ApiError(409, f"run has no {side} revision in its manifest")
-        found = self.read_source(repository, revision, rel_path)
-        if found is None:
-            raise ApiError(
-                404,
-                f"source unavailable: {repository}@{revision[:12]}:{rel_path} is not in the "
-                "repository cache (DIFFMAGIC_REPO_CACHE) and was not fetched from GitHub "
-                "at that revision; the artifact keeps positions only",
-            )
-        data, origin = found
+        source_kind = identity.get("source_kind") or "repository"
+        if source_kind == "upload":
+            repository = None
+            revision = "lhs" if side == "before" else "rhs"
+            data = self._upload_source_bytes(run_id, revision, rel_path)
+            origin = "upload"
+        else:
+            repository = identity.get("repository")
+            revision = identity.get(side)
+            if not repository or not revision:
+                raise ApiError(409, f"run has no {side} revision in its manifest")
+            found = self.read_source(repository, revision, rel_path)
+            if found is None:
+                raise ApiError(
+                    404,
+                    f"source unavailable: {repository}@{revision[:12]}:{rel_path} is not in the "
+                    "repository cache (DIFFMAGIC_REPO_CACHE) and was not fetched from GitHub "
+                    "at that revision; the artifact keeps positions only",
+                )
+            data, origin = found
         text = data.decode("utf-8", errors="replace")
         all_lines = text.splitlines()
         total = len(all_lines)
@@ -651,6 +741,8 @@ class ApiService:
         window = all_lines[first - 1: last] if last >= first else []
         return {
             "run_id": run_id,
+            "source_kind": source_kind,
+            "source_id": identity.get("source_id"),
             "repository": repository,
             "revision": revision,
             "side": side,
@@ -664,12 +756,16 @@ class ApiService:
             "lines": [{"line": first + index, "text": line[:MAX_SOURCE_LINE_CHARS]}
                       for index, line in enumerate(window)],
             "source": (
-                "repository checkout in the cache at the run's pinned revision; "
-                "the artifact stores positions, not text"
-                if origin == "cache"
-                else "single file fetched from GitHub at the run's pinned revision "
-                "because the local cache could not answer; the artifact stores "
-                "positions, not text"
+                "run-local uploaded LHS/RHS input tree; the artifact stores positions, not text"
+                if origin == "upload"
+                else (
+                    "repository checkout in the cache at the run's pinned revision; "
+                    "the artifact stores positions, not text"
+                    if origin == "cache"
+                    else "single file fetched from GitHub at the run's pinned revision "
+                    "because the local cache could not answer; the artifact stores "
+                    "positions, not text"
+                )
             ),
             "source_origin": origin,
         }
@@ -737,17 +833,77 @@ class ApiService:
         data = zip_path.read_bytes()
         return __import__("base64").b64encode(data).decode("ascii"), "application/zip+base64"
 
+    def _job_source_record(self, run_id: str) -> dict | None:
+        """Queue/on-disk job descriptor for a run id (source kind and upload id)."""
+        if not validate_run_id(run_id):
+            return None
+        if self.queue is not None:
+            job = self.queue.get(run_id)
+            if job is not None:
+                return {
+                    "source_kind": job.source_kind,
+                    "upload_id": job.upload_id,
+                    "source_id": job.source_id,
+                }
+        path = self.data_root / ".jobs" / f"{run_id}.json"
+        if not path.is_file():
+            return None
+        try:
+            raw = json.loads(path.read_text(encoding="utf-8"))
+        except (OSError, json.JSONDecodeError):
+            return None
+        if not isinstance(raw, dict) or raw.get("id") != run_id:
+            return None
+        return {
+            "source_kind": raw.get("source_kind") or "repository",
+            "upload_id": raw.get("upload_id"),
+            "source_id": raw.get("source_id"),
+        }
+
+    def _upload_source_bytes(self, run_id: str, side: str, rel_path: str) -> bytes:
+        """Read one uploaded input file by side (lhs/rhs), never a fabricated revision."""
+        if side not in ("lhs", "rhs"):
+            raise ApiError(400, "ref must be lhs or rhs for upload runs")
+        record = self._job_source_record(run_id)
+        upload_id = (record or {}).get("upload_id")
+        if not isinstance(upload_id, str) or not re.fullmatch(r"[0-9a-f]{24}", upload_id):
+            raise ApiError(404, "Source not found")
+        run_inputs = (self.data_root / run_id / "inputs" / side).resolve()
+        if run_inputs.is_dir():
+            root = run_inputs
+        else:
+            root = (self.data_root / ".uploads" / upload_id / "extracted" / side).resolve()
+        if not root.is_dir():
+            raise ApiError(404, "Source not found")
+        target = (root / rel_path).resolve()
+        if target != root and root not in target.parents:
+            raise ApiError(400, "Invalid source path")
+        if not target.is_file() or target.is_symlink():
+            raise ApiError(404, "Source not found")
+        fd = os.open(target, os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0))
+        try:
+            with os.fdopen(fd, "rb") as handle:
+                return handle.read()
+        except OSError as exc:
+            raise ApiError(404, f"Source not found: {exc}") from None
+
     def fetch_run_source_at_revision(
         self, run_id: str, rel_path: str, rev: str
     ) -> tuple[bytes, str]:
         """REST source handler: authorize before any run discovery or manifest read."""
         self._authorize_run_id(run_id)
+        record = self._job_source_record(run_id)
+        if record is not None and record.get("source_kind") == "upload":
+            return self._upload_source_bytes(run_id, rev, rel_path), "upload"
         rev = validate_sha_label("ref", rev)
         ref = resolve_run(run_id, self.data_root)
         if ref is None or ref.manifest_path is None:
             raise ApiError(404, "Unknown run id")
         manifest = load_manifest(ref.manifest_path)
-        repository = manifest.get("input_references", {}).get("source_repository") if manifest else None
+        refs = (manifest or {}).get("input_references", {}) or {}
+        if refs.get("source_kind") == "upload":
+            return self._upload_source_bytes(run_id, rev, rel_path), "upload"
+        repository = refs.get("source_repository")
         if not repository:
             raise ApiError(404, "Unknown run id")
         found = self.read_source(repository, rev, rel_path)
@@ -796,6 +952,8 @@ class ApiService:
                 "status": "done",
                 "artifact_name": payload.get("artifact_name", ref.run_id),
                 "identity": payload.get("identity", {}),
+                "source_kind": refs.get("source_kind") or "repository",
+                "source_id": refs.get("source_id"),
                 "source_repository": source,
                 "before": refs.get("before_sha"),
                 "after": refs.get("after_sha"),
@@ -845,6 +1003,8 @@ class ApiService:
             "status": "done",
             "artifact_name": payload.get("artifact_name", ref.run_id),
             "identity": payload.get("identity", {}),
+            "source_kind": refs.get("source_kind") or "repository",
+            "source_id": refs.get("source_id"),
             "source_repository": refs.get("source_repository"),
             "before": refs.get("before_sha"),
             "after": refs.get("after_sha"),

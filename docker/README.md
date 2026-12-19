@@ -47,6 +47,7 @@ Fully qualify base images if your registry config requires it (`docker.io/librar
 |---|---|
 | `diffmagic version` | Pinned tool SHAs and runtime versions |
 | `diffmagic run …` | Clone a public repo, diff two commits, write artifact dir + ZIP |
+| `diffmagic run-upload …` | Diff two local LHS/RHS source trees (`--lhs DIR --rhs DIR --out DIR [--prefix] [--source-id]`) |
 | `diffmagic serve` | HTTP server for `app/`, `/api/*`, and `/mcp` (streamable HTTP) |
 | `diffmagic mcp` | MCP server over stdio (tools + resources) |
 
@@ -101,6 +102,26 @@ Environment (see [API.md](API.md) for full list):
 | `GITHUB_TOKEN` / `GH_TOKEN` | (unset) | Optional token for the fallback (private repos, higher rate limit) |
 | `PUID` / `PGID` | ownership of `/data`, else `10001` | User after privilege drop |
 
+## Local source uploads
+
+For code that is not a public GitHub repository, `serve` accepts two uploaded source trees and runs the same diff pipeline over them. Each side (LHS/RHS) is either one ZIP archive or a set of individual files:
+
+```bash
+# create a session (multi mode also sets the principal cookie)
+curl -s -X POST http://127.0.0.1:8080/api/uploads \
+  -H 'Content-Type: application/json' \
+  -d '{"inputs":{"lhs":{"mode":"files"},"rhs":{"mode":"files"}}}'
+
+# upload one file per PUT, then finalize to enqueue the run
+curl -s -X PUT --data-binary @old/A.java \
+  http://127.0.0.1:8080/api/uploads/<id>/lhs/files/A.java
+curl -s -X PUT --data-binary @new/A.java \
+  http://127.0.0.1:8080/api/uploads/<id>/rhs/files/A.java
+curl -s -X POST http://127.0.0.1:8080/api/uploads/<id>/finalize
+```
+
+Archive mode uses `PUT …/<side>/archive` with a ZIP body instead. Uploaded runs join the same serial run queue and are viewed like any other run; they skip GitHub admission, SHA resolution and dedupe, and their source files are read from the upload (`X-Diffmagic-Source: upload`). Upload ids are owner-checked, not credentials. Sessions expire after 2 hours by default; limits and the full route/status contract are in [API.md](API.md). The repository workflow (`POST /api/runs` with `{"repo_url","before","after"}`) is unchanged and separate.
+
 ## PUID / PGID and volumes
 
 The entrypoint starts as **root**, fixes permissions on `/data`, `/cache/repos`, Maven `HOME/.m2`, and pipeline workspace paths, then drops to `PUID:PGID` via **gosu**. Bind mounts usually work without manual `chown` on the host:
@@ -135,7 +156,7 @@ Prefer one artifact per subdirectory when using CLI `run --out /data/<name>` so 
 
 Read-only: `GET /api/config`, `GET /api/runs`, `GET /api/runs/{id}`, `GET /api/runs/{id}/pipeline`, artifact ZIP and source file routes.
 
-Write (optional): `POST /api/runs` with `{"repo_url","before","after"}` — single-job queue (one run at a time; difft uses a fixed filesystem path). Details in [API.md](API.md).
+Write (optional): `POST /api/runs` with `{"repo_url","before","after"}` — single-job queue (one run at a time; difft uses a fixed filesystem path). Local source trees use the staged `/api/uploads` routes instead (see above). Details in [API.md](API.md).
 
 ## Troubleshooting
 

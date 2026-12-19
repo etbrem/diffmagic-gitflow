@@ -88,7 +88,13 @@ def test_inventory_matches_implementation() -> None:
     post = inspect.getsource(serve.Handler.do_POST)
     assert 'if parsed.path != "/api/runs":' in post
     assert "start_run" in post
-    assert "multipart" not in post.lower() and "upload" not in post.lower()
+    assert "multipart" not in post.lower()
+    upload_post = inspect.getsource(serve.Handler._handle_upload_post)
+    assert 'kind == "create"' in upload_post and 'kind == "finalize"' in upload_post
+    assert "self.rfile" not in upload_post  # POST carries JSON only; bytes go through PUT
+    put = inspect.getsource(serve.Handler.do_PUT)
+    assert "put_upload_archive" in put and "put_upload_file" in put
+    assert "multipart" not in put.lower()
 
     cfg = multi_cfg("inv-secret")
     data = Path(tempfile.mkdtemp())
@@ -610,15 +616,21 @@ def test_worker_failure_sanitized_no_secrets_in_job_meta_or_worker_log() -> None
 
 
 def test_inventory_manual_upload_not_in_serve_post() -> None:
-    serve_path = ROOT / "docker" / "serve.py"
-    text = serve_path.read_text(encoding="utf-8")
+    """Uploads stay on the staged routes and bypass the repository gates (D-016)."""
+    text = (ROOT / "docker" / "serve.py").read_text(encoding="utf-8")
+    assert "multipart" not in text.lower()
+    assert "FormData" not in text
     post_block = text.split("def do_POST")[1].split("def do_GET")[0]
-    assert "multipart" not in post_block.lower()
-    assert "FormData" not in post_block
     assert '/api/runs' in post_block
-    rq_path = ROOT / "docker" / "run_queue.py"
-    rq_text = rq_path.read_text(encoding="utf-8")
-    assert "upload" not in rq_text.lower()
+    assert "start_run" in post_block
+    rq_text = (ROOT / "docker" / "run_queue.py").read_text(encoding="utf-8")
+    enqueue_upload = rq_text.split("def enqueue_upload")[1].split("    def get(")[0]
+    assert "normalize_run_request" not in enqueue_upload
+    assert "admit_public_repository" not in enqueue_upload
+    assert "dedupe_key" not in enqueue_upload
+    execute = rq_text.split("def _execute")[1].split("    @staticmethod")[0]
+    assert 'job.source_kind == "repository"' in execute
+    assert '"run-upload"' in execute and '"run",' in execute
     assert "def enqueue" in rq_text
 
 

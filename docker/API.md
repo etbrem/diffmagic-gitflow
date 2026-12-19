@@ -76,6 +76,62 @@ Server-side git in `/cache/repos` resolves short SHAs and fills missing ends:
 
 Responses include full 40-character `before` / `after` and optional `sha_resolution: { inferred: ["before"|"after"], notes: [...] }`.
 
+## Local source uploads (`/api/uploads`)
+
+Instead of a GitHub repository, a run can diff two uploaded source trees (LHS/RHS). Uploads are staged first and enqueued on finalization; the run then goes through the same serial run queue and worker as repository runs, but skips GitHub admission, SHA resolution and dedupe. Each side is either one ZIP archive or a set of individual files.
+
+Upload ids are opaque 24-character hex strings (`[0-9a-f]{24}`). They are **not** credentials: every route is owner-checked like a run. In `multi` mode a session belongs to the principal that created it (operator key sees all); a client with no credential gets a principal token on `POST /api/uploads` (also `Set-Cookie: diffmagic_principal=…`).
+
+### Routes
+
+| Method and path | Body | Success |
+|---|---|---|
+| `POST /api/uploads` | JSON `{"inputs": {"lhs": {"mode": "files"\|"archive"}, "rhs": {"mode": "files"\|"archive"}}}` | `201` session state (`upload_id`, `status`, `source_id`, `run_id`, `created_at`, `expires_at`, `inputs`, `limits`) |
+| `GET /api/uploads/{id}` | — | `200` session state |
+| `PUT /api/uploads/{id}/{lhs\|rhs}/archive` | Raw ZIP bytes | `200` session state |
+| `PUT /api/uploads/{id}/{lhs\|rhs}/files/{path}` | Raw file bytes | `200` session state |
+| `POST /api/uploads/{id}/finalize` | — | `202` `{"run_id", "status": "finalized", "upload_id", "run"}` |
+
+`{path}` is URL-decoded exactly once and must be a safe relative POSIX path (no absolute path, `..`, backslash, NUL, or empty component). `PUT` requires `Content-Length`; the body is streamed and never buffered whole in memory after the header.
+
+The JSON create body is capped at 65,536 bytes. `GET /api/runs/{id}/files/{path}?ref=lhs|rhs` reads an upload run's source, answering with `X-Diffmagic-Source: upload` (repository runs keep `cache`/`github`).
+
+### Status and errors
+
+Session `status`: `created` → `uploading` → (`validating` → `validated`) → `finalized`. Repeated finalize of a finalized session returns its existing run (idempotent; one run per upload session). A finalized session's inputs stay on disk while its run directory exists.
+
+| Status | Meaning |
+|---|---|
+| `400` | Invalid JSON, mode, or relative path; empty upload; invalid/unsafe ZIP entry (including duplicate paths, file/directory conflicts, case-fold collisions, traversal, symlinks or unsupported compression); or archive validation failure |
+| `401` / `403` | Missing or invalid principal / `POST` runs disabled (`DIFFMAGIC_ALLOW_POST_RUNS=0`) |
+| `404` | Unknown upload id, or not owned by this principal |
+| `409` | Session is not active/already finalized; wrong upload mode for the route; archive already uploaded; or a file-mode path is already present / conflicts with an existing path |
+| `410` | Upload session expired |
+| `411` | `PUT` without `Content-Length` |
+| `413` | A request, file, archive, extracted-side, file-count or archive-entry limit is exceeded |
+| `429` | Rate limit, or too many active sessions for this owner |
+| `503` | Queue full, or could not allocate an upload id |
+
+Archives are fail-closed: path traversal, absolute paths, symlinks, duplicate entries, unsupported compression, excessive entry count and compression-ratio bombs are rejected before anything is extracted.
+
+### Limits and expiration
+
+Defaults (each overridable with the environment variable):
+
+| Limit | Default | Variable |
+|---|---|---|
+| HTTP request body / per-file PUT | 100 MiB | `DIFFMAGIC_UPLOAD_MAX_REQUEST_BYTES` |
+| ZIP per side | 50 MiB | `DIFFMAGIC_UPLOAD_MAX_ARCHIVE_BYTES` |
+| Extracted bytes per side | 200 MiB | `DIFFMAGIC_UPLOAD_MAX_EXTRACTED_BYTES` |
+| Files per side | 1000 | `DIFFMAGIC_UPLOAD_MAX_FILES` |
+| One file | 20 MiB | `DIFFMAGIC_UPLOAD_MAX_FILE_BYTES` |
+| Session TTL | 7200 s (2 h) | `DIFFMAGIC_UPLOAD_TTL_SEC` |
+| Active sessions per owner | 3 | `DIFFMAGIC_UPLOAD_MAX_ACTIVE_SESSIONS` |
+| Archive entries | 4000 | `DIFFMAGIC_UPLOAD_MAX_ARCHIVE_ENTRIES` |
+| Compression ratio | 200 | `DIFFMAGIC_UPLOAD_MAX_COMPRESSION_RATIO` |
+
+Sessions live under `/data/.uploads/{id}/` (excluded from run discovery and retention); expired sessions are cleaned up on later upload activity, and queued/running runs keep their inputs.
+
 ## OpenAPI 3.0 (subset)
 
 ```yaml
@@ -127,6 +183,29 @@ paths:
   /api/runs/{id}/files/{path}:
     get:
       summary: Source file at commit (?ref=SHA); git cache first, then that one file from GitHub
+  /api/uploads:
+    post:
+      summary: Create a staged LHS/RHS upload session (JSON inputs.mode)
+      responses:
+        "201": { description: Upload session created }
+        "400": { description: Invalid body or mode }
+        "429": { description: Rate limit or too many active sessions }
+  /api/uploads/{id}:
+    get:
+      summary: Upload session state (owner-checked)
+  /api/uploads/{id}/{side}/archive:
+    put:
+      summary: Upload one ZIP archive for side lhs|rhs (raw body, Content-Length required)
+      responses:
+        "200": { description: Archive stored }
+        "409": { description: Side is in files mode or already uploaded }
+        "413": { description: Limit exceeded }
+  /api/uploads/{id}/{side}/files/{path}:
+    put:
+      summary: Upload one file for side lhs|rhs (raw body, path URL-decoded once)
+  /api/uploads/{id}/finalize:
+    post:
+      summary: Validate, extract, enqueue the run and return 202 with run_id
       description: |
         Reads the run's pinned revision. The local repository cache is tried first; if it
         cannot serve the file, exactly one file is fetched from GitHub at the same commit

@@ -43,6 +43,7 @@ usage() {
   cat <<'EOF'
 Usage:
   diffmagic run <repo> <before-sha> <after-sha> --out DIR [--prefix NAME]
+  diffmagic run-upload --lhs DIR --rhs DIR --out DIR [--prefix NAME] [--source-id ID]
   diffmagic serve [--port PORT] [--data DIR] [--host HOST]
   diffmagic mcp [--data DIR]
   diffmagic version
@@ -191,6 +192,49 @@ cmd_run() {
   done
   [[ -n "$out" ]] || { echo "--out DIR is required" >&2; exit 1; }
 
+  run_begin "$out"
+
+  local materialization="$RUN_WORK/materialization.json"
+  begin_step materialize
+  python3 "$SCRIPTS_DIR/materialize-public-git.py" \
+    --source-repository "$repo" \
+    --before "$before" \
+    --after "$after" \
+    --output-root "$RUN_FILES" \
+    --cache-root "${DIFFMAGIC_REPO_CACHE:-/cache/repos}" \
+    >"$materialization"
+  end_step
+  if [[ -n "${DIFFMAGIC_RUN_FAIL_AFTER_MATERIALIZE:-}" ]]; then
+    echo "diffmagic run failed after materialize (test hook)" >&2
+    exit 1
+  fi
+
+  local provenance="$RUN_WORK/installation-provenance.txt"
+  begin_step provenance
+  {
+    echo "## Source revisions"
+    echo "Difftastic: $DIFFTASTIC_SHA"
+    echo "Java/JDT: $JAVA_SHA"
+    echo "Gitflow: docker-local"
+    echo "Repository: $repo"
+    echo "Before: $before"
+    echo "After: $after"
+    echo "## Toolchain"
+    java -version 2>&1
+    mvn -version
+    python3 --version
+  } >"$provenance"
+  end_step
+
+  run_pipeline "$prefix" "$provenance" "$materialization"
+  run_finish
+}
+
+# Shared run lifecycle (D-012): output flock, workspace, step ledger and EXIT
+# cleanup used by both repository runs (cmd_run) and upload runs
+# (cmd_run_upload).
+run_begin() { # out
+  local out="$1"
   # shellcheck source=../scripts/diffmagic-directory-lock.sh
   source "$SCRIPTS_DIR/diffmagic-directory-lock.sh"
   mkdir -p "$out"
@@ -220,48 +264,240 @@ cmd_run() {
     touch "${DIFFMAGIC_RUN_OUT_LOCK_HELD_NOTIFY}"
   fi
 
-  local work
-  work="$(mktemp -d "$WORKSPACE_ROOT/run.XXXXXX")"
-  RUN_WORK="$work"
+  RUN_WORK="$(mktemp -d "$WORKSPACE_ROOT/run.XXXXXX")"
   if [[ -n "${DIFFMAGIC_RUN_FAIL_AFTER_WORKSPACE:-}" ]]; then
     echo "diffmagic run failed after workspace (test hook)" >&2
     exit 1
   fi
-  local files="$work/Files"
-  mkdir -p "$files/lhs" "$files/rhs"
+  RUN_FILES="$RUN_WORK/Files"
+  mkdir -p "$RUN_FILES/lhs" "$RUN_FILES/rhs"
 
   # Globals (not locals) so the EXIT trap can still write timings for a
   # run that failed before finishing.
-  STEPS_FILE="$work/steps.jsonl"
+  STEPS_FILE="$RUN_WORK/steps.jsonl"
   : >"$STEPS_FILE"
   CURRENT_STEP=""
   CURRENT_STEP_STARTED_MS=""
+}
 
-  local materialization="$work/materialization.json"
+run_pipeline() { # prefix provenance materialization
+  export DIFFMAGIC_ROOT FILES_DIR="$RUN_FILES" DIFFMAGIC_FILES_DIR="$RUN_FILES" PROVENANCE_FILE="$2"
+  export STAGING_PARENT="$RUN_WORK/staging" MATERIALIZATION_FILE="$3"
+  export ARTIFACT_PREFIX="$1" GITFLOW_COMMIT="docker" GITFLOW_REF="refs/heads/docker"
+  export DIFFTASTIC_REVISION="$DIFFTASTIC_SHA" JAVA_REVISION="$JAVA_SHA"
+  export DIFFMAGIC_OUTPUT_FILE="$RUN_WORK/staging-output.env"
+  export DIFFMAGIC_SCRIPTS_DIR="$SCRIPTS_DIR" DIFFMAGIC_RUN_URL="local"
+  export DIFFMAGIC_TIMINGS_FILE="$STEPS_FILE"
+
+  bash "$SCRIPTS_DIR/diffmagic-pipeline.sh"
+  # shellcheck disable=SC1090
+  source "$RUN_WORK/staging-output.env"
+}
+
+run_finish() {
+  begin_step package
+  cp -a "$artifact_path" "$RUN_OUT/"
+  (cd "$artifact_path" && zip -rq "$RUN_OUT/${artifact_name}.zip" .)
+  echo "Artifact: $artifact_name"
+  echo "Directory: $RUN_OUT/$artifact_name"
+  echo "Zip: $RUN_OUT/${artifact_name}.zip"
+  end_step
+
+  write_timings "$RUN_OUT" "$RUN_STARTED_MS"
+  trap - ERR
+  trap - EXIT
+  rm -rf "$RUN_WORK"
+  diffmagic_flock_release_fd "${RUN_OUT_FLOCK_FD:-8}"
+  RUN_OUT_FLOCK_OWNED=""
+}
+
+upload_fail() {
+  echo "run-upload: $*" >&2
+  exit 1
+}
+
+validate_upload_roots() { # lhs rhs out
+  local lhs_real rhs_real out_real
+  [[ -d "$1" ]] || upload_fail "--lhs is not a directory: $1"
+  [[ -d "$2" ]] || upload_fail "--rhs is not a directory: $2"
+  lhs_real="$(realpath -e "$1")"
+  rhs_real="$(realpath -e "$2")"
+  out_real="$(realpath -e "$3" 2>/dev/null || realpath -m "$3")"
+  [[ "$lhs_real" != "$rhs_real" ]] || upload_fail "--lhs and --rhs must be different directories"
+  case "$lhs_real/" in "$rhs_real/"*) upload_fail "--lhs and --rhs must not overlap" ;; esac
+  case "$rhs_real/" in "$lhs_real/"*) upload_fail "--lhs and --rhs must not overlap" ;; esac
+  # Hosted queue layout (CONTRACT.md): <out>/inputs/{lhs,rhs} beside normal run artifacts.
+  if [[ "$lhs_real" == "$out_real/inputs/lhs" && "$rhs_real" == "$out_real/inputs/rhs" ]]; then
+    return 0
+  fi
+  case "$out_real/" in "$lhs_real/"*|"$rhs_real/"*) upload_fail "--out must not be inside --lhs or --rhs" ;; esac
+  case "$lhs_real/" in "$out_real/"*) upload_fail "--lhs must not be inside --out" ;; esac
+  case "$rhs_real/" in "$out_real/"*) upload_fail "--rhs must not be inside --out" ;; esac
+}
+
+cmd_run_upload() {
+  local lhs="" rhs="" out="" prefix="diffmagic" source_id="local"
+  while [[ $# -gt 0 ]]; do
+    case "$1" in
+      --lhs|--rhs|--out|--prefix|--source-id)
+        [[ $# -ge 2 ]] || { echo "Missing value for $1" >&2; exit 1; }
+        case "$1" in
+          --lhs) lhs="$2" ;;
+          --rhs) rhs="$2" ;;
+          --out) out="$2" ;;
+          --prefix) prefix="$2" ;;
+          --source-id) source_id="$2" ;;
+        esac
+        shift 2
+        ;;
+      *) echo "Unknown option: $1" >&2; exit 1 ;;
+    esac
+  done
+  [[ -n "$lhs" ]] || upload_fail "--lhs DIR is required"
+  [[ -n "$rhs" ]] || upload_fail "--rhs DIR is required"
+  [[ -n "$out" ]] || upload_fail "--out DIR is required"
+  [[ "$source_id" =~ ^[A-Za-z0-9][A-Za-z0-9_.:-]{0,127}$ ]] \
+    || upload_fail "invalid --source-id: identifier only (letters, digits, . _ : -), never a path or credential"
+  validate_upload_roots "$lhs" "$rhs" "$out"
+
+  run_begin "$out"
+
+  local materialization="$RUN_WORK/materialization.json"
+  local summary
   begin_step materialize
-  python3 "$SCRIPTS_DIR/materialize-public-git.py" \
-    --source-repository "$repo" \
-    --before "$before" \
-    --after "$after" \
-    --output-root "$files" \
-    --cache-root "${DIFFMAGIC_REPO_CACHE:-/cache/repos}" \
-    >"$materialization"
+  export PYTHONPATH="${DIFFMAGIC_HOME}/docker:${PYTHONPATH:-}"
+  summary="$(python3 - "$lhs" "$rhs" "$RUN_FILES" "$source_id" "$materialization" <<'PY'
+import hashlib
+import json
+import os
+import stat
+import sys
+from pathlib import Path
+
+from upload_tree_digest import tree_digest_from_records
+
+lhs_root, rhs_root, files_root, source_id, materialization_path = sys.argv[1:6]
+files_root = Path(files_root)
+
+
+def fail(message):
+    print(f"run-upload: {message}", file=sys.stderr)
+    raise SystemExit(1)
+
+
+def scan(root):
+    """Return {relative posix path: permission mode} for a regular-file-only tree."""
+    found = {}
+
+    def walk(directory, rel_prefix):
+        try:
+            entries = sorted(os.scandir(directory), key=lambda entry: entry.name)
+        except OSError as exc:
+            fail(f"cannot read {directory}: {exc}")
+        for entry in entries:
+            rel = f"{rel_prefix}/{entry.name}" if rel_prefix else entry.name
+            try:
+                rel.encode("utf-8")
+            except UnicodeEncodeError:
+                fail(f"path is not valid UTF-8: {rel!r}")
+            if entry.is_symlink():
+                fail(f"symlink not allowed: {rel}")
+            if entry.is_dir(follow_symlinks=False):
+                walk(entry.path, rel)
+            elif entry.is_file(follow_symlinks=False):
+                found[rel] = stat.S_IMODE(entry.stat(follow_symlinks=False).st_mode)
+            else:
+                fail(f"special file not allowed: {rel}")
+
+    if not Path(root).is_dir():
+        fail(f"not a directory: {root}")
+    walk(root, "")
+    return found
+
+
+def copy_side(source_root, modes, destination_root):
+    records = {}
+    destination_root.mkdir(parents=True, exist_ok=True)
+    for rel in sorted(modes):
+        source = os.path.join(source_root, *rel.split("/"))
+        destination = destination_root.joinpath(*rel.split("/"))
+        destination.parent.mkdir(parents=True, exist_ok=True)
+        digest = hashlib.sha256()
+        size = 0
+        # O_NOFOLLOW closes the race between validation and the copy.
+        fd = os.open(source, os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0))
+        try:
+            if not stat.S_ISREG(os.fstat(fd).st_mode):
+                fail(f"not a regular file: {rel}")
+            with open(destination, "wb") as output:
+                while True:
+                    chunk = os.read(fd, 1 << 20)
+                    if not chunk:
+                        break
+                    digest.update(chunk)
+                    output.write(chunk)
+                    size += len(chunk)
+        finally:
+            os.close(fd)
+        os.chmod(destination, modes[rel])
+        records[rel] = {"mode": modes[rel], "sha256": digest.hexdigest(), "size": size}
+    return records
+
+
+lhs = copy_side(lhs_root, scan(lhs_root), files_root / "lhs")
+rhs = copy_side(rhs_root, scan(rhs_root), files_root / "rhs")
+lhs_bytes = sum(record["size"] for record in lhs.values())
+rhs_bytes = sum(record["size"] for record in rhs.values())
+changed = sum(
+    1 for rel in set(lhs) | set(rhs)
+    if rel not in lhs or rel not in rhs or lhs[rel]["sha256"] != rhs[rel]["sha256"]
+)
+lhs_tree = tree_digest_from_records(lhs)
+rhs_tree = tree_digest_from_records(rhs)
+document = {
+    "source_kind": "upload",
+    "mode": "upload",
+    "source_id": source_id,
+    "materializer": "upload-adapter",
+    "sides": {
+        "lhs": {"files": len(lhs), "bytes": lhs_bytes, "tree_sha256": lhs_tree},
+        "rhs": {"files": len(rhs), "bytes": rhs_bytes, "tree_sha256": rhs_tree},
+    },
+    "statistics": {
+        "changed_paths": changed,
+        "lhs_files": len(lhs),
+        "rhs_files": len(rhs),
+        "lhs_bytes": lhs_bytes,
+        "rhs_bytes": rhs_bytes,
+    },
+}
+Path(materialization_path).write_text(
+    json.dumps(document, indent=2, sort_keys=True) + "\n", encoding="utf-8"
+)
+print(f"Source kind: upload (source id {source_id})")
+print(f"LHS: {len(lhs)} files, {lhs_bytes} bytes, tree sha256 {lhs_tree}")
+print(f"RHS: {len(rhs)} files, {rhs_bytes} bytes, tree sha256 {rhs_tree}")
+print(f"Changed paths: {changed}")
+PY
+)"
+  printf '%s\n' "$summary"
   end_step
   if [[ -n "${DIFFMAGIC_RUN_FAIL_AFTER_MATERIALIZE:-}" ]]; then
     echo "diffmagic run failed after materialize (test hook)" >&2
     exit 1
   fi
 
-  local provenance="$work/installation-provenance.txt"
+  local provenance="$RUN_WORK/installation-provenance.txt"
   begin_step provenance
   {
+    echo "## Source"
+    echo "Source kind: upload"
+    echo "Source id: $source_id"
+    printf '%s\n' "$summary"
     echo "## Source revisions"
     echo "Difftastic: $DIFFTASTIC_SHA"
     echo "Java/JDT: $JAVA_SHA"
     echo "Gitflow: docker-local"
-    echo "Repository: $repo"
-    echo "Before: $before"
-    echo "After: $after"
     echo "## Toolchain"
     java -version 2>&1
     mvn -version
@@ -269,32 +505,8 @@ cmd_run() {
   } >"$provenance"
   end_step
 
-  export DIFFMAGIC_ROOT FILES_DIR="$files" DIFFMAGIC_FILES_DIR="$files" PROVENANCE_FILE="$provenance"
-  export STAGING_PARENT="$work/staging" MATERIALIZATION_FILE="$materialization"
-  export ARTIFACT_PREFIX="$prefix" GITFLOW_COMMIT="docker" GITFLOW_REF="refs/heads/docker"
-  export DIFFTASTIC_REVISION="$DIFFTASTIC_SHA" JAVA_REVISION="$JAVA_SHA"
-  export DIFFMAGIC_OUTPUT_FILE="$work/staging-output.env"
-  export DIFFMAGIC_SCRIPTS_DIR="$SCRIPTS_DIR" DIFFMAGIC_RUN_URL="local"
-  export DIFFMAGIC_TIMINGS_FILE="$STEPS_FILE"
-
-  bash "$SCRIPTS_DIR/diffmagic-pipeline.sh"
-  # shellcheck disable=SC1090
-  source "$work/staging-output.env"
-
-  begin_step package
-  cp -a "$artifact_path" "$out/"
-  (cd "$artifact_path" && zip -rq "$out/${artifact_name}.zip" .)
-  echo "Artifact: $artifact_name"
-  echo "Directory: $out/$artifact_name"
-  echo "Zip: $out/${artifact_name}.zip"
-  end_step
-
-  write_timings "$out" "$RUN_STARTED_MS"
-  trap - ERR
-  trap - EXIT
-  rm -rf "$work"
-  diffmagic_flock_release_fd "${RUN_OUT_FLOCK_FD:-8}"
-  RUN_OUT_FLOCK_OWNED=""
+  run_pipeline "$prefix" "$provenance" "$materialization"
+  run_finish
 }
 
 cmd_mcp() {
@@ -327,6 +539,7 @@ main() {
   [[ $# -ge 1 ]] || { usage; exit 1; }
   case "$1" in
     run) shift; cmd_run "$@" ;;
+    run-upload) shift; cmd_run_upload "$@" ;;
     serve) shift; cmd_serve "$@" ;;
     mcp) shift; cmd_mcp "$@" ;;
     version) shift; cmd_version ;;
