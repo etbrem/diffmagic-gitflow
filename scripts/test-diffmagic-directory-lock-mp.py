@@ -29,6 +29,49 @@ def bash_snippet(body: str, *, env: dict | None = None, timeout: float = 120) ->
     )
 
 
+_ACTIVE_PROCESSES: set[subprocess.Popen[str]] = set()
+_ACTIVE_PROCESSES_LOCK = threading.Lock()
+
+def _managed_bash_snippet(body: str, *, env: dict | None = None, timeout: float = 30) -> subprocess.CompletedProcess[str]:
+    """Run a worker shell in its own process group for deterministic cleanup."""
+    script = f'set -euo pipefail\\nsource "{LIB}"\\n{body}'
+    merged = os.environ.copy()
+    if env:
+        merged.update(env)
+    proc = subprocess.Popen(["bash", "-c", script], cwd=ROOT, env=merged, text=True,
+                            stdout=subprocess.PIPE, stderr=subprocess.PIPE, start_new_session=True)
+    with _ACTIVE_PROCESSES_LOCK:
+        _ACTIVE_PROCESSES.add(proc)
+    try:
+        stdout, stderr = proc.communicate(timeout=timeout)
+        return subprocess.CompletedProcess(proc.args, proc.returncode, stdout, stderr)
+    except subprocess.TimeoutExpired:
+        try:
+            os.killpg(proc.pid, signal.SIGKILL)
+        except ProcessLookupError:
+            pass
+        _stdout, stderr = proc.communicate()
+        raise AssertionError(f"managed flock worker timed out after {timeout}s: {stderr}")
+    finally:
+        with _ACTIVE_PROCESSES_LOCK:
+            _ACTIVE_PROCESSES.discard(proc)
+
+def _terminate_managed_processes() -> None:
+    with _ACTIVE_PROCESSES_LOCK:
+        processes = list(_ACTIVE_PROCESSES)
+    for proc in processes:
+        if proc.poll() is None:
+            try:
+                os.killpg(proc.pid, signal.SIGKILL)
+            except ProcessLookupError:
+                pass
+    for proc in processes:
+        try:
+            proc.communicate(timeout=5)
+        except subprocess.TimeoutExpired:
+            proc.kill()
+            proc.communicate()
+
 def _wait_for_files(paths: list[Path], *, timeout: float = 30, label: str = "") -> None:
     deadline = time.monotonic() + timeout
     while time.monotonic() < deadline:
@@ -40,10 +83,15 @@ def _wait_for_files(paths: list[Path], *, timeout: float = 30, label: str = "") 
 
 
 def _join_threads(threads: list[threading.Thread], *, timeout: float = 30) -> None:
+    deadline = time.monotonic() + timeout
     for thread in threads:
-        thread.join(timeout=timeout)
-        if thread.is_alive():
-            raise AssertionError("worker thread did not finish")
+        thread.join(timeout=max(0.0, deadline - time.monotonic()))
+    if any(thread.is_alive() for thread in threads):
+        _terminate_managed_processes()
+        for thread in threads:
+            thread.join(timeout=5)
+    if any(thread.is_alive() for thread in threads):
+        raise AssertionError("worker thread did not finish after subprocess cleanup")
 
 
 def flock_try_nb(lock_file: Path, fd: int = 7) -> subprocess.CompletedProcess[str]:
@@ -119,7 +167,7 @@ def test_simultaneous_acquire_one_winner() -> None:
             start.wait()
             attempt = tmp_path / f"attempt-{index}"
             denied = tmp_path / f"denied-{index}"
-            proc = bash_snippet(
+            proc = _managed_bash_snippet(
                 f'''
 lf="{lock_file}"
 won="{won}"
@@ -164,6 +212,7 @@ exit 1
             _join_threads(threads)
         except Exception:
             all_attempted.touch()
+            _terminate_managed_processes()
             _join_threads(threads, timeout=5)
             raise
         assert results.count(0) == 1, results
@@ -252,7 +301,7 @@ touch "{released}"
                 attempt = race_tmp / f"race-attempt-{index}"
                 denied = race_tmp / f"race-denied-{index}"
                 won_mark = race_tmp / f"race-won-{index}"
-                proc = bash_snippet(
+                proc = _managed_bash_snippet(
                     f'''
 lf="{lock_file}"
 all_attempted="{race_all_attempted}"
@@ -301,12 +350,26 @@ exit 1
             assert race_results.count(1) == race_n - 1, race_results
         except Exception:
             race_all_attempted.touch()
+            _terminate_managed_processes()
             _join_threads(race_threads, timeout=5)
             if a.poll() is None:
                 a.kill()
                 a.wait(timeout=5)
             raise
 
+
+def test_lock_path_metacharacters_are_not_executed() -> None:
+    with tempfile.TemporaryDirectory() as tmp:
+        root = Path(tmp)
+        marker = root / "command-substitution-ran"
+        lock_file = root / ("out-$(touch " + marker.name + ");[literal].flock")
+        proc = bash_snippet(
+            'diffmagic_flock_open_fd "$LOCK_FILE" 7\ndiffmagic_flock_try_exclusive 7\ndiffmagic_flock_release_fd 7',
+            env={"LOCK_FILE": str(lock_file)},
+        )
+        assert proc.returncode == 0, (proc.stdout, proc.stderr)
+        assert lock_file.is_file(), f"literal lock path was not created: {lock_file}"
+        assert not marker.exists(), "shell command substitution executed from lock pathname"
 
 def test_legacy_dir_rejected_without_modify() -> None:
     with tempfile.TemporaryDirectory() as tmp:
@@ -332,6 +395,7 @@ def main() -> None:
     test_simultaneous_acquire_one_winner()
     test_owner_death_releases_flock()
     test_barrier_no_steal_then_single_successor()
+    test_lock_path_metacharacters_are_not_executed()
     test_legacy_dir_rejected_without_modify()
     print("diffmagic flock multiprocess tests passed")
 

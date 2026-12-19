@@ -17,7 +17,9 @@ diffmagic_flock_open_fd() {
   local lock_file="$1"
   local fd="$2"
   diffmagic_flock_ensure_file "$lock_file"
-  eval "exec ${fd}>>\"$lock_file\""
+  [[ "$fd" =~ ^[0-9]+$ ]] || { echo "invalid flock file descriptor: $fd" >&2; return 2; }
+  # Keep the pathname as a quoted variable expansion, not eval source.
+  eval "exec ${fd}>>\"\$lock_file\""
   DIFFMAGIC_FLOCK_FD="$fd"
   DIFFMAGIC_FLOCK_FILE="$lock_file"
 }
@@ -36,6 +38,7 @@ diffmagic_flock_wait_exclusive() {
 diffmagic_flock_release_fd() {
   local fd="${1:-}"
   [[ -n "$fd" ]] || return 0
+  [[ "$fd" =~ ^[0-9]+$ ]] || return 2
   flock -u "$fd" 2>/dev/null || true
   eval "exec ${fd}>&-" 2>/dev/null || true
 }
