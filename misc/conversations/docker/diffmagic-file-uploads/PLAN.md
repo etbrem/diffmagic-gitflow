@@ -46,7 +46,7 @@ Keep existing repository `POST /api/runs` unchanged.
 
 **Exit gate:** API tests cover ownership, malformed requests, limits, interrupted transfer and repeated finalize.
 
-## Phase 3 — Queue and pipeline integration (IN PROGRESS: code + offline tests done, E2E gate pending a builder)
+## Phase 3 — Queue and pipeline integration (DONE 2026-12-20, E-023: E2E verified on a rebuilt image; repository-run replay)
 
 - Extend job/source descriptor with explicit repository vs upload source kind.
 - Ensure upload jobs bypass GitHub URL/SHA normalization, repository admission, GitHub materialization and repository dedupe.

@@ -1,6 +1,6 @@
 # Progress
 
-**Snapshot:** 2026-12-19  
+**Snapshot:** 2026-12-20
 **Linear:** [LIN-11](https://linear.app/linear-personal34/issue/LIN-11/file-uploads) — In Progress  
 **Branch:** `etbrem3/lin-11-file-uploads`  
 **Branch base:** LIN-19 merge commit `67d931ac47534241a61ba2976e98c4f130d84a44`
@@ -25,14 +25,15 @@
 - **APPROVED 2026-12-19:** D-016 Approach 1 (intent-preserving rewrite of the A3 inventory guard) — E-020.
 - **DONE 2026-12-19 (offline):** Phase 1 upload primitives (`docker/upload_sessions.py`, D-017 implemented), Phase 2 staged `/api/uploads` routes, and Phase 3 queue/source integration (`enqueue_upload`, `run-upload` execution, upload source retrieval, upload-aware viewer labels) with the D-016 guard rewrite. Tests: `scripts/test-upload-sessions.py`, `test-upload-api.py`, `test-run-queue.py` (E-022, D-018).
 - **DONE 2026-12-20 (offline):** Final remediation: `UploadPathRegistry` accepts nested explicit ZIP directories and implicit parents while still rejecting duplicate explicit directories, file/directory collisions and case-fold collisions; regression tests in `scripts/test-upload-sessions.py`; `/api/uploads` documented in `docker/API.md` and `docker/README.md`; the run-upload test harness exports `PYTHONPATH` so it can import `upload_tree_digest`.
-- **PENDING:** Phase 3 end-to-end exit gate (a real uploaded-source run producing the ordinary report) needs a builder/cloud agent; Phase 4 UI and Phase 5 security review not started.
+- **DONE 2026-12-20:** Phase 3 end-to-end exit gate met on a branch-built image (`diffmagic:lin11`, podman `--layers=false`): files-mode upload run `86d80a800566` produced the ordinary manifest/report/artifact with `source_kind=upload` and no repository fields; replaying a deleted repository run (netty `f720d36ee196`) through the upload path gave the same artifact name and identical `precomputed_diffs.json`, per-file Novel/Unchanged counts and component/node structure (only nondeterministic JDT ids and log paths differ) (E-023).
+- **PENDING:** Phase 4 hosted UI composer and Phase 5 independent security review not started.
 
 ## Immediate next actions
 
-1. On a builder/cloud agent, run the Phase 3 end-to-end gate: one real uploaded-source run through `serve` + queue produces the ordinary manifest/report/artifact, and repository runs still pass.
-2. Add the hosted UI composer for LHS/RHS ZIP or multi-file selection (Phase 4).
-3. Run the independent security/regression matrix (Phase 5) before any release.
-4. Keep reviewing open questions: per-file PUT vs multipart batches, mixed ZIP+files per side, upload source labels in viewer/MCP.
+1. Add the hosted UI composer for LHS/RHS ZIP or multi-file selection (Phase 4).
+2. Run the independent security/regression matrix (Phase 5) before any release.
+3. Keep reviewing open questions: per-file PUT vs multipart batches, mixed ZIP+files per side, upload source labels in viewer/MCP.
+4. Optional: verify ZIP-mode upload end to end (E-023 covered files mode only).
 
 ## Gates
 
