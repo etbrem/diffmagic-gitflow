@@ -23,6 +23,7 @@ import json
 import os
 import re
 import secrets
+import shutil
 import stat
 import time
 import zipfile
@@ -45,6 +46,7 @@ UPLOAD_ID_RE = re.compile(r"^[0-9a-f]{24}$")
 DRIVE_PART_RE = re.compile(r"^[A-Za-z]:$")
 CHUNK = 64 * 1024
 MAX_RELATIVE_PATH = 1024
+MAX_PATH_DEPTH = 256
 STATUS_ACTIVE = ("created", "uploading")
 STATUS_FINAL = ("finalized",)
 
@@ -143,25 +145,75 @@ def _sha256_file(path: Path) -> str:
     return digest.hexdigest()
 
 
+class UploadPathRegistry:
+    """Normalized path registry: depth, max_files, exact and case-fold collisions."""
+
+    def __init__(self, *, max_files: int) -> None:
+        self.max_files = max_files
+        self._file_count = 0
+        self._seen_exact: set[str] = set()
+        self._seen_fold: dict[str, str] = {}
+
+    @staticmethod
+    def _depth(rel: str) -> int:
+        return len([part for part in rel.split("/") if part])
+
+    def _check_depth(self, rel: str) -> None:
+        if self._depth(rel) > MAX_PATH_DEPTH:
+            raise UploadError(400, "relative path exceeds the maximum depth")
+
+    def register_dir(self, rel: str) -> None:
+        self._check_depth(rel)
+        fold = rel.casefold()
+        if rel in self._seen_exact:
+            raise UploadError(400, "duplicate upload path")
+        if fold in self._seen_fold and self._seen_fold[fold] != rel:
+            raise UploadError(400, "upload path conflicts by case-insensitive name")
+        self._seen_exact.add(rel)
+        self._seen_fold.setdefault(fold, rel)
+
+    def register_file(self, rel: str) -> None:
+        self._check_depth(rel)
+        if self._file_count >= self.max_files:
+            raise UploadError(413, "upload file count limit reached")
+        fold = rel.casefold()
+        if rel in self._seen_exact:
+            raise UploadError(400, "duplicate upload path")
+        if fold in self._seen_fold and self._seen_fold[fold] != rel:
+            raise UploadError(400, "upload path conflicts by case-insensitive name")
+        self._seen_exact.add(rel)
+        self._seen_fold[fold] = rel
+        self._file_count += 1
+
+
 def tree_digest(root: Path) -> tuple[str, int, int]:
-    """Stable SHA-256 over sorted (path, mode, content hash); returns (digest, files, bytes)."""
+    """SHA-256 over sorted canonical JSON lines (path, mode, size, sha256).
+
+    Matches the ``run-upload`` materializer in ``docker/entrypoint.sh``.
+    """
     digest = hashlib.sha256()
     files = 0
     total = 0
+    records: list[tuple[str, int, int, str]] = []
     for path in sorted(root.rglob("*")):
-        rel = path.relative_to(root).as_posix()
         info = path.lstat()
         if stat.S_ISDIR(info.st_mode):
             continue
         if not stat.S_ISREG(info.st_mode):
             raise UploadError(400, "upload tree contains a non-regular file")
-        digest.update(rel.encode("utf-8"))
-        digest.update(b"\0")
-        digest.update(str(stat.S_IMODE(info.st_mode)).encode("ascii"))
-        digest.update(b"\0")
-        digest.update(bytes.fromhex(_sha256_file(path)))
+        rel = path.relative_to(root).as_posix()
+        mode = stat.S_IMODE(info.st_mode)
+        size = info.st_size
+        records.append((rel, mode, size, _sha256_file(path)))
         files += 1
-        total += info.st_size
+        total += size
+    for rel, mode, size, content_hash in sorted(records, key=lambda item: item[0]):
+        line = json.dumps(
+            {"mode": mode, "path": rel, "sha256": content_hash, "size": size},
+            sort_keys=True,
+            separators=(",", ":"),
+        )
+        digest.update((line + "\n").encode("utf-8"))
     return digest.hexdigest(), files, total
 
 
@@ -322,12 +374,47 @@ class UploadStore:
 
     # -- lifecycle ----------------------------------------------------------
 
+    def _upload_ids_with_non_terminal_jobs(self) -> set[str]:
+        """Upload sessions referenced by queued, resolving or running jobs."""
+        protected: set[str] = set()
+        jobs_dir = self.data_root / ".jobs"
+        if not jobs_dir.is_dir():
+            return protected
+        for path in jobs_dir.glob("*.json"):
+            try:
+                raw = json.loads(path.read_text(encoding="utf-8"))
+            except (OSError, json.JSONDecodeError):
+                continue
+            if raw.get("source_kind") != "upload":
+                continue
+            upload_id = raw.get("upload_id")
+            if not isinstance(upload_id, str):
+                continue
+            if raw.get("status") in ("queued", "resolving", "running"):
+                protected.add(upload_id)
+        return protected
+
+    @staticmethod
+    def _run_inputs_ready(data_root: Path, run_id: str) -> bool:
+        base = data_root / run_id / "inputs"
+        return (base / "lhs").is_dir() and (base / "rhs").is_dir()
+
+    def _job_status(self, run_id: str) -> str | None:
+        path = self.data_root / ".jobs" / f"{run_id}.json"
+        try:
+            raw = json.loads(path.read_text(encoding="utf-8"))
+        except (OSError, json.JSONDecodeError):
+            return None
+        status = raw.get("status")
+        return status if isinstance(status, str) else None
+
     def cleanup_expired(self, now: float | None = None) -> list[str]:
-        """Remove expired sessions. Finalized inputs live as long as their run dir."""
+        """Remove expired sessions; never delete inputs for queued/running uploads."""
         removed: list[str] = []
         if not self.root.is_dir():
             return removed
         moment = now if now is not None else time.time()
+        active_uploads = self._upload_ids_with_non_terminal_jobs()
         for session_dir in sorted(self.root.iterdir()):
             if not session_dir.is_dir() or not UPLOAD_ID_RE.match(session_dir.name):
                 continue
@@ -336,10 +423,21 @@ class UploadStore:
                     meta = self._read_meta(session_dir)
                     if not self._expired(meta, moment):
                         continue
+                    upload_id = session_dir.name
+                    if upload_id in active_uploads:
+                        continue
+                    if meta.get("status") == "validated":
+                        run_id = meta.get("run_id")
+                        if run_id and self._job_status(run_id) in ("queued", "resolving", "running"):
+                            continue
                     if meta.get("status") in STATUS_FINAL:
                         run_id = meta.get("run_id")
-                        if run_id and (self.data_root / run_id).is_dir():
-                            continue
+                        if run_id:
+                            status = self._job_status(run_id)
+                            if status in ("queued", "resolving", "running"):
+                                continue
+                            if not self._run_inputs_ready(self.data_root, run_id):
+                                continue
                     self._remove_session(session_dir)
                     removed.append(session_dir.name)
             except (OSError, UploadError):
@@ -433,6 +531,14 @@ class UploadStore:
             raise UploadError(400, "side must be lhs or rhs")
         return meta["inputs"][side]
 
+    def _files_registry(self, base: Path) -> UploadPathRegistry:
+        registry = UploadPathRegistry(max_files=self.limits.max_files)
+        if base.is_dir():
+            for path in sorted(base.rglob("*")):
+                if path.is_file() and not path.is_symlink():
+                    registry.register_file(path.relative_to(base).as_posix())
+        return registry
+
     def _open_session(self, upload_id: str, principal: Principal, *, require_active: bool) -> tuple[Path, dict]:
         session_dir = self._session_dir(upload_id)
         meta = self._read_meta(session_dir)
@@ -452,11 +558,12 @@ class UploadStore:
                 raise UploadError(409, f"{side} does not accept an archive")
             if entry.get("state") == "complete":
                 raise UploadError(409, f"{side} archive already uploaded")
+            if length > self.limits.max_request_bytes:
+                raise UploadError(413, f"request body exceeds the limit ({self.limits.max_request_bytes} bytes)")
             incoming = session_dir / "incoming" / side
             incoming.mkdir(mode=0o700, parents=True, exist_ok=True)
-            written = _write_stream(
-                incoming / "archive.zip", stream, length, self.limits.max_archive_bytes
-            )
+            archive_limit = min(self.limits.max_archive_bytes, self.limits.max_request_bytes)
+            written = _write_stream(incoming / "archive.zip", stream, length, archive_limit)
             entry.update(state="complete", files=1, bytes=written)
             meta["status"] = "uploading"
             self._write_meta(session_dir, meta)
@@ -484,12 +591,22 @@ class UploadStore:
                 raise UploadError(413, f"{side} file count limit reached")
             if int(entry.get("bytes") or 0) + max(0, length) > self.limits.max_extracted_bytes:
                 raise UploadError(413, f"{side} byte limit would be exceeded")
+            if length > self.limits.max_request_bytes:
+                raise UploadError(413, f"request body exceeds the limit ({self.limits.max_request_bytes} bytes)")
             base = session_dir / "incoming" / side / "files"
             base.mkdir(mode=0o700, parents=True, exist_ok=True)
             dest = _prepare_parent(base, rel)
             if dest.exists() or dest.is_symlink():
                 raise UploadError(409, f"duplicate upload path: {rel}")
-            written = _write_stream(dest, stream, length, self.limits.max_file_bytes)
+            registry = self._files_registry(base)
+            try:
+                registry.register_file(rel)
+            except UploadError as exc:
+                if exc.code == 400 and "case-insensitive" in exc.message:
+                    raise UploadError(409, f"duplicate upload path: {rel}") from exc
+                raise
+            file_limit = min(self.limits.max_file_bytes, self.limits.max_request_bytes)
+            written = _write_stream(dest, stream, length, file_limit)
             entry["state"] = "complete"
             entry["files"] = int(entry.get("files") or 0) + 1
             entry["bytes"] = int(entry.get("bytes") or 0) + written
@@ -497,11 +614,19 @@ class UploadStore:
             self._write_meta(session_dir, meta)
             return self.public_state(meta)
 
+    @staticmethod
+    def _extracted_side_ready(session_dir: Path, side: str) -> bool:
+        extracted = session_dir / "extracted" / side
+        if not extracted.is_dir():
+            return False
+        return any(p.is_file() and not p.is_symlink() for p in extracted.rglob("*"))
+
     def finalize(
         self,
         upload_id: str,
         principal: Principal,
         enqueue: Callable[[str, str, str, str], dict],
+        lookup_job: Callable[[str], dict | None] | None = None,
     ) -> dict:
         """Validate both sides, extract, enqueue once, and record the run id.
 
@@ -514,50 +639,69 @@ class UploadStore:
             self._authorize(meta, principal)
             if meta.get("status") in STATUS_FINAL and meta.get("run_id"):
                 return {"run_id": meta["run_id"], "status": "finalized", "upload_id": upload_id}
-            if meta.get("status") in ("validated", "validating"):
-                # A previous finalize extracted trees but did not enqueue (crash or
-                # failure); discard them and redo from the incoming bytes.
-                for side in SIDES:
-                    _remove_tree(session_dir / "extracted" / side)
-                    self._side_entry(meta, side)["tree_sha256"] = None
-                meta["status"] = "uploading"
-                self._write_meta(session_dir, meta)
-            self._require_active(meta)
-            for side in SIDES:
-                entry = self._side_entry(meta, side)
-                if entry.get("state") != "complete" or int(entry.get("files") or 0) <= 0:
-                    raise UploadError(400, f"{side} has no uploaded content")
+            if lookup_job is not None:
+                existing = lookup_job(upload_id)
+                if existing and existing.get("id"):
+                    run_id = str(existing["id"])
+                    meta["status"] = "finalized"
+                    meta["run_id"] = run_id
+                    meta["finalized_at"] = meta.get("finalized_at") or time.time()
+                    self._write_meta(session_dir, meta)
+                    return {
+                        "run_id": run_id,
+                        "status": "finalized",
+                        "upload_id": upload_id,
+                        "run": existing,
+                    }
 
-            meta["status"] = "validating"
-            self._write_meta(session_dir, meta)
-            try:
+            both_extracted = all(
+                self._extracted_side_ready(session_dir, side) for side in SIDES
+            )
+            if meta.get("status") == "validated" and both_extracted:
+                pass
+            else:
+                if meta.get("status") in ("validated", "validating") and not both_extracted:
+                    for side in SIDES:
+                        _remove_tree(session_dir / "extracted" / side)
+                        self._side_entry(meta, side)["tree_sha256"] = None
+                    meta["status"] = "uploading"
+                    self._write_meta(session_dir, meta)
+                self._require_active(meta)
                 for side in SIDES:
                     entry = self._side_entry(meta, side)
-                    extracted = session_dir / "extracted" / side
-                    if entry.get("mode") == "archive":
-                        files, byte_count = self._extract_archive(
-                            session_dir / "incoming" / side / "archive.zip", extracted
-                        )
-                    else:
-                        files, byte_count = self._install_files(
-                            session_dir / "incoming" / side / "files", extracted
-                        )
-                    digest, checked_files, checked_bytes = tree_digest(extracted)
-                    if checked_files != files or checked_bytes != byte_count:
-                        raise UploadError(400, "uploaded content changed during finalization")
-                    entry.update(
-                        files=files,
-                        bytes=byte_count,
-                        tree_sha256=digest,
-                        finalized_at=time.time(),
-                    )
-                meta["status"] = "validated"
+                    if entry.get("state") != "complete" or int(entry.get("files") or 0) <= 0:
+                        raise UploadError(400, f"{side} has no uploaded content")
+
+                meta["status"] = "validating"
                 self._write_meta(session_dir, meta)
-            except BaseException:
-                self._rollback_extracted(session_dir, meta)
-                meta["status"] = "uploading"
-                self._write_meta(session_dir, meta)
-                raise
+                try:
+                    for side in SIDES:
+                        entry = self._side_entry(meta, side)
+                        extracted = session_dir / "extracted" / side
+                        if entry.get("mode") == "archive":
+                            files, byte_count = self._extract_archive(
+                                session_dir / "incoming" / side / "archive.zip", extracted
+                            )
+                        else:
+                            files, byte_count = self._install_files(
+                                session_dir / "incoming" / side / "files", extracted
+                            )
+                        digest, checked_files, checked_bytes = tree_digest(extracted)
+                        if checked_files != files or checked_bytes != byte_count:
+                            raise UploadError(400, "uploaded content changed during finalization")
+                        entry.update(
+                            files=files,
+                            bytes=byte_count,
+                            tree_sha256=digest,
+                            finalized_at=time.time(),
+                        )
+                    meta["status"] = "validated"
+                    self._write_meta(session_dir, meta)
+                except BaseException:
+                    self._rollback_extracted(session_dir, meta)
+                    meta["status"] = "uploading"
+                    self._write_meta(session_dir, meta)
+                    raise
 
             lhs = str(session_dir / "extracted" / "lhs")
             rhs = str(session_dir / "extracted" / "rhs")
@@ -565,11 +709,11 @@ class UploadStore:
             try:
                 job = enqueue(upload_id, source_id, lhs, rhs)
             except BaseException:
-                # Nothing was enqueued: keep the trees out of view and allow a retry.
-                self._rollback_extracted(session_dir, meta)
-                meta["status"] = "uploading"
-                for side in SIDES:
-                    self._side_entry(meta, side)["tree_sha256"] = None
+                if meta.get("status") != "validated":
+                    self._rollback_extracted(session_dir, meta)
+                    meta["status"] = "uploading"
+                    for side in SIDES:
+                        self._side_entry(meta, side)["tree_sha256"] = None
                 self._write_meta(session_dir, meta)
                 raise
             meta["status"] = "finalized"
@@ -615,8 +759,7 @@ class UploadStore:
         dest.mkdir(mode=0o700, parents=True)
         files = 0
         total = 0
-        seen: set[str] = set()
-        dirs: set[str] = set()
+        registry = UploadPathRegistry(max_files=self.limits.max_files)
         try:
             with zipfile.ZipFile(archive) as zf:
                 infos = zf.infolist()
@@ -635,14 +778,10 @@ class UploadStore:
                     if kind not in (0, stat.S_IFREG, stat.S_IFDIR):
                         raise UploadError(400, "archive contains a special file")
                     if is_dir or kind == stat.S_IFDIR:
-                        if rel in seen:
-                            raise UploadError(400, "archive contains duplicate paths")
+                        registry.register_dir(rel)
                         _prepare_parent(dest, rel + "/x")
-                        dirs.add(rel)
                         continue
-                    if rel in seen or rel in dirs:
-                        raise UploadError(400, "archive contains duplicate paths")
-                    seen.add(rel)
+                    registry.register_file(rel)
                     if info.file_size > self.limits.max_file_bytes:
                         raise UploadError(413, f"archive member exceeds the file limit: {rel}")
                     if total + info.file_size > self.limits.max_extracted_bytes:
@@ -657,7 +796,11 @@ class UploadStore:
                         raise UploadError(400, "archive contains duplicate paths")
                     fd = _open_new_file(target)
                     written = 0
-                    with zf.open(info) as src, os.fdopen(fd, "wb") as out:
+                    try:
+                        src = zf.open(info)
+                    except NotImplementedError as exc:
+                        raise UploadError(400, "unsupported archive compression") from exc
+                    with src, os.fdopen(fd, "wb") as out:
                         while True:
                             chunk = src.read(CHUNK)
                             if not chunk:
@@ -674,6 +817,8 @@ class UploadStore:
                     files += 1
             if files == 0:
                 raise UploadError(400, "archive contains no files")
+            if files > self.limits.max_files:
+                raise UploadError(413, "archive exceeds the file count limit")
         except zipfile.BadZipFile:
             _remove_tree(dest)
             raise UploadError(400, "archive is not a valid ZIP file") from None

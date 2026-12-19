@@ -163,8 +163,11 @@ def test_upload_job_runs_run_upload() -> None:
             assert commands, "worker never ran"
             cmd = commands[0]
             assert cmd[1] == "run-upload"
-            assert cmd[cmd.index("--lhs") + 1] == str(lhs)
-            assert cmd[cmd.index("--rhs") + 1] == str(rhs)
+            promoted_lhs = data / job.id / "inputs" / "lhs"
+            promoted_rhs = data / job.id / "inputs" / "rhs"
+            assert promoted_lhs.is_dir() and promoted_rhs.is_dir()
+            assert cmd[cmd.index("--lhs") + 1] == str(promoted_lhs)
+            assert cmd[cmd.index("--rhs") + 1] == str(promoted_rhs)
             assert cmd[cmd.index("--source-id") + 1] == "upload-abc"
             assert public["source_kind"] == "upload" and public["source_id"] == "upload-abc"
             assert "source_repository" not in public and "before" not in public

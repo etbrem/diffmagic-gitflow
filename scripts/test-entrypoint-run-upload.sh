@@ -335,4 +335,14 @@ inject_upload_fail_recover DIFFMAGIC_RUN_FAIL_AFTER_OUT_LOCK upload-lock
 inject_upload_fail_recover DIFFMAGIC_RUN_FAIL_AFTER_WORKSPACE upload-workspace
 inject_upload_fail_recover DIFFMAGIC_RUN_FAIL_AFTER_MATERIALIZE upload-materialize
 
+HOSTED_OUT="$WORK/hosted-run"
+mkdir -p "$HOSTED_OUT/inputs/lhs" "$HOSTED_OUT/inputs/rhs"
+printf 'class L {}\n' >"$HOSTED_OUT/inputs/lhs/L.java"
+printf 'class R {}\n' >"$HOSTED_OUT/inputs/rhs/L.java"
+bash "$ENTRYPOINT" run-upload --lhs "$HOSTED_OUT/inputs/lhs" --rhs "$HOSTED_OUT/inputs/rhs" \
+  --out "$HOSTED_OUT" --prefix hosted-contract --source-id upload-hosted \
+  >"$WORK/hosted.log" 2>&1 \
+  || { cat "$WORK/hosted.log"; fail "hosted CONTRACT layout run-upload failed"; }
+assert_artifact_tree "$HOSTED_OUT" hosted-contract
+
 echo "entrypoint run-upload tests passed"

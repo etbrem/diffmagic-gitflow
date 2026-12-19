@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 import os
 import re
+import shutil
 import subprocess
 import threading
 import time
@@ -403,12 +404,45 @@ class RunQueue:
         return job
 
     def upload_side_dir(self, upload_id: str, side: str) -> Path:
-        """Server-generated finalized input tree for one upload side."""
+        """Staged finalized tree under ``.uploads`` (validation only)."""
         if side not in ("lhs", "rhs"):
             raise ValueError("side must be lhs or rhs")
         if not re.fullmatch(r"[0-9a-f]{24}", upload_id or ""):
             raise ValueError("invalid upload id")
         return self.data_root / ".uploads" / upload_id / "extracted" / side
+
+    @staticmethod
+    def run_input_dir(data_root: Path, run_id: str, side: str) -> Path:
+        if side not in ("lhs", "rhs"):
+            raise ValueError("side must be lhs or rhs")
+        return data_root / run_id / "inputs" / side
+
+    def find_upload_job(self, upload_id: str) -> RunJob | None:
+        with self._lock:
+            for job in self._jobs.values():
+                if job.source_kind == "upload" and job.upload_id == upload_id:
+                    return job
+        return None
+
+    def find_upload_job_public(self, upload_id: str) -> dict | None:
+        job = self.find_upload_job(upload_id)
+        if job is None:
+            return None
+        log_tail = read_log_tail(Path(job.log_path) if job.log_path else None)
+        return job.to_public(log_tail=log_tail)
+
+    def _promote_upload_inputs(self, job_id: str, lhs_src: Path, rhs_src: Path) -> tuple[Path, Path]:
+        """Copy validated staging trees into the run-owned input directory."""
+        lhs_dest = self.run_input_dir(self.data_root, job_id, "lhs")
+        rhs_dest = self.run_input_dir(self.data_root, job_id, "rhs")
+        if lhs_dest.is_dir() and rhs_dest.is_dir():
+            return lhs_dest, rhs_dest
+        lhs_dest.parent.mkdir(parents=True, exist_ok=True)
+        if lhs_dest.exists() or rhs_dest.exists():
+            raise ValueError("run input directory is already partially prepared")
+        shutil.copytree(lhs_src, lhs_dest)
+        shutil.copytree(rhs_src, rhs_dest)
+        return lhs_dest, rhs_dest
 
     def enqueue_upload(
         self,
@@ -449,6 +483,9 @@ class RunQueue:
                 )
 
         job_id = uuid.uuid4().hex[:12]
+        lhs_src = Path(lhs_path).resolve()
+        rhs_src = Path(rhs_path).resolve()
+        lhs_dest, rhs_dest = self._promote_upload_inputs(job_id, lhs_src, rhs_src)
         job = RunJob(
             id=job_id,
             repo="",
@@ -466,6 +503,7 @@ class RunQueue:
         with self._lock:
             self._jobs[job_id] = job
             self._persist(job)
+        _ = lhs_dest, rhs_dest
         self._wake.set()
         self._ensure_worker()
         return job
@@ -594,8 +632,8 @@ class RunQueue:
         if self.config.max_repo_bytes > 0:
             env["DIFFMAGIC_MAX_REPO_BYTES"] = str(self.config.max_repo_bytes)
         if job.source_kind == "upload":
-            lhs = self.upload_side_dir(job.upload_id or "", "lhs")
-            rhs = self.upload_side_dir(job.upload_id or "", "rhs")
+            lhs = self.run_input_dir(self.data_root, job.id, "lhs")
+            rhs = self.run_input_dir(self.data_root, job.id, "rhs")
             cmd = [
                 self.diffmagic_bin,
                 "run-upload",

@@ -288,8 +288,13 @@ class ApiService:
             public["_http_status"] = 202
             return public
 
+        def lookup_upload_job(up_id: str) -> dict | None:
+            if self.queue is None:
+                return None
+            return self.queue.find_upload_job_public(up_id)
+
         try:
-            result = self.uploads.finalize(upload_id, principal, enqueue)
+            result = self.uploads.finalize(upload_id, principal, enqueue, lookup_upload_job)
         except UploadError as exc:
             raise ApiError(exc.code, exc.message) from exc
         except PermissionError as exc:
@@ -863,7 +868,11 @@ class ApiService:
         upload_id = (record or {}).get("upload_id")
         if not isinstance(upload_id, str) or not re.fullmatch(r"[0-9a-f]{24}", upload_id):
             raise ApiError(404, "Source not found")
-        root = (self.data_root / ".uploads" / upload_id / "extracted" / side).resolve()
+        run_inputs = (self.data_root / run_id / "inputs" / side).resolve()
+        if run_inputs.is_dir():
+            root = run_inputs
+        else:
+            root = (self.data_root / ".uploads" / upload_id / "extracted" / side).resolve()
         if not root.is_dir():
             raise ApiError(404, "Source not found")
         target = (root / rel_path).resolve()

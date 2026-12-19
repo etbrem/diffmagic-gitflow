@@ -322,10 +322,14 @@ validate_upload_roots() { # lhs rhs out
   [[ -d "$2" ]] || upload_fail "--rhs is not a directory: $2"
   lhs_real="$(realpath -e "$1")"
   rhs_real="$(realpath -e "$2")"
-  out_real="$(realpath -m "$3")"
+  out_real="$(realpath -e "$3" 2>/dev/null || realpath -m "$3")"
   [[ "$lhs_real" != "$rhs_real" ]] || upload_fail "--lhs and --rhs must be different directories"
   case "$lhs_real/" in "$rhs_real/"*) upload_fail "--lhs and --rhs must not overlap" ;; esac
   case "$rhs_real/" in "$lhs_real/"*) upload_fail "--lhs and --rhs must not overlap" ;; esac
+  # Hosted queue layout (CONTRACT.md): <out>/inputs/{lhs,rhs} beside normal run artifacts.
+  if [[ "$lhs_real" == "$out_real/inputs/lhs" && "$rhs_real" == "$out_real/inputs/rhs" ]]; then
+    return 0
+  fi
   case "$out_real/" in "$lhs_real/"*|"$rhs_real/"*) upload_fail "--out must not be inside --lhs or --rhs" ;; esac
   case "$lhs_real/" in "$out_real/"*) upload_fail "--lhs must not be inside --out" ;; esac
   case "$rhs_real/" in "$out_real/"*) upload_fail "--rhs must not be inside --out" ;; esac
