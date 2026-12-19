@@ -102,10 +102,10 @@ Session `status`: `created` → `uploading` → (`validating` → `validated`) �
 
 | Status | Meaning |
 |---|---|
-| `400` | Invalid JSON/path/mode, no uploaded content, invalid ZIP, unsafe archive entry, or traversal |
+| `400` | Invalid JSON, mode, or relative path; empty upload; invalid/unsafe ZIP entry (including duplicate paths, file/directory conflicts, case-fold collisions, traversal, symlinks or unsupported compression); or archive validation failure |
 | `401` / `403` | Missing or invalid principal / `POST` runs disabled (`DIFFMAGIC_ALLOW_POST_RUNS=0`) |
 | `404` | Unknown upload id, or not owned by this principal |
-| `409` | Wrong mode for the route, path or archive already uploaded, or file/directory collision |
+| `409` | Session is not active/already finalized; wrong upload mode for the route; archive already uploaded; or a file-mode path is already present / conflicts with an existing path |
 | `410` | Upload session expired |
 | `411` | `PUT` without `Content-Length` |
 | `413` | A request, file, archive, extracted-side, file-count or archive-entry limit is exceeded |
