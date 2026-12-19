@@ -510,7 +510,7 @@ No test is marked passed by this planning entry. The next entry must record the 
 | Date | 2026-12-19 |
 | Branch | `etbrem3/lin-23-phase-a3-security-integration-and-regression` |
 | Accepted A2 base | `6b3b5043ed26601ab980bb7ec938022355cdb2de` |
-| Verified HEAD | _(see git commit for this entry)_ |
+| Verified HEAD | `5be939b19ba95ef485113a6d7f52bca1ad0807ea` |
 | Environment | Cursor cloud VM; Python **3.12.3**; venv `/tmp/dm-venv`; **mcp==1.30.0** |
 | Method | HTTP/MCP integration (`test-a3-integration.py`), Git sentinel hook test, cumulative A1/A2 script re-run |
 
