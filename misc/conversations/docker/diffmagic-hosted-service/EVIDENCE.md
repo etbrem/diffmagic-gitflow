@@ -402,3 +402,35 @@ semantic report tests passed
 **No A2 tests have been executed for this snapshot.** The tests are authored but remain unverified. There is no claim of passing syntax checks, unit tests, integration tests, or end-to-end behavior. In particular, the complete Git config/transport boundary, compatibility behavior, dedupe isolation, and all worker paths still require independent review and execution.
 
 No PR, merge, rebase, deployment, A3, or ZIP work was performed.
+
+## E-012 — A2 security remediation and executable validation (LIN-22)
+
+| Field | Value |
+|---|---|
+| Date | 2026-12-19 |
+| Branch | `cursor/lin-22-phase-a2-public-repository-admission-and-credential-isolation` |
+| A2 base | `eca239034d6e2e79d1bccf14de1b60c977f1cba9` |
+| Starting HEAD | `445b61b8dce7f19cae9f4fad4c4b1772530471bf` |
+| Verified HEAD | recorded in commit for this evidence entry |
+| Environment | Cursor cloud VM; Python **3.12.3**; venv `/tmp/dm-venv`; **mcp==1.30.0** |
+| Method | Independent static review + real-subprocess Git security tests + mocked admission/HTTP tests + A1 regression suites |
+
+### Review findings addressed
+
+| Finding | Severity | Status |
+|---|---|---|
+| `GITHUB_PAT` / broader `GITHUB_*`/`GH_*` env not stripped | High | **Fixed** — `docker/git_security.py`; `test_github_pat_and_proxy_environment_are_removed` |
+| Proxy / `NETRC` inheritance | Medium | **Fixed** — explicit denylist |
+| Cache hooks / `core.hooksPath` | High | **Fixed** — per-invocation disable + cache scrub + hook chmod |
+| Source fallback redirect / off-host fetch | Medium | **Fixed** — `github_source.py` no-redirect + host allowlist for `public_only` |
+| Semantic report cache fixture drift | Medium | **Fixed** — `repo_cache` on `ServerConfig` in test |
+
+### Commands (all exit 0; `/tmp/dm-venv/bin/python scripts/...`)
+
+`test-repo-admission.py`, `test-git-security.py` (real git), `test-github-source.py`, `test-source-fallback.py`, `test-run-queue.py`, `test-run-queue-defer.py`, `test-access-policy.py`, `test-multi-tenant.py`, `test-api-hardening.py`, `test-mcp-api.py`, `test-mcp-multi.py`, `test-a1-concurrency.py`, `test-a1-http-security.py`, `test-serve-pipeline.py`, `test-repo-git-resolution.py`, `test-semantic-report.py` (optional `DIFFMAGIC_DATA` real-run **SKIP** only), `test-materialize.py`.
+
+### Residual limitations
+
+- No Docker rebuild; no live github.com git fetch/clone in `multi` over the network.
+- Admission and most GitHub HTTP paths are mocked; redirect policy is not live-probed.
+- A2 is **not owner-accepted**; next gate: independent cumulative security review on the branch diff.

@@ -16,7 +16,7 @@ import functools
 import json
 import os
 import re
-from urllib import error, request
+from urllib import error, parse, request
 
 API_ROOT = "https://api.github.com"
 RAW_ROOT = "https://raw.githubusercontent.com"
@@ -24,6 +24,12 @@ REPO_RE = re.compile(r"^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$")
 SHA_RE = re.compile(r"^[0-9a-f]{7,40}$")
 TIMEOUT_SEC = 10
 MAX_BYTES = 4 * 1024 * 1024
+_TRUSTED_FETCH_HOSTS = frozenset({"api.github.com", "raw.githubusercontent.com"})
+
+
+class _NoRedirect(request.HTTPRedirectHandler):
+    def redirect_request(self, req, fp, code, msg, headers, newurl):  # noqa: ANN001
+        return None
 
 
 def _env_bool(name: str, default: bool) -> bool:
@@ -61,11 +67,25 @@ def _headers(accept: str, *, public_only: bool = False) -> dict[str, str]:
     return headers
 
 
+def _trusted_github_url(url: str) -> bool:
+    try:
+        host = (parse.urlsplit(url).hostname or "").lower()
+    except ValueError:
+        return False
+    return host in _TRUSTED_FETCH_HOSTS
+
+
 def _get(url: str, accept: str, *, public_only: bool = False) -> bytes | None:
     """One GET; None on any HTTP or network failure. No retries, no exceptions upward."""
+    if public_only and not _trusted_github_url(url):
+        return None
     req = request.Request(url, headers=_headers(accept, public_only=public_only))
+    opener = request.build_opener(_NoRedirect()) if public_only else None
     try:
-        with request.urlopen(req, timeout=TIMEOUT_SEC) as response:
+        open_fn = opener.open if opener is not None else request.urlopen
+        with open_fn(req, timeout=TIMEOUT_SEC) as response:
+            if public_only and response.status != 200:
+                return None
             return response.read(MAX_BYTES)
     except (error.HTTPError, error.URLError, OSError, ValueError):
         return None

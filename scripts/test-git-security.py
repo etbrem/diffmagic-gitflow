@@ -35,10 +35,11 @@ def test_multi_environment_removes_ambient_credentials_and_git_overrides():
         "OTHER": "kept",
     }
     env = sanitized_git_environment(source)
-    for key in ("GITHUB_TOKEN", "GH_TOKEN", "GH_ENTERPRISE_TOKEN", "GIT_ASKPASS", "SSH_ASKPASS",
-                "SSH_AUTH_SOCK", "GIT_CONFIG_COUNT", "GIT_CONFIG_KEY_0",
-                "GIT_CONFIG_VALUE_0", "GIT_DIR", "GIT_SSH_COMMAND"):
+    for key in ("GITHUB_TOKEN", "GH_TOKEN", "GH_ENTERPRISE_TOKEN", "SSH_AUTH_SOCK", "GIT_CONFIG_COUNT",
+                "GIT_CONFIG_KEY_0", "GIT_CONFIG_VALUE_0", "GIT_DIR", "GIT_SSH_COMMAND"):
         assert key not in env, key
+    assert env["GIT_ASKPASS"] == "/bin/false"
+    assert env["SSH_ASKPASS"] == "/bin/false"
     assert env["GIT_CONFIG_NOSYSTEM"] == "1"
     assert env["GIT_CONFIG_GLOBAL"] == os.devnull
     assert env["GIT_CONFIG_SYSTEM"] == os.devnull
@@ -91,6 +92,46 @@ def test_configured_git_credential_helper_cannot_run():
 
 
 
+def test_github_pat_and_proxy_environment_are_removed():
+    source = {
+        "PATH": "/usr/bin",
+        "DIFFMAGIC_AUTH_MODE": "multi",
+        "GITHUB_PAT": "pat-secret",
+        "GH_PAT": "gh-pat",
+        "GITHUB_ACCESS_TOKEN": "access",
+        "HTTP_PROXY": "http://proxy.example:8080",
+        "HTTPS_PROXY": "http://proxy.example:8080",
+        "http_proxy": "http://user:pass@evil:1",
+        "NETRC": "/home/operator/.netrc",
+    }
+    env = sanitized_git_environment(source)
+    for key in source:
+        if key in ("PATH", "DIFFMAGIC_AUTH_MODE"):
+            continue
+        assert key not in env, key
+
+
+def test_multi_git_command_disables_hooks_and_sanitize_strips_executable_hooks():
+    env = {"DIFFMAGIC_AUTH_MODE": "multi"}
+    cmd = git_command(["status"], env=env)
+    assert any("core.hooksPath=" in part for part in cmd), cmd
+    with tempfile.TemporaryDirectory() as temp:
+        root = Path(temp)
+        repo = root / "repo"
+        marker = root / "hook-ran"
+        subprocess.run(["git", "init", "-q", str(repo)], check=True)
+        subprocess.run(
+            ["git", "-C", str(repo), "config", "--local", "core.hooksPath", str(repo / "evil-hooks")],
+            check=True,
+        )
+        hook = repo / ".git" / "hooks" / "post-checkout"
+        hook.write_text(f"#!/bin/sh\ntouch {marker}\n", encoding="utf-8")
+        hook.chmod(0o755)
+        sanitize_public_repository(repo, "https://github.com/octo/demo.git", mode="multi")
+        assert "core.hookspath" not in (repo / ".git" / "config").read_text(encoding="utf-8").lower()
+        assert (hook.stat().st_mode & 0o111) == 0
+
+
 def test_local_repo_credentials_and_rewrites_are_removed():
     with tempfile.TemporaryDirectory() as temp:
         root = Path(temp)
@@ -126,6 +167,8 @@ def main():
     test_non_multi_environment_is_preserved()
     test_multi_cache_is_separate()
     test_configured_git_credential_helper_cannot_run()
+    test_github_pat_and_proxy_environment_are_removed()
+    test_multi_git_command_disables_hooks_and_sanitize_strips_executable_hooks()
     test_local_repo_credentials_and_rewrites_are_removed()
     print("Git security tests passed")
 

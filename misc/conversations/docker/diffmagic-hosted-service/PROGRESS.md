@@ -6,7 +6,7 @@
 - Read-only audit: complete. See [AUDIT.md](AUDIT.md) and [EVIDENCE.md](EVIDENCE.md) E-001.
 - Phase A1 (LIN-21): **owner-accepted** on `cursor/lin-21-phase-a1-principal-identity-and-run-ownership-5161`; review base `54175651691e33ecaeedb831a350b38d1443195e`, code HEAD `7d1a7de5edaf1d0e486d557fcb758a7fd8ebe14e`, E-010 evidence, and final documentation snapshot `eca239034d6e2e79d1bccf14de1b60c977f1cba9`. A1 remains unmerged; accepted limitations are recorded in `A1_CUMULATIVE_REVIEW.md`.
 - Documentation branch `cursor/hosted-service-audit-606f` unchanged at `a0ce36555e257c071218a658c77fbcec0de627c3`.
-- Phase A2 (LIN-22): started on fresh branch `cursor/lin-22-phase-a2-public-repository-admission-and-credential-isolation`, created from the accepted A1 tip `eca239034d6e2e79d1bccf14de1b60c977f1cba9` so A1 interfaces are present without merging to `main`. Initial A2 implementation is committed through `63eefe30801ac944749842efce7216ec8d03d043`; admission gates, Git environment isolation, and focused tests are added. Static review and executable test verification remain outstanding.
+- Phase A2 (LIN-22): branch `cursor/lin-22-phase-a2-public-repository-admission-and-credential-isolation` from A1 tip `eca239034d6e2e79d1bccf14de1b60c977f1cba9`. Implementation plus E-012 security hardening (extended credential/proxy/hook isolation, source-fetch redirect policy). **Executable validation complete** (E-012); **not owner-accepted**. Independent A2 cumulative security review is the next gate. No PR.
 - A3 (LIN-23): not started.
 
 ## Accepted constraints
@@ -47,20 +47,19 @@
 - [x] Owner review F-02 — multi `Cookie` header fields + expired-token regressions; E-010 transcript — **not acceptance**.
 - [x] **Owner acceptance** — explicitly approved by the owner in this conversation on 2026-12-19; acceptance applies to the reviewed A1 scope and documented limitations. No PR or merge is implied.
 
-## Phase A2 initial implementation (not yet validated)
+## Phase A2 (LIN-22) — implementation and validation
 
-- [x] Added unauthenticated GitHub metadata admission with redirect rejection, bounded response size, timeout, strict public visibility classification, and sanitized failure reasons.
-- [x] Enforced admission before enqueue; worker checks again before SHA resolution and immediately before pipeline launch.
-- [x] Added generic client-facing denial and reason-only structured server diagnostics.
-- [x] Disabled ambient GitHub token headers in multi-mode source fallback.
-- [x] Added multi-mode Git environment isolation, a separate public cache, local Git config scrubbing (credential helpers, includes, URL rewrites, extra headers, credential-bearing remotes), and pipeline/materializer environment sanitization.
-- [x] Added focused admission and Git isolation tests, including a configured credential-helper sentinel test, local config/remote credential scrubbing, explicit public-only source fallback, principal-scoped dedupe, and local/operator preservation checks.
-- [ ] Execute tests and independently review all Git transport/configuration paths. No test pass is claimed yet.
+- [x] Unauthenticated GitHub metadata admission (enqueue + execute rechecks), sanitized errors, no Authorization on admission HTTP.
+- [x] Multi-mode Git isolation: minimal env rebuild, separate `multi-public` cache, local config scrub, credential-helper/SSH/askpass disable, hook disable/scrub, proxy/`NETRC`/`GITHUB_PAT` stripping.
+- [x] Source fallback: no server token in `multi`; trusted-host + no-redirect policy for `public_only` fetches.
+- [x] Principal-scoped dedupe; local/operator regressions preserved in test suites.
+- [x] Executable validation recorded in E-012 (17 script suites; real `git` subprocess tests in `test-git-security.py`).
+- [ ] Independent cumulative A2 security review (next gate). Owner acceptance not requested.
 
 ## Next actions
-1. Independently review the cumulative A2 diff, especially Git config precedence, cache isolation, source fallback, and every subprocess path.
-2. Run the new admission/Git isolation tests plus existing source, queue, API, multi-tenant, and MCP suites in a local checkout; fix all failures and record exact evidence.
-3. Complete missing compatibility/dedupe and redirect/rate-limit coverage. A3 remains a separate phase.
+1. Independent reviewer: line-by-line cumulative diff from `eca239034d6e2e79d1bccf14de1b60c977f1cba9`, focusing on any remaining subprocess/HTTP paths not covered by E-012.
+2. Optional: live-network multi-mode clone smoke (out of current evidence scope).
+3. A3 (LIN-23) remains blocked until A2 review and owner acceptance.
 
 ## Gates
 - No cross-principal run/result/source/artifact/MCP disclosure.

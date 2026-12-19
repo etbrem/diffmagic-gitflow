@@ -1,36 +1,25 @@
-# Continue: Independently Review and Validate Phase A2
-
-**Accepted prerequisite:** A1 (LIN-21) was explicitly owner-accepted on 2026-12-19 with the limitations in [A1_CUMULATIVE_REVIEW.md](A1_CUMULATIVE_REVIEW.md). A1 remains unmerged.
+# Continue: Independent A2 security review gate (LIN-22)
 
 **Repository:** `etbrem/diffmagic-gitflow`  
 **Branch:** `cursor/lin-22-phase-a2-public-repository-admission-and-credential-isolation`  
-**A2 current implementation snapshot:** see the branch tip; initial implementation was committed through `63eefe30801ac944749842efce7216ec8d03d043` before the final doc reconciliation.
+**A2 base:** `eca239034d6e2e79d1bccf14de1b60c977f1cba9`  
+**Evidence:** E-012 (executable validation); E-011 (initial implementation)
 
-## Objective
+## State
 
-Finish LIN-22 by independently reviewing, correcting, and executing the initial A2 implementation. Do not start A3.
+- A1 owner-accepted; unmerged.
+- A2 implementation + E-012 remediation on branch; **17 test suites VERIFIED** per E-012 (mocked HTTP + real `git` subprocess tests).
+- **Not owner-accepted.** No PR per current workflow.
 
-Read [PROGRESS.md](PROGRESS.md), [PHASE_A_DESIGN.md](PHASE_A_DESIGN.md) (including amendments), [AUDIT.md](AUDIT.md), [EVIDENCE.md](EVIDENCE.md), [A1_CUMULATIVE_REVIEW.md](A1_CUMULATIVE_REVIEW.md), and Linear [LIN-22](https://linear.app/linear-personal34/issue/LIN-22/phase-a2-public-repository-admission-and-credential-isolation).
+## Next gate
 
-## Implementation to review
+Independent cumulative security review of the full A2 diff (not only E-012 delta). Confirm no ambient credential, proxy, hook, config-injection, or redirect path remains in:
 
-- `docker/repo_admission.py`: unauthenticated metadata lookup, no redirects, strict visibility classification, timeout and reason mapping.
-- `docker/api_service.py`: enqueue admission, generic client error, source reads from isolated cache.
-- `docker/run_queue.py`: execute-phase rechecks and sanitized pipeline environment.
-- `docker/git_security.py`: Git environment and local repository config isolation.
-- `docker/repo_git.py`, `scripts/materialize-public-git.py`: all clone/fetch/show paths and separate cache behavior.
-- `docker/github_source.py`: no global token in multi mode.
-- `scripts/test-repo-admission.py`, `scripts/test-git-security.py`, `scripts/test-github-source.py`, `scripts/test-source-fallback.py`, `scripts/test-run-queue.py`: new and extended tests.
+- `docker/git_security.py`, `repo_git.py`, `run_queue.py`, `api_service.py`, `github_source.py`, `repo_admission.py`
+- `scripts/materialize-public-git.py`
 
-## Required next steps
+Re-run E-012 command list after any fixes. Update EVIDENCE.md.
 
-1. Perform a line-by-line review of every Git subprocess and credential source. Pay particular attention to config precedence, local includes, URL rewrite keys, credential-bearing remotes, askpass, proxy/alternate transport, cached clone reuse, and source fallback.
-2. Fix any correctness, compatibility, or security defects. Verify local/operator behavior remains unchanged.
-3. Run `test-repo-admission.py`, `test-git-security.py`, `test-github-source.py`, `test-source-fallback.py`, queue/deferred-resolution tests, API hardening, multi-tenant, REST/MCP tests, and the relevant full regression suite. Record interpreter/dependency versions and verbatim outcomes.
-4. Ensure coverage for public/private/unknown, 401/403/404/429/5xx, timeout, malformed JSON, redirects, no Authorization header, enqueue and execute rechecks, configured ambient credential helper, URL rewrites, credential-bearing remotes, principal-scoped dedupe, and local/operator compatibility.
-5. Update EVIDENCE.md and progress only with verified results. Do not claim a test passed unless it was executed.
+## Out of scope
 
-## Boundaries
-
-- No A3, GitHub App, private-repository feature, ZIP workflow, engine/pipeline/report/viewer redesign, Docker deployment redesign, concurrency, PR, merge, rebase, force-push, deployment, or release.
-- Keep all changes on the A2 branch and confined to LIN-22 serving-layer code, tests, and supporting docs.
+A3, OAuth/GitHub App, private repos, PR/merge/deploy, Docker rebuild unless needed to reproduce a finding.

@@ -7,12 +7,50 @@ import subprocess
 from pathlib import Path
 
 
-_SECRET_ENV = {
-    "GITHUB_TOKEN", "GH_TOKEN", "GH_ENTERPRISE_TOKEN", "GITHUB_ENTERPRISE_TOKEN", "GITHUB_OAUTH_TOKEN", "GITHUB_APP_TOKEN", "GIT_ASKPASS", "SSH_ASKPASS", "SSH_AUTH_SOCK",
-    "GIT_SSH", "GIT_SSH_COMMAND", "GIT_CONFIG", "GIT_CONFIG_PARAMETERS",
-    "GIT_CONFIG_COUNT", "GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE",
-    "GIT_OBJECT_DIRECTORY", "GIT_ALTERNATE_OBJECT_DIRECTORIES",
+_GITHUB_CRED_ENV = {
+    "GITHUB_TOKEN",
+    "GH_TOKEN",
+    "GITHUB_PAT",
+    "GH_PAT",
+    "GITHUB_ACCESS_TOKEN",
+    "GH_ACCESS_TOKEN",
+    "GH_ENTERPRISE_TOKEN",
+    "GITHUB_ENTERPRISE_TOKEN",
+    "GITHUB_OAUTH_TOKEN",
+    "GITHUB_APP_TOKEN",
 }
+
+_SECRET_ENV = {
+    *_GITHUB_CRED_ENV,
+    "SSH_AUTH_SOCK",
+    "GIT_SSH",
+    "GIT_SSH_COMMAND",
+    "GIT_CONFIG",
+    "GIT_CONFIG_PARAMETERS",
+    "GIT_CONFIG_COUNT",
+    "GIT_DIR",
+    "GIT_WORK_TREE",
+    "GIT_INDEX_FILE",
+    "GIT_OBJECT_DIRECTORY",
+    "GIT_ALTERNATE_OBJECT_DIRECTORIES",
+    "NETRC",
+}
+
+_PROXY_ENV = {
+    "HTTP_PROXY",
+    "HTTPS_PROXY",
+    "ALL_PROXY",
+    "NO_PROXY",
+    "http_proxy",
+    "https_proxy",
+    "all_proxy",
+    "no_proxy",
+    "GIT_HTTP_PROXY_AUTHMETHOD",
+    "GIT_SSL_NO_VERIFY",
+}
+
+# Git consults hooks from core.hooksPath even when credential helpers are disabled.
+_HOOKS_DISABLED_PATH = "/dev/null/diffmagic-hooks-disabled"
 
 
 def is_multi_mode(environ: dict[str, str] | None = None) -> bool:
@@ -28,7 +66,12 @@ def sanitized_git_environment(
     if not is_multi_mode(env) and (mode or "").strip().lower() != "multi":
         return env
     for key in list(env):
-        if key in _SECRET_ENV or key.startswith("GIT_"):
+        if (
+            key in _SECRET_ENV
+            or key in _PROXY_ENV
+            or key.startswith("GIT_")
+            or key.startswith(("GITHUB_", "GH_"))
+        ):
             env.pop(key, None)
     env["GIT_CONFIG_NOSYSTEM"] = "1"
     env["GIT_CONFIG_SYSTEM"] = os.devnull
@@ -49,6 +92,7 @@ def git_command(args: list[str], *, env: dict[str, str] | None = None) -> list[s
         "-c", "credential.helper=",
         "-c", "core.askPass=/bin/false",
         "-c", "core.sshCommand=/bin/false",
+        "-c", f"core.hooksPath={_HOOKS_DISABLED_PATH}",
         "-c", "protocol.file.allow=never",
         *args,
     ]
@@ -80,6 +124,7 @@ def sanitize_public_repository(
                     "extraheader", "netrc", "proxy", "cookie", "sslcert", "sslkey"
                 )
             )
+            or lower == "core.hookspath"
             or lower == "remote.origin.pushurl"
             or lower.endswith(".proxy")
         ):
@@ -99,6 +144,11 @@ def sanitize_public_repository(
     ).stdout.strip()
     if actual != expected_url:
         raise RuntimeError("Public repository remote URL failed validation")
+    hooks_dir = Path(root) / ".git" / "hooks"
+    if hooks_dir.is_dir():
+        for hook in hooks_dir.iterdir():
+            if hook.is_file() and not hook.name.endswith(".sample"):
+                hook.chmod(hook.stat().st_mode & ~0o111)
 
 def public_cache_root(configured: str | Path, *, mode: str | None = None) -> Path:
     root = Path(configured)
