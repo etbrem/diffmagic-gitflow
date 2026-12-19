@@ -226,4 +226,4 @@ python3 instrumentation/scripts/validate-patches.py \
 - **validate-patches (correct args):** **passed** (exit 0).
 - **LIN-19 acceptance:** not claimed; milestone not closed.
 
-**Commits (this thread):** prior independent evidence doc `29688ee8f02b16fd7f203405e673df90cc22deee`; test fix + this section `8c5299deaf8ee66ec2a00c5862d8214069084c4f`.
+**Commits (this thread):** prior independent evidence doc `29688ee8f02b16fd7f203405e673df90cc22deee`; test fix + this section `42a4892e354e060a4769cad787ef670e721340b9` (subject `fix(test): real newlines in multiprocess flock bash workers`).
