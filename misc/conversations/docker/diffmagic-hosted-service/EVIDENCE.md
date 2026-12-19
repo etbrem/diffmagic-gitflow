@@ -411,7 +411,7 @@ No PR, merge, rebase, deployment, A3, or ZIP work was performed.
 | Branch | `cursor/lin-22-phase-a2-public-repository-admission-and-credential-isolation` |
 | A2 base | `eca239034d6e2e79d1bccf14de1b60c977f1cba9` |
 | Starting HEAD | `445b61b8dce7f19cae9f4fad4c4b1772530471bf` |
-| Verified HEAD | recorded in commit for this evidence entry |
+| Verified HEAD | `fa33cc836e4ca22d6c7ba8c5478b3a14a74d4349` |
 | Environment | Cursor cloud VM; Python **3.12.3**; venv `/tmp/dm-venv`; **mcp==1.30.0** |
 | Method | Independent static review + real-subprocess Git security tests + mocked admission/HTTP tests + A1 regression suites |
 
