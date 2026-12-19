@@ -6,8 +6,8 @@
 - Read-only audit: complete. See [AUDIT.md](AUDIT.md) and [EVIDENCE.md](EVIDENCE.md) E-001.
 - Phase A1 (LIN-21): **owner-accepted** on `cursor/lin-21-phase-a1-principal-identity-and-run-ownership-5161`; review base `54175651691e33ecaeedb831a350b38d1443195e`, code HEAD `7d1a7de5edaf1d0e486d557fcb758a7fd8ebe14e`, E-010 evidence, and final documentation snapshot `eca239034d6e2e79d1bccf14de1b60c977f1cba9`. A1 remains unmerged; accepted limitations are recorded in `A1_CUMULATIVE_REVIEW.md`.
 - Documentation branch `cursor/hosted-service-audit-606f` unchanged at `a0ce36555e257c071218a658c77fbcec0de627c3`.
-- Phase A2 (LIN-22): branch `cursor/lin-22-phase-a2-public-repository-admission-and-credential-isolation` from A1 tip `eca239034d6e2e79d1bccf14de1b60c977f1cba9`. Implementation plus E-012 security hardening (extended credential/proxy/hook isolation, source-fetch redirect policy). **Executable validation complete** (E-012); **not owner-accepted**. Independent A2 cumulative security review is the next gate. No PR.
-- A3 (LIN-23): not started.
+- Phase A2 (LIN-22): **owner-accepted 2026-12-19** at documented HEAD `6b3b5043ed26601ab980bb7ec938022355cdb2de`, with both E-013 limitations explicitly retained. Acceptance is recorded in the LIN-22 Linear discussion; it does not claim either limitation is fixed. No PR or merge.
+- Phase A3 (LIN-23): in progress on dedicated branch `etbrem3/lin-23-phase-a3-security-integration-and-regression`, created directly from accepted A2 HEAD `6b3b5043ed26601ab980bb7ec938022355cdb2de`. Initial plan: [A3_TEST_PLAN.md](A3_TEST_PLAN.md). Planning and source-gap review started; no A3 tests or implementation fixes have yet been executed.
 
 ## Accepted constraints
 - Public GitHub repositories must work without sign-in, OAuth, GitHub App installation, or a supplied GitHub token.
@@ -55,12 +55,21 @@
 - [x] Principal-scoped dedupe; local/operator regressions preserved in test suites.
 - [x] Executable validation recorded in E-012 (17 script suites; real `git` subprocess tests in `test-git-security.py`).
 - [x] Independent cumulative A2 security review completed; two residual limitations recorded in E-013 and the design constraints.
-- [ ] Explicit owner decision on A2 acceptance, acknowledging the E-013 limitations. A2 is not accepted until this is recorded.
+- [x] Explicit owner acceptance recorded 2026-12-19, acknowledging both E-013 limitations without claiming remediation.
+
+## Phase A3 (LIN-23) — planning and verification
+- [x] Owner accepted A2 with both E-013 limitations retained.
+- [x] Dedicated A3 branch created from accepted A2 HEAD; A2 history remains unchanged.
+- [x] Initial requirement-to-test matrix and staged verification plan recorded in `A3_TEST_PLAN.md`.
+- [ ] Complete route/tool/resource/upload/worker/filesystem inventory and independent integration-gap review.
+- [ ] Implement focused REST/MCP, public repository, upload, legacy/orphan, concurrency, failure-path and compatibility tests/fixes.
+- [ ] Run cumulative A1/A2 regressions and complete A3 verification; independently review cumulative diff.
+- [ ] Record exact A3 evidence and owner-review handoff.
 
 ## Next actions
-1. Owner: decide whether to accept A2 with the two documented E-013 limitations.
-2. If accepted, begin A3 (LIN-23) as a separate, explicitly scoped security-integration and regression-verification phase; do not fold A3 work into A2.
-3. Keep live-network multi-mode clone smoke and Docker rebuild/deployment as separately authorized verification/operations; neither is implied by A2 acceptance.
+1. Complete the source-level inventory, including every REST route, MCP tool/resource, queue/worker transition, source/artifact filesystem path, and the actual manual ZIP upload entry point.
+2. Turn each gap into a focused real-boundary regression test before changing production code.
+3. Keep live GitHub and full pipeline E2E evidence separate from mocked tests; do not run Docker rebuild/deployment.
 
 ## Gates
 - No cross-principal run/result/source/artifact/MCP disclosure.
