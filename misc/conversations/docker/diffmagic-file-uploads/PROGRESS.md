@@ -28,12 +28,13 @@
 - **DONE 2026-12-20:** Phase 3 end-to-end exit gate met on a branch-built image (`diffmagic:lin11`, podman `--layers=false`): files-mode upload run `86d80a800566` produced the ordinary manifest/report/artifact with `source_kind=upload` and no repository fields; replaying a deleted repository run (netty `f720d36ee196`) through the upload path gave the same artifact name and identical `precomputed_diffs.json`, per-file Novel/Unchanged counts and component/node structure (only nondeterministic JDT ids and log paths differ) (E-023).
 - **PENDING:** Phase 4 hosted UI composer and Phase 5 independent security review not started.
 
-## Immediate next actions
+## Remaining work
 
-1. Add the hosted UI composer for LHS/RHS ZIP or multi-file selection (Phase 4).
-2. Run the independent security/regression matrix (Phase 5) before any release.
-3. Keep reviewing open questions: per-file PUT vs multipart batches, mixed ZIP+files per side, upload source labels in viewer/MCP.
-4. Optional: verify ZIP-mode upload end to end (E-023 covered files mode only).
+1. **Phase 4 — hosted UI composer:** implement the LHS/RHS ZIP or multi-file selection flow against the staged `/api/uploads` contract. Keep report-ZIP loading separate from source upload.
+2. **Phase 5 — independent security/release review:** run the security and regression matrix before production release, including upload ownership, path/archive handling, limits, cleanup, queue serialization, and compatibility with repository runs.
+3. **Optional confidence check:** run one ZIP-mode upload end to end on the branch-built image. ZIP validation is covered by automated tests, but E-023 live-tested files mode only.
+
+The backend/API and Phase 3 integration are complete for the current milestone scope. Do not treat the hosted UI or independent release review as completed.
 
 ## Gates
 
@@ -44,14 +45,15 @@
 - Uploaded LHS and RHS inputs are isolated per run.
 - The actual worker remains serial.
 - Existing repository runs and report ZIP viewing remain compatible.
-- The CLI/materialization seam is verified (Phase 0); broad implementation still requires the bounded adapter task to pass first.
+- The shared CLI/materialization seam and bounded `run-upload` adapter are implemented and tested (E-021); Phase 3 live files-mode exit gate is recorded in E-023.
 - No deployment, unrelated auth work or Docker redesign.
 
-## Open questions
+## Decisions and remaining verification
 
-- Exact maximum HTTP body, per-side compressed bytes, extracted bytes, file count and per-file size; proposals remain in [CONTRACT.md](CONTRACT.md) §4 and need validation against hosting constraints.
-- D-016: approval to revise the A3 inventory guard for explicit LIN-11 upload routes while preserving its no-multipart/no-base64-into-`POST /api/runs` intent.
-- Whether individual-file upload uses multipart batches or per-file PUT; staged per-file PUT remains the proposal.
-- Exact side labels and viewer behavior for upload source retrieval (`lhs`/`rhs` proposed) and whether upload source should be exposed through MCP in the first integration.
-- Whether mixed ZIP plus individual-file additions are needed in v1; proposed support only with deterministic collision rejection.
-- Whether the upload-session owner record reuses `principal_id`/`principal_kind` metadata exactly as `.jobs` does (proposed) or needs an additional record.
+- **Resolved:** request, archive, extracted-side, file-count, per-file, session-TTL, active-session and archive-entry limits are implemented and documented in [CONTRACT.md](CONTRACT.md) §4 and `docker/API.md`.
+- **Resolved:** D-016 was approved (E-020); the A3 guard preserves the JSON-only `/api/runs` contract and explicitly permits the separate staged upload API.
+- **Resolved:** individual files use bounded per-file `PUT` requests; archives use one raw-body `PUT` per side. No multipart upload is used.
+- **Resolved:** upload source retrieval uses `lhs`/`rhs` side labels; viewer source access branches on upload source kind. The queue/job record retains the server-owned upload identity and principal ownership.
+- **Resolved for v1:** each side is configured as either archive mode or files mode; mixed ZIP-plus-files within one side is not part of the current API contract.
+- **Still not live-verified:** ZIP-mode end-to-end execution on the rebuilt image. ZIP safety and extraction behavior are covered by automated tests; E-023 live-tested files mode only.
+- **Still pending:** hosted UI composer (Phase 4) and independent security/release review (Phase 5).
