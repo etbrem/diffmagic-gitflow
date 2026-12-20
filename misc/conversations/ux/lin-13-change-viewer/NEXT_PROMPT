@@ -1,0 +1,7 @@
+Continue LIN-13 from this workspace.
+
+Bootstrap: README.md, PROGRESS.md, NEXT_PROMPT. Read RESEARCH.md and PORT_PLAN.md before coding.
+
+Task: if the user authorizes implementation, port the most valuable component-to-diff highlighting/context behavior from the pinned Electron change_viewer into the existing static browser viewer. Do not replace app/ or import Electron/React dependencies.
+
+Inspect the current source and artifact contract again before editing. Preserve manifest/checksum validation, current REST/upload/MCP boundaries, GitHub OAuth mode, mobile layout and All/Miscellaneous behavior. Add focused tests for line mapping and component selection before changing the renderer. Record exact commands/results in EVIDENCE.md and update PROGRESS.md.
