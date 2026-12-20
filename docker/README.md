@@ -90,17 +90,23 @@ Environment (see [API.md](API.md) for full list):
 
 | Variable | Default | Meaning |
 |---|---|---|
-| `DIFFMAGIC_API_KEY` | (unset) | When set, `POST /api/runs` requires `Authorization: Bearer …` |
-| `DIFFMAGIC_GET_REQUIRES_API_KEY` | `0` | Protect `GET /api/*` when key is set |
+| `DIFFMAGIC_AUTH_MODE` | inferred: `operator` with API key, otherwise `local` | Explicit `local`, `operator`, or `multi`; multi requires a session secret |
+| `DIFFMAGIC_API_KEY` | (unset) | Operator all-runs credential; protects POST, and GET only when configured below |
+| `DIFFMAGIC_SESSION_SECRET` | (unset) | Required in `multi`; rotating it invalidates outstanding principal tokens |
+| `DIFFMAGIC_GET_REQUIRES_API_KEY` | `0` | Protect `GET /api/*` in operator mode when key is set |
 | `DIFFMAGIC_ALLOW_POST_RUNS` | `1` | Set `0` for read-only serve |
-| `DIFFMAGIC_RATE_LIMIT_POST_PER_MIN` | `6` | Per-IP POST limit (`0` = off) |
+| `DIFFMAGIC_RATE_LIMIT_POST_PER_MIN` / `DIFFMAGIC_RATE_LIMIT_BURST` | `6` / `3` | Per-client POST token bucket |
 | `DIFFMAGIC_MAX_QUEUE_LENGTH` | `32` | Queued+running cap (`503` when full) |
 | `DIFFMAGIC_RUN_TIMEOUT_SEC` | `7200` | Max seconds per queued run |
+| `DIFFMAGIC_MAX_RUNS` / `DIFFMAGIC_MAX_DATA_BYTES` / `DIFFMAGIC_MAX_RUN_AGE_SEC` | `0` | Retention bounds; zero disables that bound |
 | `DIFFMAGIC_MAX_REPO_BYTES` | `0` | Clone cache size cap for `run` / queue |
 | `DIFFMAGIC_REPO_CACHE` | `/cache/repos` | Git clone cache |
 | `DIFFMAGIC_GITHUB_FETCH` | `1` | Per-file GitHub fallback when the cache cannot serve a source file (`0` = cache only) |
+| `DIFFMAGIC_UPLOAD_*` | documented defaults in [API.md](API.md) | Request, archive, file, tree, entry-count, ratio, TTL and active-session bounds |
 | `GITHUB_TOKEN` / `GH_TOKEN` | (unset) | Optional token for the fallback (private repos, higher rate limit) |
 | `PUID` / `PGID` | ownership of `/data`, else `10001` | User after privilege drop |
+
+Compose forwards these settings from the invoking shell or its interpolation `.env` file.
 
 ## Local source uploads
 
