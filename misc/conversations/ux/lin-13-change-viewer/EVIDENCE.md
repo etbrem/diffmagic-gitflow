@@ -171,3 +171,39 @@ The browser viewer is already static, uses the Docker REST client, supports loca
 `src failed during session_start. Profile already running: tmp-8f21e1b4 · PID 1162377 · vps-cf396f53 · /home/box/.t3/worktrees/agent-interface/t3-47e2c431-9b4e5940d8473305`
 
 The temporary-profile wrapper defaults to `--optchat-connect off` and the `pi-optchat-temp` provider instance has empty `launchArgs`, so a second Pi cannot attach to the phase profile. `maxAgents` (2) and `subagentLevels` (1) were not the limit. No other provider/model was substituted (that would change the plan's provider), so the phase did S1 (implementation), S2 (focused tests) and S3 (self-review/regression) directly in this thread. Independent-agent review is therefore **not available** for this phase; the self-review covered the seven Phase 2 requirements, the new and existing tests, and the real-artifact check above.
+
+## E-020 — Phase 3 implementation: accessible context expansion
+
+**Status:** VERIFIED. Code commit `0f7d211` `feat(lin-13): add accessible hunk context expansion [P3]` on `work/lin-13-p3` (base `f9b78eb`, Phase 2 complete). No artifact schema, report schema, service, API, authentication, Docker, MCP or mobile-layout file changed; no build, compiler, Docker or network command was run.
+
+**Gap audit (before changing anything):**
+
+- File-level and hunk-level collapse/expand already exist (`viewer-diff-render.mjs` `.diff-file-title`, `.diff-hunk-bar`, `.diff-body.collapsed`, `.diff-body-wrap.collapsed`) and were preserved.
+- The source panel shows only ±3 lines around a semantic range, and only for a selected component/node. There was no control to reveal unchanged lines around a diff hunk, so Phase 3 item 1 has a real gap and was implemented.
+
+**Files:** `app/viewer-context.mjs` (new pure module), `app/viewer-diff-render.mjs`, `app/viewer-report.mjs`, `app/viewer.css`, `app/viewer-icons.mjs` (`chevron-up`), `app/test-viewer-context.mjs` (new test).
+
+**Design recorded:**
+
+- The artifact's `precomputed_diffs.json` file entry carries the full text of one side of the file (`file.diff.text`); `getDiffFiles` already preserves it as `file.diff`. Nothing new is fetched and no Node filesystem access is added.
+- `detectTextSide` proves which side the text belongs to by aligning it with hunk rows that have a known side: `Add` rows on the new side, `Delete` rows on the old side, and `Context` rows where the old/new numbers diverge. A side is accepted only with at least one match and no mismatch; contradictory or absent evidence returns `null`, in which case no control is offered. The side is never guessed.
+- `hunkExtent` derives each hunk's first/last line on that side (header fallback), and `contextGap` clamps the reveal interval to the file bounds **and to the neighbouring hunks**, so a revealed row can never be a changed line from another hunk. `contextLines` returns at most `CONTEXT_STEP` (20) per request and `MAX_CONTEXT_LINES` (200) per hunk/direction.
+- Revealed rows are ordinary `Context` rows with `expandedContext: true` and `contextSide`. Because the artifact only ships one side's text, the other gutter is deliberately blank instead of being derived; in split view the missing side is an `aria-hidden` empty cell. The rows are classified `context`, never as selected/misc/unassigned.
+- No hidden-row measurement or repacking is introduced. The split view already has one scrollport and pairs rows one-to-one; `pairSideBySideLines` now guarantees exactly one cell per pane per pair and keeps every `Delete` row (the old pairing silently dropped all but the last line of a consecutive delete run).
+- Accessible state: file title and hunk bar expose `aria-expanded` + `aria-controls`; the hunk bar also has an accessible name with the hunk range and file. Context controls are native `<button>`s with `aria-expanded`, `aria-controls`, an accessible name including the file, and a reversible Show/Hide label. Repainting after a toggle restores keyboard focus to the successor control by stable id.
+- Expansion state is keyed `${file}\0${hunkIndex}\0${direction}` and cleared when the component/file/node selection changes or when a file leaves the report; it is kept across unified/split toggles so both modes show the same state.
+- No scroll synchronization was added: row correspondence in split mode is structural (one cell per pair), so approximate JS synchronization is unnecessary and would be the renderer coupling the plan forbids.
+
+## E-021 — Phase 3 regression, real-artifact check and fixture limits
+
+**Status:** VERIFIED. Run in this worktree at `0f7d211` (Node v26.13.1).
+
+- Baseline before the change at `f9b78eb`: `for f in app/test-viewer-*.mjs; do node "$f"; done` → 26 files, 0 failures; `app/test-auth-static.mjs`, `app/test-workflow-contract.mjs`, `app/test-zip-guard.mjs` → exit 0; `app/test-java-discovery.mjs` → exit 1, only the pre-existing `generic-staging-listing` failure (E-010).
+- After the change: `for f in app/test-viewer-*.mjs; do node "$f"; done` → 27 files, 0 failures. The new `app/test-viewer-context.mjs` prints 8 named PASS checks: `text-side-detection`, `gap-bounds-and-context-lines`, `split-pairing-keeps-every-row`, `expand-collapse-and-changed-lines`, `accessible-states-and-collapse`, `stale-context-cleanup`, `split-consistency-and-row-correspondence`, `narrow-viewport`.
+- `node app/test-auth-static.mjs` → `RESULT: PASS (0 failing checks)`; `node app/test-workflow-contract.mjs` → `RESULT: PASS (0 failing checks)`; `node app/test-zip-guard.mjs` → `RESULT: PASS (all checks)`.
+- `node app/test-java-discovery.mjs` → exit 1, `RESULT: FAIL (1 failing checks)`, `generic-staging-listing` only: unchanged pre-existing failure, not fixed or hidden.
+- `git diff --check` → clean.
+- Real artifact, read-only, no committed script: built a report from `/tmp/dm_orig_f720d36ee196` with `buildReportFromLocalZip` (offline checksum validation over the extracted entries). Result: 2 files, 9 components, 32 semantic locations, 0 diagnostics. `detectTextSide` returned `after` for both files; the gaps above and below the two hunks revealed 132 lines in total, and 0 of the revealed lines carried a number of a changed line. This is the first real-artifact confirmation that the file text belongs to the new side for modified files.
+- Playwright is not installed in this environment, so the browser probes inside the existing tests skip; no real-browser or screenshot check was performed. Narrow-viewport behavior is covered by the DOM test plus the static CSS assertion (`min-height: 44px` under `max-width: 768px`).
+- Side-detection limit: `file.diff.text`'s side is not a documented schema field; it is inferred at runtime from the hunk rows. When it cannot be proven, context controls are simply absent (no wrong lines are shown). Only `Modified+` fixtures were available; added/deleted/renamed file text sides have not been observed against a real artifact.
+- Split-view limit: with line wrapping enabled, a long revealed context row can be taller than its empty counterpart on the other side, so pixel alignment there is not guaranteed. That is pre-existing to wrapped split view; no measurement sync was added.
