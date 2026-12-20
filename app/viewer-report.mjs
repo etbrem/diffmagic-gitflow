@@ -24,6 +24,14 @@ import {
   buildOwnershipIndex,
   classifyDiffLine
 } from './viewer-semantics.mjs';
+import {
+  CONTEXT_STEP,
+  MAX_CONTEXT_LINES,
+  contextGap,
+  contextLines,
+  contextToggleId,
+  detectTextSide
+} from './viewer-context.mjs';
 
 export {
   MOBILE_LAYOUT_MAX_PX,
@@ -176,6 +184,10 @@ export function createReportRenderer({ reportEl, getContext, sourceCache, client
   let filterQuery = '';
   let jumpLine = null;
   let collapsedFiles = new Set();
+  /** Revealed context per `${file}\0${hunkIndex}\0${direction}`; cleared on selection change. */
+  let expandedContext = new Map();
+  let contextSelectionKey = null;
+  let pendingContextFocus = null;
   let componentSourceSequence = 0;
   let hljs = null;
   let keyboardAttached = false;
@@ -258,6 +270,75 @@ export function createReportRenderer({ reportEl, getContext, sourceCache, client
 
   function markJumpScrollPending() {
     pendingJumpScroll = true;
+  }
+
+  function contextKey(path, hunkIndex, direction) {
+    return `${path}\0${hunkIndex}\0${direction}`;
+  }
+
+  /** Drop revealed context when the selection changes, and for files no longer in the report. */
+  function syncContextState(data) {
+    const selectionKey = `${selected}\0${selectedFile}\0${selectedNodeIndex}`;
+    if (selectionKey !== contextSelectionKey) {
+      contextSelectionKey = selectionKey;
+      expandedContext = new Map();
+    }
+    const known = new Set((data.files || []).map(file => file.path));
+    for (const key of [...expandedContext.keys()]) {
+      if (!known.has(key.slice(0, key.indexOf('\0')))) expandedContext.delete(key);
+    }
+  }
+
+  /**
+   * Context expansion for one file: only offered when the artifact's file text
+   * is proven to belong to one side of the diff (viewer-context.mjs).
+   */
+  function contextController(file, fileIndex) {
+    const side = detectTextSide(file);
+    if (!side) return null;
+    const stateFor = (hunkIndex, direction) => {
+      const gap = contextGap(file, hunkIndex, side, direction);
+      const available = gap ? gap.to - gap.from + 1 : 0;
+      const requested = expandedContext.get(contextKey(file.path, hunkIndex, direction)) || 0;
+      const expanded = Math.min(requested, available, MAX_CONTEXT_LINES);
+      return {
+        available,
+        expanded,
+        canShowMore: expanded < Math.min(available, MAX_CONTEXT_LINES),
+        lines: expanded > 0 ? contextLines(file, hunkIndex, side, direction, expanded) : []
+      };
+    };
+    return {
+      side,
+      forHunk(hunkIndex) {
+        return { above: stateFor(hunkIndex, 'above'), below: stateFor(hunkIndex, 'below') };
+      },
+      onToggle(hunkIndex, direction, action) {
+        const key = contextKey(file.path, hunkIndex, direction);
+        const next = action === 'hide'
+          ? 0
+          : Math.min((expandedContext.get(key) || 0) + CONTEXT_STEP, MAX_CONTEXT_LINES);
+        if (next > 0) expandedContext.set(key, next);
+        else expandedContext.delete(key);
+        const state = stateFor(hunkIndex, direction);
+        // Repainting replaces the control; keep keyboard focus on its successor.
+        pendingContextFocus = {
+          fileIndex,
+          hunkIndex,
+          direction,
+          action: state.expanded > 0 && !state.canShowMore ? 'hide' : 'more'
+        };
+        paintReport();
+      }
+    };
+  }
+
+  function restoreContextFocus() {
+    if (!pendingContextFocus) return;
+    const { fileIndex, hunkIndex, direction, action } = pendingContextFocus;
+    pendingContextFocus = null;
+    const target = reportEl.querySelector?.(`#${contextToggleId(fileIndex, hunkIndex, direction, action)}`);
+    target?.focus?.({ preventScroll: true });
   }
 
   function scrollToPendingJumpTarget() {
@@ -544,6 +625,7 @@ export function createReportRenderer({ reportEl, getContext, sourceCache, client
     const component = data.components.find(item => item.ref === selected);
     if (!component) selectedNodeIndex = null;
     else if (selectedNodeIndex != null && !component.nodeTargets?.[selectedNodeIndex]) selectedNodeIndex = null;
+    syncContextState(data);
     // Reports built before the semantic projection still render: fall back to
     // the component locations and an empty diagnostic index.
     const ownership =
@@ -834,6 +916,7 @@ export function createReportRenderer({ reportEl, getContext, sourceCache, client
     } else {
       const ctx = { ownership, diagnosticsIndex, jumpLine, focusRange };
       for (const file of filesToRender) {
+        const fileIndex = (data.files || []).indexOf(file);
         diffPanel.append(
           renderFileDiff(file, {
             mode,
@@ -841,6 +924,8 @@ export function createReportRenderer({ reportEl, getContext, sourceCache, client
             viewMode: renderView,
             hljs,
             wrapLines,
+            fileIndex: fileIndex < 0 ? 0 : fileIndex,
+            context: contextController(file, fileIndex < 0 ? 0 : fileIndex),
             expanded: !collapsedFiles.has(file.path),
             onToggleFile: path => {
               if (collapsedFiles.has(path)) collapsedFiles.delete(path);
@@ -943,6 +1028,7 @@ export function createReportRenderer({ reportEl, getContext, sourceCache, client
     }
     workspaceWrap.append(workspace);
     reportEl.append(workspaceWrap, raw);
+    restoreContextFocus();
     if (narrowLayout) reportEl.classList.add('report-app-mobile');
     else reportEl.classList.remove('report-app-mobile');
     setShellWide(true);
@@ -984,6 +1070,9 @@ export function createReportRenderer({ reportEl, getContext, sourceCache, client
       filterQuery = '';
       jumpLine = null;
       collapsedFiles = new Set();
+      expandedContext = new Map();
+      contextSelectionKey = null;
+      pendingContextFocus = null;
       panels = readPanelPrefs();
       focusOnDiff = false;
       panelSnapshot = null;

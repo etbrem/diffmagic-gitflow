@@ -4,6 +4,7 @@ const PATHS = {
   'chevron-left': 'm15 18-6-6 6-6',
   'chevron-right': 'm9 18 6-6-6-6',
   'chevron-down': 'm6 9 6 6 6-6',
+  'chevron-up': 'm18 15-6-6-6 6',
   'panel-left': 'M9 3v18M3 9h6M13 9h7v12h-7',
   'panel-right': 'M15 3v18M21 9h-6M11 9H4v12h7',
   'columns-2': 'M9 3v18M15 3v18M3 3h18v18H3z',
