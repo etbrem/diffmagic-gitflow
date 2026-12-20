@@ -327,16 +327,29 @@ if [[ -n "$minted_token" ]]; then
 fi
 
 upload_tree() {
-  local side="$1" root="$2" file rel
-  while IFS= read -r -d '' file; do
-    [[ -f "$file" && ! -L "$file" ]] || {
-      echo "Refusing non-regular file: $file" >&2; return 1;
-    }
-    rel=$(python3 -c 'import os,sys; print(os.path.relpath(sys.argv[1],sys.argv[2]).replace(os.sep,"/"))' "$file" "$root")
-    curl -fsS "${AUTH[@]}" -X PUT \
-      -H 'Content-Type: application/octet-stream' --data-binary "@$file" \
-      "$DIFFMAGIC_URL/api/uploads/$upload_id/$side/files/$rel" >/dev/null
-  done < <(find "$root" -type f -print0)
+  local side="$1" root="$2" entry rel encoded_rel
+  [[ -d "$root" && ! -L "$root" ]] || {
+    echo "Refusing non-directory or symlink root: $root" >&2; return 1;
+  }
+  # Inspect every descendant: find -type f alone silently skips symlinks and
+  # special files, so it cannot enforce the rejection promised by this client.
+  while IFS= read -r -d '' entry; do
+    if [[ -L "$entry" ]]; then
+      echo "Refusing symlink: $entry" >&2; return 1
+    elif [[ -d "$entry" ]]; then
+      continue
+    elif [[ ! -f "$entry" ]]; then
+      echo "Refusing non-regular file: $entry" >&2; return 1
+    fi
+
+    rel=$(python3 -c 'import os,sys; print(os.path.relpath(sys.argv[1],sys.argv[2]).replace(os.sep,"/"))' "$entry" "$root")
+    # Encode each URL path while preserving separators; --globoff prevents
+    # curl from interpreting literal brackets/braces in encoded or raw paths.
+    encoded_rel=$(python3 -c 'import sys,urllib.parse; print(urllib.parse.quote(sys.argv[1], safe="/"))' "$rel")
+    curl --globoff -fsS "${AUTH[@]}" -X PUT \
+      -H 'Content-Type: application/octet-stream' --data-binary "@$entry" \
+      "$DIFFMAGIC_URL/api/uploads/$upload_id/$side/files/$encoded_rel" >/dev/null
+  done < <(find "$root" -mindepth 1 -print0)
 }
 
 upload_tree lhs "$LHS_DIR"
