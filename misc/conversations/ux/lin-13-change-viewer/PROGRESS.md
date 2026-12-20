@@ -12,8 +12,8 @@
 - [x] Reviewed the UX research/design workspace and relevant merged PRs #12, #24–#29; checked later API/MCP/upload PR scope where it affects integration boundaries.
 - [x] Determined that the old UX research contains stale statements about missing local run composition; PR #28 subsequently implemented it.
 - [x] Recorded the replace-versus-port recommendation and technical implementation breakdown in `PORT_PLAN.md`.
-- [x] Added `plan.md` with the proposed execution sequence, scope invariants, verification gates and acceptance criteria.
-- [x] Linked `plan.md` from the workspace README and index.
+- [x] Added `PLAN.md` with the proposed execution sequence, scope invariants, verification gates and acceptance criteria.
+- [x] Linked `PLAN.md` from the workspace README and index.
 
 ## Findings
 
