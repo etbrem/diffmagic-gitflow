@@ -9,7 +9,8 @@ import {
   contextGap,
   contextLines,
   contextToggleId,
-  detectTextSide
+  detectTextSide,
+  textLines
 } from './viewer-context.mjs';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
@@ -204,6 +205,54 @@ function pass(name) { checks += 1; console.log(`PASS ${name}`); }
 }
 
 {
+  const file = diffFile(AFTER);
+  const first = textLines(file);
+  const second = textLines(file);
+  assert.equal(first, second, 'repeated calls reuse the split lines');
+  file.diff.text = 'changed';
+  const third = textLines(file);
+  assert.notEqual(third, first, 'changed text is re-read instead of cached');
+  assert.deepEqual(third, ['changed']);
+  assert.equal(textLines({ path: 'x', diff: { hunks: [] } }), null, 'missing text yields null');
+  pass('text-lines-cache');
+}
+
+{
+  const repetitiveText = ['x', 'dup', 'dup', 'dup', 'y'];
+  const repetitiveHunk = {
+    header: { oldStartLine: 2, oldLineCount: 1, newStartLine: 3, newLineCount: 1 },
+    lines: [{ type: 'Context', text: ' dup', oldLineNumber: 2, newLineNumber: 3 }]
+  };
+  assert.equal(
+    detectTextSide(diffFile(repetitiveText, [repetitiveHunk])),
+    null,
+    'a row matching both numberings is ambiguous, so no side is accepted'
+  );
+  pass('repetitive-side-detection-is-ambiguous');
+}
+
+{
+  // A truncated hunk whose extent starts after a changed line it still contains.
+  const truncated = {
+    header: { oldStartLine: 15, oldLineCount: 2, newStartLine: 20, newLineCount: 2 },
+    lines: [
+      { type: 'Context', text: ' ctx20', oldLineNumber: 20, newLineNumber: 20 },
+      { type: 'Delete', text: '-old15', oldLineNumber: 15, newLineNumber: null }
+    ]
+  };
+  const file = diffFile(BEFORE, [hunk(), truncated]);
+  assert.deepEqual(
+    contextGap(file, 0, 'before', 'below'),
+    { from: 13, to: 14 },
+    'the later hunk changed line 15 is excluded from the gap'
+  );
+  const rows = contextLines(file, 0, 'before', 'below', MAX_CONTEXT_LINES);
+  assert.deepEqual(rows.map(row => row.oldLineNumber), [13, 14], 'only safe lines are revealed');
+  assert.ok(rows.every(row => row.oldLineNumber !== 15), 'a changed line is never revealed as context');
+  pass('truncated-hunk-changed-lines-excluded');
+}
+
+{
   const lines = [
     { type: 'Context', text: 'ctx', oldLineNumber: 4, newLineNumber: 4 },
     { type: 'Context', text: 'revealed', oldLineNumber: null, newLineNumber: 5, contextSide: 'after', expandedContext: true },
@@ -340,6 +389,39 @@ function changedRows(root) {
   assert.equal(nodesWithClass(reportEl, 'diff-expanded-context').length, 0, 'hide removes the revealed rows');
   assert.ok(buttonByText(reportEl, 'more lines above'), 'control returns to the expand state');
   pass('expand-collapse-and-changed-lines');
+}
+
+{
+  // A gap larger than one step so a partial expansion can be collapsed.
+  const big = Array.from({ length: 80 }, (_, i) => `line ${i + 1}`);
+  big[50] = 'new51';
+  const bigHunk = {
+    header: { oldStartLine: 50, oldLineCount: 3, newStartLine: 50, newLineCount: 3 },
+    lines: [
+      { type: 'Context', text: ' line 50', oldLineNumber: 50, newLineNumber: 50 },
+      { type: 'Delete', text: '-old51', oldLineNumber: 51, newLineNumber: null },
+      { type: 'Add', text: '+new51', oldLineNumber: null, newLineNumber: 51 },
+      { type: 'Context', text: ' line 52', oldLineNumber: 52, newLineNumber: 52 }
+    ]
+  };
+  setUrl('');
+  const { reportEl, renderer } = makeRenderer(makeReport({ text: big, hunks: [bigHunk] }));
+  renderer.renderReport();
+  buttonByText(reportEl, 'more lines above').click();
+  assert.equal(nodesWithClass(reportEl, 'diff-expanded-context').length, CONTEXT_STEP, 'one step is revealed');
+
+  const partialMore = buttonByText(reportEl, 'more lines above');
+  const partialHide = buttonByText(reportEl, 'Hide revealed context above');
+  assert.ok(partialMore, 'more stays available while partially expanded');
+  assert.ok(partialHide, 'hide is offered at a partial expansion');
+  assert.notEqual(partialMore.id, partialHide.id, 'each action keeps a unique id');
+  assert.equal(partialMore.getAttribute('aria-expanded'), 'true');
+  assert.equal(partialHide.getAttribute('aria-expanded'), 'true');
+
+  partialHide.click();
+  assert.equal(nodesWithClass(reportEl, 'diff-expanded-context').length, 0, 'hide is reversible from a partial expansion');
+  assert.ok(buttonByText(reportEl, 'more lines above'), 'control returns to the expand state');
+  pass('partial-expansion-is-reversible');
 }
 
 {

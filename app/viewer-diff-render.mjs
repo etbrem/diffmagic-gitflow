@@ -228,26 +228,31 @@ export function hunkBodyId(fileIndex, hunkIndex) {
 function contextControl(file, fileIndex, hunkIndex, direction, state, context) {
   if (!state || (state.available <= 0 && state.expanded <= 0)) return null;
   const expanded = state.expanded > 0;
-  const action = expanded && !state.canShowMore ? 'hide' : 'more';
   const remaining = Math.max(0, state.available - state.expanded);
-  const label = expanded
-    ? action === 'hide'
-      ? `Hide revealed context ${direction}`
-      : `Show ${Math.min(CONTEXT_STEP, remaining)} more lines ${direction}`
-    : `Show ${Math.min(CONTEXT_STEP, state.available)} more lines ${direction}`;
-  const btn = el('button', `diff-context-toggle diff-context-toggle-${direction}`, '');
-  btn.type = 'button';
-  btn.id = contextToggleId(fileIndex, hunkIndex, direction, action);
-  btn.setAttribute('aria-controls', hunkBodyId(fileIndex, hunkIndex));
-  btn.setAttribute('aria-expanded', expanded ? 'true' : 'false');
-  btn.setAttribute('aria-label', `${label} in ${file.path}`);
-  btn.title = `${label} in ${file.path}`;
-  btn.append(
-    icon(direction === 'above' ? 'chevron-up' : 'chevron-down', 'dm-icon context-chevron'),
-    el('span', '', label)
-  );
-  btn.addEventListener('click', () => context.onToggle(hunkIndex, direction, action));
-  return btn;
+  const controls = el('div', `diff-context-controls diff-context-controls-${direction}`);
+  const addControl = action => {
+    const label = action === 'more'
+      ? `Show ${Math.min(CONTEXT_STEP, expanded ? remaining : state.available)} more lines ${direction}`
+      : `Hide revealed context ${direction}`;
+    const btn = el('button', `diff-context-toggle diff-context-toggle-${direction}`, '');
+    btn.type = 'button';
+    btn.id = contextToggleId(fileIndex, hunkIndex, direction, action);
+    btn.setAttribute('aria-controls', hunkBodyId(fileIndex, hunkIndex));
+    btn.setAttribute('aria-expanded', expanded ? 'true' : 'false');
+    btn.setAttribute('aria-label', `${label} in ${file.path}`);
+    btn.title = `${label} in ${file.path}`;
+    btn.append(
+      icon(direction === 'above' ? 'chevron-up' : 'chevron-down', 'dm-icon context-chevron'),
+      el('span', '', label)
+    );
+    btn.addEventListener('click', () => context.onToggle(hunkIndex, direction, action));
+    controls.append(btn);
+  };
+  // Reversible at every level: while anything is revealed a hide control is
+  // offered, and "more" stays available until the cap is reached.
+  if (!expanded || state.canShowMore) addControl('more');
+  if (expanded) addControl('hide');
+  return controls;
 }
 
 function unifiedContextRegion(file, direction, lines, mode, ctx, hljs, language, wrapLines) {

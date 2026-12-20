@@ -17,11 +17,22 @@ const HUNK_META_TYPES = new Set(['Hunk', 'HunkHeader']);
 /** Do not scan an unbounded number of hunk lines just to detect the side. */
 const MAX_PROBES = 400;
 
+/**
+ * Split lines cached per file object. The report re-renders often and each
+ * hunk/direction asks for the same text, so splitting is done once and redone
+ * only when the underlying text string actually changes.
+ */
+const textLinesCache = new WeakMap();
+
 /** Full text of the artifact's file snapshot, split into lines, or null. */
 export function textLines(file) {
   const text = file?.diff?.text;
   if (typeof text !== 'string' || !text.length) return null;
-  return text.split(/\r?\n/);
+  const cached = textLinesCache.get(file);
+  if (cached && cached.text === text) return cached.lines;
+  const lines = text.split(/\r?\n/);
+  textLinesCache.set(file, { text, lines });
+  return lines;
 }
 
 function lineContent(line) {
@@ -53,6 +64,7 @@ export function detectTextSide(file) {
   let after = 0;
   let beforeMiss = 0;
   let afterMiss = 0;
+  let ambiguous = false;
   let probes = 0;
   const probe = (side, number, line) => {
     const hit = matchesAt(lines, number, line);
@@ -79,12 +91,25 @@ export function detectTextSide(file) {
         if (!Number.isSafeInteger(line.oldLineNumber) || !Number.isSafeInteger(line.newLineNumber)) continue;
         // While both sides still agree the probe cannot distinguish them.
         if (line.oldLineNumber === line.newLineNumber) continue;
-        probe('before', line.oldLineNumber, line);
-        probe('after', line.newLineNumber, line);
+        const oldHit = matchesAt(lines, line.oldLineNumber, line);
+        const newHit = matchesAt(lines, line.newLineNumber, line);
+        if (oldHit === null || newHit === null) continue;
+        if (oldHit && newHit) {
+          // Repetitive text can match both numberings; that row proves nothing.
+          ambiguous = true;
+        } else if (oldHit) {
+          before += 1;
+        } else if (newHit) {
+          after += 1;
+        } else {
+          beforeMiss += 1;
+          afterMiss += 1;
+        }
       }
     }
     if (probes >= MAX_PROBES) break;
   }
+  if (ambiguous) return null;
   const afterClean = after > 0 && afterMiss === 0;
   const beforeClean = before > 0 && beforeMiss === 0;
   if (afterClean && !beforeClean) return 'after';
@@ -115,12 +140,51 @@ export function hunkExtent(hunk, side) {
   return { start: headerStart, end: headerStart + count - 1 };
 }
 
+/** Changed line numbers on one side across every hunk (Add → new, Delete → old). */
+function changedLineNumbers(hunks, side) {
+  const numbers = new Set();
+  for (const hunk of hunks || []) {
+    for (const line of hunk?.lines || []) {
+      if (!line || HUNK_META_TYPES.has(line.type)) continue;
+      const number = side === 'before'
+        ? (line.type === 'Delete' ? line.oldLineNumber : null)
+        : (line.type === 'Add' ? line.newLineNumber : null);
+      if (Number.isSafeInteger(number)) numbers.add(number);
+    }
+  }
+  return numbers;
+}
+
+/**
+ * Largest contiguous run in `[lower,upper]` that avoids `excluded`, preferring
+ * the run nearest the hunk (the end for `above`, the start for `below`).
+ */
+function nearestSafeRun(lower, upper, excluded, direction) {
+  if (!excluded.size) return { from: lower, to: upper };
+  const runs = [];
+  let start = null;
+  for (let number = lower; number <= upper; number += 1) {
+    if (excluded.has(number)) {
+      if (start !== null) {
+        runs.push({ from: start, to: number - 1 });
+        start = null;
+      }
+    } else if (start === null) {
+      start = number;
+    }
+  }
+  if (start !== null) runs.push({ from: start, to: upper });
+  if (!runs.length) return null;
+  return direction === 'above' ? runs[runs.length - 1] : runs[0];
+}
+
 /**
  * Unchanged line interval available in one direction around a hunk.
  *
- * Clamped to the file and to the neighbouring hunks, so a revealed line can
- * never be a changed line that belongs to another hunk. Returns `{from,to}`
- * (inclusive, `from > to` never), or null when the side extent is unknown.
+ * Clamped to the file and to the neighbouring hunks, then independently
+ * trimmed around every changed line on the proven side (a truncated hunk may
+ * under-bound its extent). Returns `{from,to}` (inclusive), or null when the
+ * side extent is unknown or no safe line remains.
  */
 export function contextGap(file, hunkIndex, side, direction) {
   const lines = textLines(file);
@@ -128,6 +192,7 @@ export function contextGap(file, hunkIndex, side, direction) {
   if (!lines || !Array.isArray(hunks) || !hunks[hunkIndex]) return null;
   const extent = hunkExtent(hunks[hunkIndex], side);
   if (!extent) return null;
+  const excluded = changedLineNumbers(hunks, side);
   if (direction === 'above') {
     const upper = Math.min(extent.start - 1, lines.length);
     const previous = hunks[hunkIndex - 1];
@@ -135,14 +200,14 @@ export function contextGap(file, hunkIndex, side, direction) {
     // Without the previous hunk's extent we cannot prove the gap is unchanged.
     if (previous && !previousExtent) return null;
     const lower = previousExtent ? previousExtent.end + 1 : 1;
-    return upper >= lower ? { from: lower, to: upper } : null;
+    return upper >= lower ? nearestSafeRun(lower, upper, excluded, 'above') : null;
   }
   const lower = Math.max(extent.end + 1, 1);
   const next = hunks[hunkIndex + 1];
   const nextExtent = next ? hunkExtent(next, side) : null;
   if (next && !nextExtent) return null;
   const upper = nextExtent ? Math.min(nextExtent.start - 1, lines.length) : lines.length;
-  return upper >= lower ? { from: lower, to: upper } : null;
+  return upper >= lower ? nearestSafeRun(lower, upper, excluded, 'below') : null;
 }
 
 /** How many unchanged lines exist in each direction around a hunk. */

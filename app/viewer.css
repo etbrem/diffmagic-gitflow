@@ -442,6 +442,8 @@ h3 { font-size: 13px; margin-bottom: 8px; }
 .diff-context-toggle:focus-visible { outline: 2px solid var(--dm-accent); outline-offset: -2px; }
 .diff-context-toggle .context-chevron { flex-shrink: 0; }
 .diff-context-toggle span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.diff-context-controls { display: flex; flex-direction: column; }
+.diff-context-controls .diff-context-toggle + .diff-context-toggle { border-top: 0; }
 .diff-split-hunk .diff-context-toggle { width: 100%; }
 .diff-side-pane .diff-line.diff-expanded-context { background: color-mix(in srgb, var(--dm-muted) 6%, transparent); }
 .diff-line, .diff-side-pane .diff-line {
