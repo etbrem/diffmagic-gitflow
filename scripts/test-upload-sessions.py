@@ -148,6 +148,11 @@ exit 0
     path = os.environ.get("PATH", "/usr/bin:/bin")
     maven_home = diffmagic_root / "runtime" / "apache-maven-3.8.7"
     env = os.environ.copy()
+    # GitHub Actions exports GITHUB_OUTPUT for workflow steps; the production
+    # staging script prefers it over DIFFMAGIC_OUTPUT_FILE when present.
+    # Remove the runner-only variable so this offline harness exercises its
+    # explicit temporary output path instead of writing into the Actions step.
+    env.pop("GITHUB_OUTPUT", None)
     env.update(
         {
             "DIFFMAGIC_HOME": str(diffmagic_home),
