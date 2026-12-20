@@ -517,7 +517,13 @@ def test_post_ambiguous_principal_cookie_does_not_mint() -> None:
         # not live GitHub metadata availability. Keep the real HTTP/auth stack,
         # but make public-repository admission deterministic; its fail-closed
         # behavior is covered independently by test-repo-admission.py.
-        with mock.patch("api_service.admit_public_repository", return_value="apache/kafka"):
+        fake_job = mock.Mock()
+        fake_job.id = "operator-auth-test"
+        fake_job.to_public.return_value = {"id": fake_job.id, "status": "queued"}
+        with (
+            mock.patch("api_service.admit_public_repository", return_value="apache/kafka"),
+            mock.patch.object(harness.api.queue, "enqueue", return_value=fake_job),
+        ):
             status, _, hdrs_ok = harness.post("/api/runs", body, {"Authorization": "Bearer op-key"})
         assert status in (200, 202), status
         assert not any(k.lower() == "set-cookie" for k in hdrs_ok)
