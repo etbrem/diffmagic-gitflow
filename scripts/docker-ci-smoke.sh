@@ -41,6 +41,9 @@ echo "== version =="
 docker_cmd run --rm "$IMAGE" version
 
 echo "== offline tests =="
+# GITHUB_OUTPUT is runner metadata, not a pipeline output path. Keep it out of
+# offline entrypoint fixtures, which intentionally use DIFFMAGIC_OUTPUT_FILE.
+unset GITHUB_OUTPUT
 python3 scripts/test-materialize.py
 python3 scripts/test-stage-diffmagic-artifact.py
 python3 scripts/test-run-workflow-cache.py
