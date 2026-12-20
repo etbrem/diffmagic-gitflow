@@ -31,7 +31,7 @@ The highest-value remaining candidate is component-to-diff highlighting and cont
 
 ## Plan and entry points
 
-- [plan.md](plan.md) — proposed execution sequence, non-negotiable boundaries, phase gates and acceptance criteria. It is a plan, not implementation authorization.
+- [PLAN.md](PLAN.md) — proposed execution sequence, non-negotiable boundaries, phase gates and acceptance criteria. It is a plan, not implementation authorization.
 - [INDEX.md](INDEX.md) — task-specific reading paths.
 - [PROGRESS.md](PROGRESS.md) — status and next actions.
 - [RESEARCH.md](RESEARCH.md) — upstream, app and Docker findings.
