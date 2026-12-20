@@ -513,7 +513,18 @@ def test_post_ambiguous_principal_cookie_does_not_mint() -> None:
             status, _, hdrs = harness.post("/api/runs", body, {"Cookie": cookie})
             assert status == 401, (cookie, status)
             assert not any(k.lower() == "set-cookie" for k in hdrs)
-        status, _, hdrs_ok = harness.post("/api/runs", body, {"Authorization": "Bearer op-key"})
+        # This assertion is about operator authentication and cookie minting,
+        # not live GitHub metadata availability. Keep the real HTTP/auth stack,
+        # but make public-repository admission deterministic; its fail-closed
+        # behavior is covered independently by test-repo-admission.py.
+        fake_job = mock.Mock()
+        fake_job.id = "operator-auth-test"
+        fake_job.to_public.return_value = {"id": fake_job.id, "status": "queued"}
+        with (
+            mock.patch("api_service.admit_public_repository", return_value="apache/kafka"),
+            mock.patch.object(harness.api.queue, "enqueue", return_value=fake_job),
+        ):
+            status, _, hdrs_ok = harness.post("/api/runs", body, {"Authorization": "Bearer op-key"})
         assert status in (200, 202), status
         assert not any(k.lower() == "set-cookie" for k in hdrs_ok)
         harness.stop()
@@ -533,7 +544,14 @@ def test_post_malformed_authorization_does_not_mint() -> None:
             assert "Set-Cookie" not in {k.title() for k in hdrs} and not any(
                 k.lower() == "set-cookie" for k in hdrs
             )
-        status, _, hdrs2 = harness.post("/api/runs", body, {})
+        fake_job = mock.Mock()
+        fake_job.id = "anonymous-auth-test"
+        fake_job.to_public.return_value = {"id": fake_job.id, "status": "queued"}
+        with (
+            mock.patch("api_service.admit_public_repository", return_value="apache/kafka"),
+            mock.patch.object(harness.api.queue, "enqueue", return_value=fake_job),
+        ):
+            status, _, hdrs2 = harness.post("/api/runs", body, {})
         assert status in (200, 202), status
         assert any(k.lower() == "set-cookie" for k in hdrs2)
         harness.stop()
