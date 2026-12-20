@@ -1,6 +1,6 @@
 # Progress
 
-**Status:** Investigation and planning complete; selective implementation authorized 2026-12-21. Phase 0 (baseline audit) complete at `c0cf1cf`; Phase 1 (browser-safe semantic range mapping) next.
+**Status:** Investigation and planning complete; selective implementation authorized 2026-12-21. Phase 0 (baseline audit) complete at `c0cf1cf` (P0 evidence `02ec666`); Phase 1 (browser-safe semantic range mapping) complete at `e9e2a68` on `work/lin-13-p1`; Phase 2 (component-focused diff navigation) next.
 
 ## Completed
 
@@ -15,6 +15,7 @@
 - [x] Added `PLAN.md` with the proposed execution sequence, scope invariants, verification gates and acceptance criteria.
 - [x] Linked `PLAN.md` from the workspace README and index.
 - [x] Phase 0 audit at `c0cf1cf` (2026-12-20): re-read viewer modules/tests, audited `q` and the mapping helpers, reran the viewer test baseline, inspected the `/tmp/dm_orig_f720d36ee196` fixture read-only, and recorded a verified Phase 1 gap list in `EVIDENCE.md` (E-009–E-014).
+- [x] Phase 1 at `e9e2a68` on `work/lin-13-p1`: pure `app/viewer-semantics.mjs` + unit test `app/test-viewer-semantics.mjs` (30 cases, real-artifact check read-only), independent S2 review with changes-requested, correction round, and full viewer/support test rerun recorded in `EVIDENCE.md` (E-015, E-016).
 
 ## Findings
 
@@ -26,7 +27,7 @@
 
 ## Next actions
 
-1. Phase 1: implement browser-safe side-aware semantic range mapping from the E-013 gap list (modification/rename handling, explicit side, overlap index, diagnosable rejection, Misc only from real evidence), with pure unit tests first.
+1. Phase 2: wire the accepted semantic range mapping into the renderer (component-focused diff navigation, side-aware emphasis, explainable unassigned lines) without changing the artifact schema or service contract.
 2. Verify the mapping against real artifacts (e.g. `/tmp/dm_orig_f720d36ee196`) before any renderer change.
 4. Add component-focused navigation/highlighting and context expansion only where the refreshed baseline confirms a real gap.
 5. Run focused, full viewer, artifact-validation, Docker and browser/mobile regression checks; record exact evidence.
