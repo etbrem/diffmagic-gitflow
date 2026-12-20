@@ -29,13 +29,14 @@ Keep `app/`. Treat `change_viewer` as the reference implementation for the seman
 
 The highest-value remaining candidate is component-to-diff highlighting and context expansion/repacking. The current viewer already has a three-region report layout, component grouping, changed-file navigation, unified/split diff rendering, source/node detail, miscellaneous classification, deep links, and mobile panel behavior. The original Electron UI is therefore a source of targeted improvements, not a replacement product.
 
-## Entry points
+## Plan and entry points
 
+- [plan.md](plan.md) — proposed execution sequence, non-negotiable boundaries, phase gates and acceptance criteria. It is a plan, not implementation authorization.
 - [INDEX.md](INDEX.md) — task-specific reading paths.
 - [PROGRESS.md](PROGRESS.md) — status and next actions.
 - [RESEARCH.md](RESEARCH.md) — upstream, app and Docker findings.
 - [DECISIONS.md](DECISIONS.md) — recommendation and rationale.
-- [PORT_PLAN.md](PORT_PLAN.md) — bounded implementation proposal.
+- [PORT_PLAN.md](PORT_PLAN.md) — technical implementation breakdown.
 - [EVIDENCE.md](EVIDENCE.md) — source and PR evidence.
 - [NEXT_PROMPT](NEXT_PROMPT) — handoff.
 
