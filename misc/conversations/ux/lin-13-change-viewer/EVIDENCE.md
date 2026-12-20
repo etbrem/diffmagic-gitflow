@@ -102,3 +102,35 @@ The browser viewer is already static, uses the Docker REST client, supports loca
 ## E-014 — Fixtures available for mapping checks
 
 **Status:** VERIFIED. `/tmp/dm_orig_f720d36ee196` contains `manifest.json`, `outputs/` (including `precomputed_diffs.json` and `diff_components.json`), `input-diff.patch` and `provenance.txt`; it is a real netty artifact with 9 components, kinds `{add, delete}`, change kinds `{Addition, Removal}` and two modified files. It can be read read-only for Phase 1 verification. `test-viewer-core.mjs` with only `DIFFMAGIC_ARTIFACT_DIR` set falls through to `/mnt/data/tmptest-report.zip` (ENOENT here); the offline path needs `DIFFMAGIC_ARTIFACT_ZIP` as well.
+
+## E-015 — Phase 1 implementation: browser-safe semantic range mapping
+
+**Status:** VERIFIED. Stage S1 (implementation owner) on branch `work/lin-13-p1`, base `059cfaa` (P0 evidence cherry-picked from `02ec666`). Code commit: `e9e2a68` `feat(lin-13): add browser-safe semantic range mapping`. Files: `app/viewer-semantics.mjs` (new pure module, no imports) and `app/test-viewer-semantics.mjs` (new unit test). No renderer, UI, Docker, schema, REST/MCP or auth file changed; no build, compiler, Docker or network command was run.
+
+**Design recorded:**
+
+- Normalized range `{side: before|after, file, startLine, startColumn, endLine, endColumn}`; `safeRelativePath` rejects absolute paths, backslashes, NULs and dot segments; `parsePosition` rejects malformed, reversed and non-positive spans.
+- Diagnostics shape `{reason, file, position, side, candidates?}` with reason codes `missing-file`, `unsafe-path`, `unresolved-file`, `ambiguous-file`, `malformed-position`, `unknown-side`, `unknown-change-kind`, `ambiguous-side`. Exact duplicates are deduped. `projectSemanticLocations` returns `{locations, diagnostics}`; nothing is silently dropped.
+- Sides: `Addition`/`Removal` map both endpoints to their kind side; `Modification` change maps `from`→before and `to`→after; a `Modification` node has one position and yields `ambiguous-side` instead of a guessed side.
+- Renames: caller-supplied old→new pairs (`options.renames`, array/Map/object); an old path resolves only by exact path or a unique `/`-suffix that contains a directory separator, never a bare basename; ambiguity is diagnosed with candidate paths. No patch parsing.
+- Ownership: merged line intervals per file/side, binary-search lookup. `classifyDiffLine` returns `misc` only for a changed row with a side, a line number and no component claim **and no mapping diagnostic for that file/side**; otherwise `unassigned`. Ambiguous/unresolved file diagnostics are registered under every candidate path, so a failed mapping cannot masquerade as proof of non-ownership.
+
+**Commands and results (run in this worktree):**
+
+- `node app/test-viewer-semantics.mjs` → exit 0. 30 named cases PASS; fixture check ran against `/tmp/dm_orig_f720d36ee196` (read-only): 9 components, 32 locations, 122 changed rows classified, deterministic on a second projection.
+- `DIFFMAGIC_SEMANTICS_FIXTURE=/nonexistent node app/test-viewer-semantics.mjs` → exit 0, prints `SKIP fixture check: ...` (the fixture case is not registered).
+- `for f in app/test-viewer-*.mjs; do node "$f" || echo "FAIL $f"; done` → 25/25 exit 0, no `FAIL` line. `test-viewer-core.mjs` still SKIPs without `DIFFMAGIC_ARTIFACT_DIR`.
+- `node app/test-auth-static.mjs` → PASS; `node app/test-workflow-contract.mjs` → PASS; `node app/test-zip-guard.mjs` → PASS.
+- `node app/test-java-discovery.mjs` → exit 1, `RESULT: FAIL (1 failing checks)`, `generic-staging-listing` only: unchanged pre-existing failure, not fixed here.
+- `git status --short` before the code commit showed only the two new files; after the docs commit, `git diff --stat lin-13-selective-port...HEAD` shows only `app/viewer-semantics.mjs`, `app/test-viewer-semantics.mjs`, `EVIDENCE.md` and `PROGRESS.md`.
+
+## E-016 — Phase 1 independent review and correction round
+
+**Status:** VERIFIED. Stage S2 (independent review, separate delegated agent, read-only) returned **changes-requested**; findings were sent back to the S1 owner (`t3_thread_send`) and corrected before `e9e2a68`.
+
+- MEDIUM (requirement 5): ambiguous/unresolved file diagnostics carried the raw reference, so they never attached to a diff row and both candidate files still classified as `misc`. Fixed by carrying `candidates` and registering the diagnostic under each candidate; a test proves rows in both `src/main/.../Alpha.java` and `src/test/.../Alpha.java` classify as `unassigned` after an ambiguous `Alpha.java` reference.
+- LOW: added tests for rename-by-unique-suffix, rename target absent (`UNRESOLVED_FILE`), `lhs`/`rhs` aliases, optional end-line form `12:4-14`; `collectComponentLines` now normalizes the side; the fixture skip is explicit instead of a PASS with a SKIP log.
+- S2 checked the 3 cross-file `Addition` endpoints against the artifact's `lhs`/`rhs` JDT trees: all are rhs (new-side) nodes, so kind-side mapping is correct for this artifact. This corrects an earlier assumption that `from` is always the old location.
+- Requirements 1, 2, 4, 6, 7 pass; 3 and 8 pass after the test additions; 5 passes after the MEDIUM fix.
+
+**Open limitations (not blockers):** the `Modification` from→before/to→after mapping is implemented but unverified against a real artifact (no available artifact contains a Modification change or node); position bounds are syntactic only (the module cannot know file length); renderer/UI wiring, `q`-search parity and context expansion are Phase 2+ work.
