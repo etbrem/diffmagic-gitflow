@@ -1,6 +1,6 @@
 # Progress
 
-**Status:** Investigation and planning complete; selective implementation authorized 2026-12-21. Phase 0 (baseline audit) complete at `c0cf1cf` (P0 evidence `02ec666`); Phase 1 (browser-safe semantic range mapping) complete at `e9e2a68` on `work/lin-13-p1`; Phase 2 (component-focused diff navigation) next.
+**Status:** Investigation and planning complete; selective implementation authorized 2026-12-21. Phase 0 (baseline audit) complete at `c0cf1cf` (P0 evidence `02ec666`); Phase 1 (browser-safe semantic range mapping) complete at `e9e2a68` on `work/lin-13-p1`; Phase 2 (component-focused diff navigation) complete at `9fb3f72` on `t3/component-diff-navigation`; Phase 3 next.
 
 ## Completed
 
@@ -16,6 +16,7 @@
 - [x] Linked `PLAN.md` from the workspace README and index.
 - [x] Phase 0 audit at `c0cf1cf` (2026-12-20): re-read viewer modules/tests, audited `q` and the mapping helpers, reran the viewer test baseline, inspected the `/tmp/dm_orig_f720d36ee196` fixture read-only, and recorded a verified Phase 1 gap list in `EVIDENCE.md` (E-009–E-014).
 - [x] Phase 1 at `e9e2a68` on `work/lin-13-p1`: pure `app/viewer-semantics.mjs` + unit test `app/test-viewer-semantics.mjs` (30 cases, real-artifact check read-only), independent S2 review with changes-requested, correction round, and full viewer/support test rerun recorded in `EVIDENCE.md` (E-015, E-016).
+- [x] Phase 2 at `9fb3f72` on `t3/component-diff-navigation`: semantic projection in `viewer-artifact`, side-aware classification in `viewer-diff-render`, component/node navigation and explainable All/Miscellaneous behavior in `viewer-report`/`viewer.css`, plus `app/test-viewer-component-navigation.mjs`; full regression recorded in `EVIDENCE.md` (E-017–E-019).
 
 ## Findings
 
@@ -27,11 +28,14 @@
 
 ## Next actions
 
-1. Phase 2: wire the accepted semantic range mapping into the renderer (component-focused diff navigation, side-aware emphasis, explainable unassigned lines) without changing the artifact schema or service contract.
-2. Verify the mapping against real artifacts (e.g. `/tmp/dm_orig_f720d36ee196`) before any renderer change.
-4. Add component-focused navigation/highlighting and context expansion only where the refreshed baseline confirms a real gap.
-5. Run focused, full viewer, artifact-validation, Docker and browser/mobile regression checks; record exact evidence.
-6. Update this workspace and LIN-13 with implementation results; close LIN-13 only when its acceptance criteria are met.
+1. Phase 3: context expansion and navigation refinement, only where the current renderer still has a verified gap; preserve All/component/Miscellaneous semantics and both diff modes.
+2. Verify Phase 2 interactively against real artifacts in Docker/GitHub modes before closing LIN-13.
+3. Run focused, full viewer, artifact-validation, Docker and browser/mobile regression checks for Phase 3; record exact evidence.
+4. Update this workspace and LIN-13 with implementation results; close LIN-13 only when its acceptance criteria are met.
+
+## Process note
+
+Phase 2's stage children could not start: `delegate_task` failed at session start with `Profile already running: tmp-8f21e1b4`, because the temporary-profile wrapper defaults to `--optchat-connect off` and the provider instance has empty `launchArgs`. There is no `subagentLevels`/`maxAgents` blocker and no code blocker; the phase performed its stages directly in this thread and could not run an independent review agent (recorded in E-019).
 
 ## Gates
 

@@ -134,3 +134,40 @@ The browser viewer is already static, uses the Docker REST client, supports loca
 - Requirements 1, 2, 4, 6, 7 pass; 3 and 8 pass after the test additions; 5 passes after the MEDIUM fix.
 
 **Open limitations (not blockers):** the `Modification` from→before/to→after mapping is implemented but unverified against a real artifact (no available artifact contains a Modification change or node); position bounds are syntactic only (the module cannot know file length); renderer/UI wiring, `q`-search parity and context expansion are Phase 2+ work.
+
+## E-017 — Phase 2 implementation: component-focused navigation and emphasis
+
+**Status:** VERIFIED. Code commit `9fb3f72` `feat(lin-13): focus component diff navigation [P2]` on `t3/component-diff-navigation` (cut from `work/lin-13-p1` at `f215f7c`). No artifact schema, service, API, authentication, Docker or MCP file changed.
+
+**Files:** `app/viewer-semantics.mjs` (adds pure `projectComponentSet`), `app/viewer-artifact.mjs` (semantic projection of the validated report), `app/viewer-diff-render.mjs` (side-aware classification through `classifyDiffLine`), `app/viewer-report.mjs` (component/node navigation, discoverability, All/Miscellaneous invariants, deep links), `app/viewer.css` (distinct unassigned/node styles), `app/test-viewer-semantics.mjs` (component-set coverage), `app/test-viewer-component-navigation.mjs` (new renderer test).
+
+**Design recorded:**
+
+- `withSemantics` keeps the artifact contract: it projects each raw component's changes and node group with `projectComponentSet`/`projectSemanticLocations`, replaces the legacy `locations` with exact semantic ranges (keeping `legacyLocations`), attaches per-node targets and diagnostics, and aggregates `locations`, `diagnostics`, an ownership index and a diagnostics index. No schema field changes.
+- A component selection no longer sets `selectedFile`; every file stays rendered and unrelated changed lines are dimmed (`.diff-other-component`), so nothing is silently removed. An explicit node/file selection applies a reversible file filter with a visible clear control.
+- Unified and split rows share one classifier: `Delete` uses the before side/`oldLineNumber`, `Add` uses the after side/`newLineNumber`, context stays context. Node focus adds `.diff-node-target` only on the node's explicit side/range.
+- Node rows are buttons. A mapped node navigates to its file/range and shows that range in the source panel; an ambiguous node (for example a `Modification` node) navigates to its file/line but explains `ambiguous-side` instead of guessing. Source fetches keep the existing supersession guard.
+- Miscellaneous uses the global ownership index plus the diagnostics index: a changed row is `misc` only when no component claims it **and** no mapping diagnostic exists for its file/side; otherwise it is `unassigned`. A short summary in the panel explains the counts. `All` remains classification `all` over every file.
+- Deep links keep the existing `component`, `file`, `line`, `q`, `view`, `panels` state; transient node selection is cleared on component/file/All/Miscellaneous changes and every paint recomputes classes.
+
+## E-018 — Phase 2 regression and real-artifact verification
+
+**Status:** VERIFIED. Run in this worktree at `9fb3f72`:
+
+- `for f in app/test-viewer-*.mjs; do node "$f"; done` → 26 files, 0 failures (25 existing + `app/test-viewer-component-navigation.mjs`). The new test prints 6 named PASS checks: component switching/stale cleanup, overlap ranges, All/Miscellaneous invariants, added/deleted sides + split consistency, node navigation/cleanup, deep-link state.
+- `node app/test-viewer-semantics.mjs` → PASS (31 named cases incl. the new `projectComponentSet` case; fixture check: 9 components, 32 locations, 122 changed rows classified).
+- `node app/test-auth-static.mjs` → `RESULT: PASS (0 failing checks)`.
+- `node app/test-workflow-contract.mjs` → `RESULT: PASS (0 failing checks)`.
+- `node app/test-zip-guard.mjs` → `RESULT: PASS (all checks)`.
+- `node app/test-java-discovery.mjs` → exit 1, `RESULT: FAIL (1 failing checks)`, only `generic-staging-listing`: unchanged pre-existing failure E-010, not fixed or hidden.
+- `git diff --check` → clean.
+
+**Real artifact (read-only, no committed script):** built a report from the extracted netty artifact `/tmp/dm_orig_f720d36ee196` with `buildReportFromLocalZip` (dummy non-empty ZIP bytes; offline checksum validation over the extracted entries). Result: 2 diff files, 9 components, 32 semantic locations, 0 diagnostics, 22 node targets; Miscellaneous classification over all changed rows `{ misc: 73, other-component: 49 }`. This matches Phase 1's 32 mapped locations and shows no changed row was lost to the new pipeline.
+
+## E-019 — Phase 2 delegation attempt (process deviation)
+
+**Status:** RECORDED, not a code defect. `delegate_task` was called once for stage S1 (`clientRequestId: lin13-p2-s1`). The child run failed at `session_start` with:
+
+`src failed during session_start. Profile already running: tmp-8f21e1b4 · PID 1162377 · vps-cf396f53 · /home/box/.t3/worktrees/agent-interface/t3-47e2c431-9b4e5940d8473305`
+
+The temporary-profile wrapper defaults to `--optchat-connect off` and the `pi-optchat-temp` provider instance has empty `launchArgs`, so a second Pi cannot attach to the phase profile. `maxAgents` (2) and `subagentLevels` (1) were not the limit. No other provider/model was substituted (that would change the plan's provider), so the phase did S1 (implementation), S2 (focused tests) and S3 (self-review/regression) directly in this thread. Independent-agent review is therefore **not available** for this phase; the self-review covered the seven Phase 2 requirements, the new and existing tests, and the real-artifact check above.
