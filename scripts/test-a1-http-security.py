@@ -544,7 +544,14 @@ def test_post_malformed_authorization_does_not_mint() -> None:
             assert "Set-Cookie" not in {k.title() for k in hdrs} and not any(
                 k.lower() == "set-cookie" for k in hdrs
             )
-        status, _, hdrs2 = harness.post("/api/runs", body, {})
+        fake_job = mock.Mock()
+        fake_job.id = "anonymous-auth-test"
+        fake_job.to_public.return_value = {"id": fake_job.id, "status": "queued"}
+        with (
+            mock.patch("api_service.admit_public_repository", return_value="apache/kafka"),
+            mock.patch.object(harness.api.queue, "enqueue", return_value=fake_job),
+        ):
+            status, _, hdrs2 = harness.post("/api/runs", body, {})
         assert status in (200, 202), status
         assert any(k.lower() == "set-cookie" for k in hdrs2)
         harness.stop()
