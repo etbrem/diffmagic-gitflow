@@ -39,6 +39,7 @@ jobs:
           bash -n install.sh
           ./install.sh --help >/dev/null
           docker compose -f docker-compose.yml config -q
+          DIFFMAGIC_AUTH_MODE=multi DIFFMAGIC_SESSION_SECRET=phase5-test-secret DIFFMAGIC_API_KEY=phase5-test-operator-key DIFFMAGIC_GET_REQUIRES_API_KEY=1 docker compose -f docker-compose.yml config --format json | python3 -c 'import json,sys; env=json.load(sys.stdin)["services"]["diffmagic"]["environment"]; assert env["DIFFMAGIC_AUTH_MODE"] == "multi"; assert env["DIFFMAGIC_SESSION_SECRET"] == "phase5-test-secret"; assert env["DIFFMAGIC_API_KEY"] == "phase5-test-operator-key"; assert env["DIFFMAGIC_GET_REQUIRES_API_KEY"] == "1"'
 
       - name: Set up Docker Buildx
         uses: docker/setup-buildx-action@v3
