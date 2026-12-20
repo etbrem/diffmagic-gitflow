@@ -1,6 +1,6 @@
 # Progress
 
-**Status:** Investigation and planning complete; implementation not started.
+**Status:** Investigation and planning complete; selective implementation authorized 2026-12-21. Phase 0 (baseline audit) complete at `c0cf1cf`; Phase 1 (browser-safe semantic range mapping) next.
 
 ## Completed
 
@@ -14,6 +14,7 @@
 - [x] Recorded the replace-versus-port recommendation and technical implementation breakdown in `PORT_PLAN.md`.
 - [x] Added `PLAN.md` with the proposed execution sequence, scope invariants, verification gates and acceptance criteria.
 - [x] Linked `PLAN.md` from the workspace README and index.
+- [x] Phase 0 audit at `c0cf1cf` (2026-12-20): re-read viewer modules/tests, audited `q` and the mapping helpers, reran the viewer test baseline, inspected the `/tmp/dm_orig_f720d36ee196` fixture read-only, and recorded a verified Phase 1 gap list in `EVIDENCE.md` (E-009–E-014).
 
 ## Findings
 
@@ -25,16 +26,15 @@
 
 ## Next actions
 
-1. Obtain explicit authorization before beginning the selective implementation; this plan and documentation PR do not authorize code changes.
-2. Refresh the current app, artifact contract and test baseline at the implementation base commit.
-3. Implement and test browser-safe side-aware semantic range mapping before changing renderer behavior.
+1. Phase 1: implement browser-safe side-aware semantic range mapping from the E-013 gap list (modification/rename handling, explicit side, overlap index, diagnosable rejection, Misc only from real evidence), with pure unit tests first.
+2. Verify the mapping against real artifacts (e.g. `/tmp/dm_orig_f720d36ee196`) before any renderer change.
 4. Add component-focused navigation/highlighting and context expansion only where the refreshed baseline confirms a real gap.
 5. Run focused, full viewer, artifact-validation, Docker and browser/mobile regression checks; record exact evidence.
 6. Update this workspace and LIN-13 with implementation results; close LIN-13 only when its acceptance criteria are met.
 
 ## Gates
 
-- **Authorization gate:** implementation does not start until explicitly authorized.
+- **Authorization gate:** satisfied 2026-12-21 (user authorized executing `PLAN.md`); recorded in `EVIDENCE.md` E-009.
 - **Architecture gate:** preserve `app/` and the Docker static-serving contract.
 - **Data gate:** prove original node positions map correctly to the current normalized report model for additions, removals, renames and multi-line spans.
 - **UX gate:** preserve All / component / Miscellaneous semantics, discoverability of unassigned changes and accessible context expansion.
