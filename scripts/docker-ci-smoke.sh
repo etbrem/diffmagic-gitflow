@@ -57,6 +57,20 @@ python3 scripts/test-github-source.py
 python3 scripts/test-source-fallback.py
 python3 scripts/test-semantic-report.py
 python3 scripts/test-mcp-integration.py
+
+# Phase A security and LIN-11 upload regression gates. These suites exercise
+# the actual policy, REST handler, Streamable HTTP MCP, Git subprocess and
+# upload-session boundaries; keep them in CI rather than relying on manual runs.
+python3 scripts/test-access-policy.py
+python3 scripts/test-multi-tenant.py
+python3 scripts/test-a1-concurrency.py
+python3 scripts/test-a1-http-security.py
+python3 scripts/test-a3-integration.py
+python3 scripts/test-git-security.py
+python3 scripts/test-repo-admission.py
+python3 scripts/test-upload-sessions.py
+python3 scripts/test-upload-api.py
+bash scripts/test-entrypoint-run-upload.sh
 node app/test-viewer-local-static.mjs
 node app/test-viewer-pipeline.mjs
 
