@@ -1,7 +1,7 @@
 Continue LIN-13 from this workspace.
 
-Bootstrap: README.md, PROGRESS.md, plan.md, NEXT_PROMPT. Read RESEARCH.md, DECISIONS.md and PORT_PLAN.md before implementation.
+Bootstrap: README.md, PROGRESS.md, PLAN.md, NEXT_PROMPT. Read RESEARCH.md, DECISIONS.md and PORT_PLAN.md before implementation.
 
-Task: implementation is not yet authorized. First obtain explicit user authorization. Once authorized, follow plan.md: refresh the current source/artifact/test baseline, implement browser-safe semantic position mapping with focused tests, then selectively improve component-to-diff highlighting/navigation and context expansion only where the baseline confirms a real gap. Do not replace app/ or import Electron/React dependencies.
+Task: implementation is not yet authorized. First obtain explicit user authorization. Once authorized, follow PLAN.md: refresh the current source/artifact/test baseline, implement browser-safe semantic position mapping with focused tests, then selectively improve component-to-diff highlighting/navigation and context expansion only where the baseline confirms a real gap. Do not replace app/ or import Electron/React dependencies.
 
 Preserve manifest/checksum validation, the schema-v2 report contract, current REST/upload/queue/MCP boundaries, GitHub OAuth mode, mobile layout, deep links and All/Miscellaneous behavior. Do not hide unassigned changed lines. Audit existing q/search behavior before proposing additional search UI. Record exact commands, commit SHAs, fixture cases and results in EVIDENCE.md; update PROGRESS.md. Run the required viewer, artifact, Docker and browser/mobile regression checks before requesting independent review.
