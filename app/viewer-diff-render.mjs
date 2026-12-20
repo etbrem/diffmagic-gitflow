@@ -1,4 +1,4 @@
-import { classifyDiffLine } from './viewer-core.mjs';
+import { classifyDiffLine, lineNumberForSide, lineSide } from './viewer-semantics.mjs';
 import { el } from './viewer-dom.mjs';
 import { highlightCode, languageForPath } from './viewer-highlight.mjs';
 import { icon } from './viewer-icons.mjs';
@@ -75,18 +75,31 @@ function makeDiffCodeCell(text, hljs, language, wrapLines) {
   return code;
 }
 
+function focusedByNode(line, ctx, file) {
+  const range = ctx?.focusRange;
+  if (!range || range.file !== file.path) return false;
+  const side = lineSide(line);
+  if (!side || side !== range.side) return false;
+  const number = lineNumberForSide(line, side);
+  return number != null && number >= range.startLine && number <= range.endLine;
+}
+
+function diffRowClass(line, mode, ctx, file) {
+  const classification = classifyDiffLine(line, mode, ctx.ownership, file.path, ctx.diagnosticsIndex);
+  return [
+    'diff-line',
+    `diff-${String(line.type || 'context').toLowerCase()}`,
+    `diff-${classification}`,
+    ...(focusedByNode(line, ctx, file) ? ['diff-node-target'] : [])
+  ].join(' ');
+}
+
 function renderUnifiedLines(file, lines, mode, ctx, hljs, language, wrapLines) {
   const fragment = typeof document.createDocumentFragment === 'function'
     ? document.createDocumentFragment()
     : el('div', 'diff-lines-batch');
   for (const line of lines) {
-    const classification = classifyDiffLine(line, mode, ctx.allComponentLines, file.path);
-    const rowClass = [
-      'diff-line',
-      `diff-${String(line.type || 'context').toLowerCase()}`,
-      `diff-${classification}`
-    ].join(' ');
-    const row = el('div', rowClass);
+    const row = el('div', diffRowClass(line, mode, ctx, file));
     if (row.dataset) row.dataset.file = file.path;
     const oldNo = line.oldLineNumber == null ? '' : line.oldLineNumber;
     const newNo = line.newLineNumber == null ? '' : line.newLineNumber;
@@ -108,11 +121,7 @@ function renderSideLineCell(line, side, file, mode, ctx, hljs, language, wrapLin
   if (!line) {
     return el('div', 'diff-line diff-empty', '');
   }
-  const classification = classifyDiffLine(line, mode, ctx.allComponentLines, file.path);
-  const row = el(
-    'div',
-    ['diff-line', `diff-${String(line.type || 'context').toLowerCase()}`, `diff-${classification}`].join(' ')
-  );
+  const row = el('div', diffRowClass(line, mode, ctx, file));
   if (row.dataset) row.dataset.file = file.path;
   const num = sideLineNumber(line, side);
   if (ctx.jumpLine && (line.oldLineNumber === ctx.jumpLine || line.newLineNumber === ctx.jumpLine)) {

@@ -8,6 +8,12 @@ import {
 } from './viewer-core.mjs';
 import { encodePath } from './viewer-github.mjs';
 import { MAX_SOURCE_BYTES } from './viewer-config.mjs';
+import {
+  buildDiagnosticsIndex,
+  buildOwnershipIndex,
+  projectComponentSet,
+  projectSemanticLocations
+} from './viewer-semantics.mjs';
 
 export async function parseZipBytes(zipBytes) {
   const entriesList = await unzip(zipBytes, {
@@ -33,6 +39,57 @@ export async function downloadArtifactZip(client, owner, repoName, artifactId) {
   return readBodyBounded(zipResponse.body, zipResponse.headers.get('content-length'), LIMITS.maxDownloadBytes);
 }
 
+/**
+ * Add the semantic projection to the validated report.
+ *
+ * The artifact schema is unchanged: this only enriches the in-memory report
+ * with exact ranges, per-node targets, diagnostics and lookup indices. A
+ * component keeps its legacy projection as `legacyLocations`; `locations`
+ * becomes the semantic one so every existing consumer sees the exact ranges.
+ */
+function withSemantics(verified, files, components) {
+  const nodeGroups = new Map();
+  for (const group of verified.nodeGroups || []) {
+    if (group?.component_id != null) nodeGroups.set(group.component_id, group);
+  }
+  const capped = (verified.components || []).slice(0, 20000);
+  const componentSet = projectComponentSet(
+    capped.map(component => ({
+      ...component,
+      changes: Array.isArray(component?.changes) ? component.changes.slice(0, 2000) : []
+    })),
+    [...nodeGroups.values()].map(group => ({
+      ...group,
+      nodes: Array.isArray(group.nodes) ? group.nodes.slice(0, 5000) : []
+    })),
+    files
+  );
+  components.forEach((component, index) => {
+    const projection = componentSet.projections[index] || { locations: [], diagnostics: [] };
+    component.legacyLocations = component.locations;
+    component.locations = projection.locations;
+    component.diagnostics = projection.diagnostics;
+    const rawNodes = Array.isArray(nodeGroups.get(capped[index]?.component_id)?.nodes)
+      ? nodeGroups.get(capped[index].component_id).nodes.slice(0, 5000)
+      : [];
+    component.nodeTargets = (component.nodes || []).map((node, nodeIndex) => {
+      const rawNode = rawNodes[nodeIndex];
+      const nodeProjection = rawNode
+        ? projectSemanticLocations([], [rawNode], files)
+        : { locations: [], diagnostics: [] };
+      return { ...node, locations: nodeProjection.locations, diagnostics: nodeProjection.diagnostics };
+    });
+  });
+  return {
+    semantic: {
+      locations: componentSet.locations,
+      diagnostics: componentSet.diagnostics,
+      ownership: buildOwnershipIndex(componentSet.locations),
+      diagnosticsIndex: buildDiagnosticsIndex(componentSet.diagnostics)
+    }
+  };
+}
+
 export async function buildReportFromGithubArtifact({ zipBytes, entries, metadata, repository, run }) {
   const verified = await verifyArtifact({ zipBytes, entries, artifact: metadata, repository, run });
   const files = getDiffFiles(verified.precomputedDiffs);
@@ -42,6 +99,7 @@ export async function buildReportFromGithubArtifact({ zipBytes, entries, metadat
     files,
     components,
     allComponentLines: collectComponentLines(components),
+    ...withSemantics(verified, files, components),
     metadata
   };
 }
@@ -55,6 +113,7 @@ export async function buildReportFromLocalZip({ zipBytes, entries, repositoryFul
     files,
     components,
     allComponentLines: collectComponentLines(components),
+    ...withSemantics(verified, files, components),
     metadata: { name: verified.manifest.artifact_name, source: 'local-zip' }
   };
 }

@@ -16,6 +16,7 @@ import {
   normalizeSide,
   ownershipFor,
   parsePosition,
+  projectComponentSet,
   projectSemanticLocations,
   rangeContainsLine,
   resolveDiffFile,
@@ -220,6 +221,25 @@ test('projectSemanticLocations: empty input is deterministic and empty', () => {
   assert.deepEqual(projectSemanticLocations(undefined, undefined, undefined), { locations: [], diagnostics: [] });
 });
 
+test('projectComponentSet: per-component projections plus aggregate lists', () => {
+  const components = [
+    { component_id: 1, changes: [{ kind: 'Addition', from: { file: 'Alpha.java', position: '1:1-2' }, to: { file: 'Alpha.java', position: '1:1-2' } }] },
+    { component_id: 2, changes: [{ kind: 'Modification', from: { file: 'Beta.java', position: '2:1-3' }, to: { file: 'Beta.java', position: '2:1-4' } }] }
+  ];
+  const nodeGroups = [
+    { component_id: 1, nodes: [{ kind: 'Removal', file: 'Alpha.java', position: '3:1-2' }] },
+    { component_id: 2, nodes: [{ kind: 'Modification', file: 'Beta.java', position: '4:1-4:3' }] }
+  ];
+  const { projections, locations, diagnostics } = projectComponentSet(components, nodeGroups, demoFiles);
+  assert.equal(projections.length, 2);
+  assert.equal(projections[0].locations.length, 2, 'identical change endpoints are deduped, plus the node');
+  assert.equal(projections[1].locations.length, 2, 'Modification change maps both endpoints');
+  assert.equal(projections[1].diagnostics.length, 1, 'Modification node is diagnosed, not guessed');
+  assert.equal(diagnostics.length, 1);
+  assert.equal(locations.length, 4);
+  assert.equal(locations.every(location => location.file.startsWith('src/main/')), true);
+});
+
 // --------------------------------------------------------------- ownership
 
 test('buildOwnershipIndex: merges overlapping/contiguous ranges per file and side', () => {
@@ -356,6 +376,9 @@ if (fixtureAvailable) {
   const first = projectAll();
   const second = projectAll();
   assert.deepEqual(second, first, 'projection must be deterministic');
+  const componentSet = projectComponentSet(components, nodeGroups, files);
+  assert.deepEqual(componentSet.locations, first.locations, 'component-set projection matches per-component projection');
+  assert.deepEqual(componentSet.diagnostics, first.diagnostics, 'component-set diagnostics match per-component diagnostics');
   assert.ok(first.locations.length > 0, 'expected mapped locations');
   assert.deepEqual(first.diagnostics, [], 'expected no mapping diagnostics for this artifact');
   const paths = new Set(files.map(file => file.path));

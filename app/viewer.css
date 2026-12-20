@@ -646,6 +646,33 @@ h3 { font-size: 13px; margin-bottom: 8px; }
 .diff-selected { outline: none; }
 .diff-other-component { opacity: .48; }
 .diff-misc { background: color-mix(in srgb, #d97706 15%, transparent); }
+/* A line that cannot be proven unassigned: deliberately distinct from misc. */
+.diff-unassigned {
+  background: color-mix(in srgb, var(--dm-muted) 14%, transparent);
+  box-shadow: inset 3px 0 0 var(--dm-muted);
+}
+.diff-node-target { outline: 2px solid var(--dm-accent); outline-offset: -2px; }
+.node-row { margin: 2px 0; }
+.node-jump {
+  display: block;
+  width: 100%;
+  text-align: left;
+  padding: 4px 6px;
+  border: 1px solid transparent;
+  border-radius: 6px;
+  background: transparent;
+  color: inherit;
+  cursor: pointer;
+  overflow-wrap: anywhere;
+}
+.node-jump:hover { background: color-mix(in srgb, CanvasText 5%, transparent); }
+.node-row.active .node-jump {
+  border-color: var(--dm-accent);
+  background: color-mix(in srgb, var(--dm-accent) 10%, Canvas);
+  color: CanvasText;
+}
+.node-diagnostic { color: #b45309; }
+.misc-explanation { margin: 4px 0 10px; }
 .raw-details summary { cursor: pointer; font-weight: 600; }
 .raw-details h3 { margin: 14px 0 5px; }
 .raw-text { border: 1px solid var(--dm-border); border-radius: 7px; white-space: pre-wrap; overflow-wrap: anywhere; }

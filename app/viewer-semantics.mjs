@@ -271,6 +271,35 @@ export function projectSemanticLocations(changes, nodes, files, options = {}) {
   return { locations, diagnostics };
 }
 
+/**
+ * Project a set of raw components (each with `changes`) and their node groups
+ * into per-component locations/diagnostics plus the aggregate lists.
+ *
+ * `components` are the raw artifact records in artifact order; `nodeGroups`
+ * are the raw `diff_nodes.json` groups. The returned `projections[i]` belongs
+ * to `components[i]`. Nothing is dropped: every unmappable reference appears
+ * in `projections[i].diagnostics` and in the aggregate `diagnostics`.
+ */
+export function projectComponentSet(components, nodeGroups, files, options = {}) {
+  const groups = new Map();
+  for (const group of Array.isArray(nodeGroups) ? nodeGroups : []) {
+    if (group?.component_id != null) groups.set(group.component_id, group);
+  }
+  const projections = [];
+  const locations = [];
+  const diagnostics = [];
+  for (const component of Array.isArray(components) ? components : []) {
+    const nodes = Array.isArray(groups.get(component?.component_id)?.nodes)
+      ? groups.get(component.component_id).nodes
+      : [];
+    const projection = projectSemanticLocations(component?.changes, nodes, files, options);
+    projections.push(projection);
+    locations.push(...projection.locations);
+    diagnostics.push(...projection.diagnostics);
+  }
+  return { projections, locations, diagnostics };
+}
+
 /** Ownership bucket key for one file and side. */
 export function ownershipKey(file, side) {
   return `${file}\0${side}`;
