@@ -259,7 +259,9 @@ function contextControl(file, fileIndex, hunkIndex, direction, state, context) {
     const btn = el('button', `diff-context-toggle diff-context-toggle-${direction}`, '');
     btn.type = 'button';
     btn.id = contextToggleId(fileIndex, hunkIndex, direction, action);
-    btn.setAttribute('aria-controls', contextRegionId(fileIndex, hunkIndex, direction));
+    // Only name the region while it exists: a collapsed control pointing at an
+    // absent id is a dangling IDREF that a11y validators reject.
+    if (expanded) btn.setAttribute('aria-controls', contextRegionId(fileIndex, hunkIndex, direction));
     btn.setAttribute('aria-expanded', expanded ? 'true' : 'false');
     btn.setAttribute('aria-label', `${label} in ${file.path}`);
     btn.title = `${label} in ${file.path}`;

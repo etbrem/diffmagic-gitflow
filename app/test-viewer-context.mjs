@@ -473,7 +473,7 @@ function changedRows(root) {
   assert.equal(toggle.tagName, 'BUTTON', 'context control is a native button (keyboard operable)');
   assert.equal(toggle.getAttribute('aria-expanded'), 'false');
   const aboveRegionId = contextRegionId(0, 0, 'above');
-  assert.equal(toggle.getAttribute('aria-controls'), aboveRegionId, 'control points at the revealed region, not the always-visible hunk body');
+  assert.ok(!toggle.getAttribute('aria-controls'), 'collapsed control names no region: no dangling IDREF');
   assert.match(toggle.getAttribute('aria-label'), /in src\/A\.java/, 'accessible name includes the file');
 
   toggle.click();
@@ -500,7 +500,7 @@ function changedRows(root) {
   const restoredMore = buttonByText(reportEl, 'more lines above');
   assert.ok(restoredMore, 'control returns to the expand state');
   assert.equal(restoredMore.getAttribute('aria-expanded'), 'false');
-  assert.equal(restoredMore.getAttribute('aria-controls'), aboveRegionId);
+  assert.ok(!restoredMore.getAttribute('aria-controls'), 'restored control drops the reference with the region');
   assert.equal(globalThis.__lastFocused?.id, restoredMore.id, 'keyboard focus returns to the expand control after hide');
   pass('expand-collapse-and-changed-lines');
 }
@@ -712,7 +712,7 @@ function changedRows(root) {
   assert.equal(nodesWithClass(reportEl, 'diff-context-region-above').length, 0, 'split hide removes the region boundary too');
   const splitMore = buttonByText(reportEl, 'more lines above');
   assert.equal(splitMore.getAttribute('aria-expanded'), 'false');
-  assert.equal(splitMore.getAttribute('aria-controls'), contextRegionId(0, 0, 'above'));
+  assert.ok(!splitMore.getAttribute('aria-controls'), 'split control drops the reference with the region');
   pass('split-consistency-and-row-correspondence');
 }
 
