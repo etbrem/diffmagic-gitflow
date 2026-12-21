@@ -1,25 +1,70 @@
-P-009 verbatim trace lines per run - pristine logging image, original pipeline
-Source: mvn.log of each run (Main.java logWithTimestamp + novel_components.py _trace)
-Image: localhost/factory/diffmagic:local = fbdee5b55f65 (built from Bitroix1/diffmagic 221888f3,
-       unmodified logging source, no P-00x patches, DIFFMAGIC_INSTRUMENTATION not involved)
-Pipeline: original hardcoded layout - materialize into
-       /opt/diffmagic/Diffmagic/difftastic_for_diffmagic/Files/{lhs,rhs},
-       then `mvn -B -q exec:java` in Diffmagic/diffmagic/diffmagicmaven (no serve, no queue).
-Run order: run-scripts/pairs.txt (commits.csv order, repo after before).
+# P-009 run traces: pristine logging image
 
-P-009 base versions (repo Bitroix1/diffmagic, branch logging)
-  logging branch tip 221888f3ce01a2cd11d11d8125981285007735d3
-  ("Add timestamped trace logging to Main and novel_components.")
-  commit: https://github.com/Bitroix1/diffmagic/commit/221888f3ce01a2cd11d11d8125981285007735d3
-    Main.java           blob 2c42643303fc69a4f8b45f02187a221a371b227a  479 lines
-      https://github.com/Bitroix1/diffmagic/blob/221888f3ce01a2cd11d11d8125981285007735d3/diffmagicmaven/src/main/java/Main.java
-    novel_components.py blob aba9e584c2b8723a10be67dcf8fca0b326454b8b  1102 lines
-      https://github.com/Bitroix1/diffmagic/blob/221888f3ce01a2cd11d11d8125981285007735d3/novel_components.py
+Verbatim `Main.java` / `novel_components.py` trace lines for the 20 benchmark commits, run on the unmodified logging image with the original pipeline.
 
-====================================================================================================
-[1/20] apache/activemq-artemis 18a9d8716b21  mat_rc=0 mvn_rc=0 mat_ms=437 mvn_ms=27667 trace_lines=209 status=done
-before=434da6819f5a27f984f78b37c5bb37029fe563e1 after=18a9d8716b212aaec4707e86d3833bbdfbec14cb
-----------------------------------------------------------------------------------------------------
+## Setup
+
+| | |
+|---|---|
+| **Source** | mvn.log of each run (Main.java logWithTimestamp + novel_components.py _trace) |
+| **Image** | `localhost/factory/diffmagic:local = fbdee5b55f65 (built from Bitroix1/diffmagic 221888f3, unmodified logging source, no P-00x patches, DIFFMAGIC_INSTRUMENTATION not involved)` |
+| **Pipeline** | original hardcoded layout - materialize into /opt/diffmagic/Diffmagic/difftastic_for_diffmagic/Files/{lhs,rhs}, then `mvn -B -q exec:java` in Diffmagic/diffmagic/diffmagicmaven (no serve, no queue). |
+| **Run order** | run-scripts/pairs.txt (commits.csv order, repo after before). |
+| **Logging tip** | [`221888f3ce01a2cd11d11d8125981285007735d3`](https://github.com/Bitroix1/diffmagic/commit/221888f3ce01a2cd11d11d8125981285007735d3) *(Add timestamped trace logging to Main and novel_components.)* |
+
+### P-009 base versions
+
+Repo `Bitroix1/diffmagic`, branch `logging`.
+
+| File | Blob | Lines | Link |
+|---|---|---|---|
+| `Main.java` | `2c42643303fc69a4f8b45f02187a221a371b227a` | 479 | [view](https://github.com/Bitroix1/diffmagic/blob/221888f3ce01a2cd11d11d8125981285007735d3/diffmagicmaven/src/main/java/Main.java) |
+| `novel_components.py` | `aba9e584c2b8723a10be67dcf8fca0b326454b8b` | 1102 | [view](https://github.com/Bitroix1/diffmagic/blob/221888f3ce01a2cd11d11d8125981285007735d3/novel_components.py) |
+
+## Summary
+
+20 runs, 15 with `status=done`. All runs finished with `mat_rc=0` and `mvn_rc=0`; a non-`done` status means the pipeline produced no usable diff output anyway.
+
+| # | Repo | After | Status | mat (ms) | mvn (ms) | Traces |
+|---:|---|---|---|---:|---:|---:|
+| [1](#run-1) | `apache/activemq-artemis` | [`18a9d8716b21`](https://github.com/apache/activemq-artemis/commit/18a9d8716b212aaec4707e86d3833bbdfbec14cb) | done | 437 | 27667 | 209 |
+| [2](#run-2) | `apache/camel` | [`efd80d5ee2c7`](https://github.com/apache/camel/commit/efd80d5ee2c7461942b71c318a01cf798916a625) | done | 886 | 15425 | 187 |
+| [3](#run-3) | `apache/camel` | [`d2d55e2ad750`](https://github.com/apache/camel/commit/d2d55e2ad7502f497f8d4a19968fac957e3e3478) | partial (no diff_components) | 491 | 23906 | 224 |
+| [4](#run-4) | `apache/hadoop` | [`baaeebe5e416`](https://github.com/apache/hadoop/commit/baaeebe5e41648fb17792775afee1897b6788a66) | done | 545 | 16425 | 141 |
+| [5](#run-5) | `apache/hbase` | [`83349f11935b`](https://github.com/apache/hbase/commit/83349f11935b2f177ec2a84a934a7f6d55e8a340) | partial (no diff_components) | 471 | 25647 | 124 |
+| [6](#run-6) | `apache/kafka` | [`31636802a6c3`](https://github.com/apache/kafka/commit/31636802a6c38b6ddfda6edc8252363ba49c3da6) | no output | 546 | 6801 | 8 |
+| [7](#run-7) | `apache/kafka` | [`a1c6d68ef9fc`](https://github.com/apache/kafka/commit/a1c6d68ef9fc89df8dc8943afc8ecb4da7959e7e) | done | 367 | 17383 | 121 |
+| [8](#run-8) | `apache/maven` | [`07a99131e33d`](https://github.com/apache/maven/commit/07a99131e33d3d377eb3557d5bc7ee9f2855a952) | partial (no diff_components) | 342 | 11370 | 116 |
+| [9](#run-9) | `apache/ozone` | [`b389ef486961`](https://github.com/apache/ozone/commit/b389ef486961d08c51ff080e45addad6157596be) | done | 368 | 10589 | 209 |
+| [10](#run-10) | `apache/pinot` | [`5e05b9cf062e`](https://github.com/apache/pinot/commit/5e05b9cf062e1ae04aac65bc8f7a594f37709810) | done | 454 | 55488 | 321 |
+| [11](#run-11) | `apache/pulsar` | [`d6210341fba5`](https://github.com/apache/pulsar/commit/d6210341fba51b347d0fc2b727092b3597db10ac) | done | 521 | 29921 | 137 |
+| [12](#run-12) | `apache/solr` | [`cc8b89afb724`](https://github.com/apache/solr/commit/cc8b89afb72417db4134bbdb3e92a9f523d58af3) | done | 547 | 10676 | 101 |
+| [13](#run-13) | `apache/tika` | [`94578a2010df`](https://github.com/apache/tika/commit/94578a2010df0d1be6bf9695c6171ac06aa1e941) | partial (no diff_components) | 522 | 18208 | 124 |
+| [14](#run-14) | `apache/tomcat` | [`864e38e234e7`](https://github.com/apache/tomcat/commit/864e38e234e7fa634c4b606ef163504d0a87b47a) | done | 564 | 10744 | 77 |
+| [15](#run-15) | `jenkinsci/jenkins` | [`89bf2a1d7a5a`](https://github.com/jenkinsci/jenkins/commit/89bf2a1d7a5a530e9d13804eb314d1cf5b093875) | done | 488 | 12722 | 105 |
+| [16](#run-16) | `jline/jline3` | [`e06da6c3980b`](https://github.com/jline/jline3/commit/e06da6c3980b0de70ff864bbc06e6af1ba147497) | done | 389 | 14985 | 161 |
+| [17](#run-17) | `langchain4j/langchain4j` | [`9ec2a14a1687`](https://github.com/langchain4j/langchain4j/commit/9ec2a14a1687ffec219661b13970082c7b877771) | done | 408 | 17418 | 153 |
+| [18](#run-18) | `netty/netty` | [`bccc62a8c349`](https://github.com/netty/netty/commit/bccc62a8c349119dded45df67f6688c3ae5d33b0) | done | 506 | 12876 | 129 |
+| [19](#run-19) | `netty/netty` | [`0c931944ded0`](https://github.com/netty/netty/commit/0c931944ded03e0040d31b01887c84344a1f48fd) | done | 352 | 10699 | 105 |
+| [20](#run-20) | `quarkusio/quarkus` | [`9188b9cddc32`](https://github.com/quarkusio/quarkus/commit/9188b9cddc321becee52f93cf20abb32a92a0c94) | done | 559 | 21665 | 153 |
+
+## Runs
+
+<a id="run-1"></a>
+
+### 1/20 · apache/activemq-artemis
+
+**Status: done**
+
+| | |
+|---|---|
+| before | `434da6819f5a27f984f78b37c5bb37029fe563e1` |
+| after | [`18a9d8716b212aaec4707e86d3833bbdfbec14cb`](https://github.com/apache/activemq-artemis/commit/18a9d8716b212aaec4707e86d3833bbdfbec14cb) |
+| rc | mat `0` · mvn `0` |
+| time | mat 437 ms · mvn 27667 ms |
+| trace lines | 209 |
+
+```text
 [2026-12-21 22:34:02.444 Main.java:71] main: start
 [2026-12-21 22:34:02.448 Main.java:275] getAllJavaFiles: start - /opt/diffmagic/Diffmagic/diffmagic/diffmagicmaven/../../difftastic/Files/lhs
 [2026-12-21 22:34:02.448 Main.java:275] getAllJavaFiles: start - /opt/diffmagic/Diffmagic/diffmagic/diffmagicmaven/../../difftastic/Files/lhs/artemis-server
@@ -229,11 +274,23 @@ before=434da6819f5a27f984f78b37c5bb37029fe563e1 after=18a9d8716b212aaec4707e86d3
 [2026-12-21 22:34:22.972 Main.java:223] executeScript: start - Python (precompute diffs)
 [2026-12-21 22:34:23.038 Main.java:255] executeScript: end - Python (precompute diffs)
 [2026-12-21 22:34:23.039 Main.java:177] main: end
+```
 
-====================================================================================================
-[2/20] apache/camel efd80d5ee2c7  mat_rc=0 mvn_rc=0 mat_ms=886 mvn_ms=15425 trace_lines=187 status=done
-before=5037e9fda37cd6e4fd6cd04360c038132e9f8a59 after=efd80d5ee2c7461942b71c318a01cf798916a625
-----------------------------------------------------------------------------------------------------
+<a id="run-2"></a>
+
+### 2/20 · apache/camel
+
+**Status: done**
+
+| | |
+|---|---|
+| before | `5037e9fda37cd6e4fd6cd04360c038132e9f8a59` |
+| after | [`efd80d5ee2c7461942b71c318a01cf798916a625`](https://github.com/apache/camel/commit/efd80d5ee2c7461942b71c318a01cf798916a625) |
+| rc | mat `0` · mvn `0` |
+| time | mat 886 ms · mvn 15425 ms |
+| trace lines | 187 |
+
+```text
 [2026-12-21 22:34:34.096 Main.java:71] main: start
 [2026-12-21 22:34:34.100 Main.java:275] getAllJavaFiles: start - /opt/diffmagic/Diffmagic/diffmagic/diffmagicmaven/../../difftastic/Files/lhs
 [2026-12-21 22:34:34.102 Main.java:275] getAllJavaFiles: start - /opt/diffmagic/Diffmagic/diffmagic/diffmagicmaven/../../difftastic/Files/lhs/components
@@ -421,11 +478,23 @@ before=5037e9fda37cd6e4fd6cd04360c038132e9f8a59 after=efd80d5ee2c7461942b71c318a
 [2026-12-21 22:34:40.272 Main.java:223] executeScript: start - Python (precompute diffs)
 [2026-12-21 22:34:40.331 Main.java:255] executeScript: end - Python (precompute diffs)
 [2026-12-21 22:34:40.332 Main.java:177] main: end
+```
 
-====================================================================================================
-[3/20] apache/camel d2d55e2ad750  mat_rc=0 mvn_rc=0 mat_ms=491 mvn_ms=23906 trace_lines=224 status=partial (no diff_components)
-before=3c1c884d60329473ffaa743d081954169ac372e2 after=d2d55e2ad7502f497f8d4a19968fac957e3e3478
-----------------------------------------------------------------------------------------------------
+<a id="run-3"></a>
+
+### 3/20 · apache/camel
+
+**Status: partial (no diff_components)**
+
+| | |
+|---|---|
+| before | `3c1c884d60329473ffaa743d081954169ac372e2` |
+| after | [`d2d55e2ad7502f497f8d4a19968fac957e3e3478`](https://github.com/apache/camel/commit/d2d55e2ad7502f497f8d4a19968fac957e3e3478) |
+| rc | mat `0` · mvn `0` |
+| time | mat 491 ms · mvn 23906 ms |
+| trace lines | 224 |
+
+```text
 [2026-12-21 22:34:48.019 Main.java:71] main: start
 [2026-12-21 22:34:48.023 Main.java:275] getAllJavaFiles: start - /opt/diffmagic/Diffmagic/diffmagic/diffmagicmaven/../../difftastic/Files/lhs
 [2026-12-21 22:34:48.023 Main.java:275] getAllJavaFiles: start - /opt/diffmagic/Diffmagic/diffmagic/diffmagicmaven/../../difftastic/Files/lhs/core
@@ -650,11 +719,23 @@ before=3c1c884d60329473ffaa743d081954169ac372e2 after=d2d55e2ad7502f497f8d4a1996
 [2026-12-21 22:35:05.165 Main.java:223] executeScript: start - Python (precompute diffs)
 [2026-12-21 22:35:05.231 Main.java:255] executeScript: end - Python (precompute diffs)
 [2026-12-21 22:35:05.231 Main.java:177] main: end
+```
 
-====================================================================================================
-[4/20] apache/hadoop baaeebe5e416  mat_rc=0 mvn_rc=0 mat_ms=545 mvn_ms=16425 trace_lines=141 status=done
-before=90a3271609155685a1d37a2efbfbf605d3a9af2e after=baaeebe5e41648fb17792775afee1897b6788a66
-----------------------------------------------------------------------------------------------------
+<a id="run-4"></a>
+
+### 4/20 · apache/hadoop
+
+**Status: done**
+
+| | |
+|---|---|
+| before | `90a3271609155685a1d37a2efbfbf605d3a9af2e` |
+| after | [`baaeebe5e41648fb17792775afee1897b6788a66`](https://github.com/apache/hadoop/commit/baaeebe5e41648fb17792775afee1897b6788a66) |
+| rc | mat `0` · mvn `0` |
+| time | mat 545 ms · mvn 16425 ms |
+| trace lines | 141 |
+
+```text
 [2026-12-21 22:35:14.830 Main.java:71] main: start
 [2026-12-21 22:35:14.834 Main.java:275] getAllJavaFiles: start - /opt/diffmagic/Diffmagic/diffmagic/diffmagicmaven/../../difftastic/Files/lhs
 [2026-12-21 22:35:14.834 Main.java:275] getAllJavaFiles: start - /opt/diffmagic/Diffmagic/diffmagic/diffmagicmaven/../../difftastic/Files/lhs/hadoop-common-project
@@ -796,11 +877,23 @@ before=90a3271609155685a1d37a2efbfbf605d3a9af2e after=baaeebe5e41648fb17792775af
 [2026-12-21 22:35:23.064 Main.java:223] executeScript: start - Python (precompute diffs)
 [2026-12-21 22:35:23.124 Main.java:255] executeScript: end - Python (precompute diffs)
 [2026-12-21 22:35:23.125 Main.java:177] main: end
+```
 
-====================================================================================================
-[5/20] apache/hbase 83349f11935b  mat_rc=0 mvn_rc=0 mat_ms=471 mvn_ms=25647 trace_lines=124 status=partial (no diff_components)
-before=df3191bb3917e2685c9b3cb40b6586d64306293f after=83349f11935b2f177ec2a84a934a7f6d55e8a340
-----------------------------------------------------------------------------------------------------
+<a id="run-5"></a>
+
+### 5/20 · apache/hbase
+
+**Status: partial (no diff_components)**
+
+| | |
+|---|---|
+| before | `df3191bb3917e2685c9b3cb40b6586d64306293f` |
+| after | [`83349f11935b2f177ec2a84a934a7f6d55e8a340`](https://github.com/apache/hbase/commit/83349f11935b2f177ec2a84a934a7f6d55e8a340) |
+| rc | mat `0` · mvn `0` |
+| time | mat 471 ms · mvn 25647 ms |
+| trace lines | 124 |
+
+```text
 [2026-12-21 22:35:31.998 Main.java:71] main: start
 [2026-12-21 22:35:32.008 Main.java:275] getAllJavaFiles: start - /opt/diffmagic/Diffmagic/diffmagic/diffmagicmaven/../../difftastic/Files/lhs
 [2026-12-21 22:35:32.008 Main.java:275] getAllJavaFiles: start - /opt/diffmagic/Diffmagic/diffmagic/diffmagicmaven/../../difftastic/Files/lhs/hbase-server
@@ -925,11 +1018,23 @@ before=df3191bb3917e2685c9b3cb40b6586d64306293f after=83349f11935b2f177ec2a84a93
 [2026-12-21 22:35:49.737 Main.java:223] executeScript: start - Python (precompute diffs)
 [2026-12-21 22:35:49.801 Main.java:255] executeScript: end - Python (precompute diffs)
 [2026-12-21 22:35:49.801 Main.java:177] main: end
+```
 
-====================================================================================================
-[6/20] apache/kafka 31636802a6c3  mat_rc=0 mvn_rc=0 mat_ms=546 mvn_ms=6801 trace_lines=8 status=no output
-before=b275302a5d04b960a96714e55e44863044c0e6c8 after=31636802a6c38b6ddfda6edc8252363ba49c3da6
-----------------------------------------------------------------------------------------------------
+<a id="run-6"></a>
+
+### 6/20 · apache/kafka
+
+**Status: no output**
+
+| | |
+|---|---|
+| before | `b275302a5d04b960a96714e55e44863044c0e6c8` |
+| after | [`31636802a6c38b6ddfda6edc8252363ba49c3da6`](https://github.com/apache/kafka/commit/31636802a6c38b6ddfda6edc8252363ba49c3da6) |
+| rc | mat `0` · mvn `0` |
+| time | mat 546 ms · mvn 6801 ms |
+| trace lines | 8 |
+
+```text
 [2026-12-21 22:35:58.037 Main.java:71] main: start
 [2026-12-21 22:35:58.043 Main.java:275] getAllJavaFiles: start - /opt/diffmagic/Diffmagic/diffmagic/diffmagicmaven/../../difftastic/Files/lhs
 [2026-12-21 22:35:58.045 Main.java:275] getAllJavaFiles: start - /opt/diffmagic/Diffmagic/diffmagic/diffmagicmaven/../../difftastic/Files/lhs/checkstyle
@@ -938,11 +1043,23 @@ before=b275302a5d04b960a96714e55e44863044c0e6c8 after=31636802a6c38b6ddfda6edc82
 [2026-12-21 22:35:58.053 Main.java:321] processFiles: start (files=0, startUniqueId=1)
 [2026-12-21 22:35:58.054 Main.java:425] processFiles: end
 [2026-12-21 22:35:58.055 Main.java:177] main: end
+```
 
-====================================================================================================
-[7/20] apache/kafka a1c6d68ef9fc  mat_rc=0 mvn_rc=0 mat_ms=367 mvn_ms=17383 trace_lines=121 status=done
-before=6aea6cc6d87241334edfe2aaaf7e5a3c96a653bc after=a1c6d68ef9fc89df8dc8943afc8ecb4da7959e7e
-----------------------------------------------------------------------------------------------------
+<a id="run-7"></a>
+
+### 7/20 · apache/kafka
+
+**Status: done**
+
+| | |
+|---|---|
+| before | `6aea6cc6d87241334edfe2aaaf7e5a3c96a653bc` |
+| after | [`a1c6d68ef9fc89df8dc8943afc8ecb4da7959e7e`](https://github.com/apache/kafka/commit/a1c6d68ef9fc89df8dc8943afc8ecb4da7959e7e) |
+| rc | mat `0` · mvn `0` |
+| time | mat 367 ms · mvn 17383 ms |
+| trace lines | 121 |
+
+```text
 [2026-12-21 22:36:05.606 Main.java:71] main: start
 [2026-12-21 22:36:05.610 Main.java:275] getAllJavaFiles: start - /opt/diffmagic/Diffmagic/diffmagic/diffmagicmaven/../../difftastic/Files/lhs
 [2026-12-21 22:36:05.612 Main.java:275] getAllJavaFiles: start - /opt/diffmagic/Diffmagic/diffmagic/diffmagicmaven/../../difftastic/Files/lhs/clients
@@ -1064,11 +1181,23 @@ before=6aea6cc6d87241334edfe2aaaf7e5a3c96a653bc after=a1c6d68ef9fc89df8dc8943afc
 [2026-12-21 22:36:16.017 Main.java:223] executeScript: start - Python (precompute diffs)
 [2026-12-21 22:36:16.072 Main.java:255] executeScript: end - Python (precompute diffs)
 [2026-12-21 22:36:16.072 Main.java:177] main: end
+```
 
-====================================================================================================
-[8/20] apache/maven 07a99131e33d  mat_rc=0 mvn_rc=0 mat_ms=342 mvn_ms=11370 trace_lines=116 status=partial (no diff_components)
-before=2ac60f515b352d5f0561bc08b20502a3749aeec3 after=07a99131e33d3d377eb3557d5bc7ee9f2855a952
-----------------------------------------------------------------------------------------------------
+<a id="run-8"></a>
+
+### 8/20 · apache/maven
+
+**Status: partial (no diff_components)**
+
+| | |
+|---|---|
+| before | `2ac60f515b352d5f0561bc08b20502a3749aeec3` |
+| after | [`07a99131e33d3d377eb3557d5bc7ee9f2855a952`](https://github.com/apache/maven/commit/07a99131e33d3d377eb3557d5bc7ee9f2855a952) |
+| rc | mat `0` · mvn `0` |
+| time | mat 342 ms · mvn 11370 ms |
+| trace lines | 116 |
+
+```text
 [2026-12-21 22:36:23.938 Main.java:71] main: start
 [2026-12-21 22:36:23.942 Main.java:275] getAllJavaFiles: start - /opt/diffmagic/Diffmagic/diffmagic/diffmagicmaven/../../difftastic/Files/lhs
 [2026-12-21 22:36:23.942 Main.java:275] getAllJavaFiles: start - /opt/diffmagic/Diffmagic/diffmagic/diffmagicmaven/../../difftastic/Files/lhs/impl
@@ -1185,11 +1314,23 @@ before=2ac60f515b352d5f0561bc08b20502a3749aeec3 after=07a99131e33d3d377eb3557d5b
 [2026-12-21 22:36:28.520 Main.java:223] executeScript: start - Python (precompute diffs)
 [2026-12-21 22:36:28.572 Main.java:255] executeScript: end - Python (precompute diffs)
 [2026-12-21 22:36:28.573 Main.java:177] main: end
+```
 
-====================================================================================================
-[9/20] apache/ozone b389ef486961  mat_rc=0 mvn_rc=0 mat_ms=368 mvn_ms=10589 trace_lines=209 status=done
-before=c725436cc89b99794fa157494ae22f752f0e2161 after=b389ef486961d08c51ff080e45addad6157596be
-----------------------------------------------------------------------------------------------------
+<a id="run-9"></a>
+
+### 9/20 · apache/ozone
+
+**Status: done**
+
+| | |
+|---|---|
+| before | `c725436cc89b99794fa157494ae22f752f0e2161` |
+| after | [`b389ef486961d08c51ff080e45addad6157596be`](https://github.com/apache/ozone/commit/b389ef486961d08c51ff080e45addad6157596be) |
+| rc | mat `0` · mvn `0` |
+| time | mat 368 ms · mvn 10589 ms |
+| trace lines | 209 |
+
+```text
 [2026-12-21 22:36:35.910 Main.java:71] main: start
 [2026-12-21 22:36:35.914 Main.java:275] getAllJavaFiles: start - /opt/diffmagic/Diffmagic/diffmagic/diffmagicmaven/../../difftastic/Files/lhs
 [2026-12-21 22:36:35.914 Main.java:275] getAllJavaFiles: start - /opt/diffmagic/Diffmagic/diffmagic/diffmagicmaven/../../difftastic/Files/lhs/hadoop-hdds
@@ -1399,11 +1540,23 @@ before=c725436cc89b99794fa157494ae22f752f0e2161 after=b389ef486961d08c51ff080e45
 [2026-12-21 22:36:39.860 Main.java:223] executeScript: start - Python (precompute diffs)
 [2026-12-21 22:36:39.913 Main.java:255] executeScript: end - Python (precompute diffs)
 [2026-12-21 22:36:39.914 Main.java:177] main: end
+```
 
-====================================================================================================
-[10/20] apache/pinot 5e05b9cf062e  mat_rc=0 mvn_rc=0 mat_ms=454 mvn_ms=55488 trace_lines=321 status=done
-before=1f17ab0ede12e2703e4a037837d4c641c4756d11 after=5e05b9cf062e1ae04aac65bc8f7a594f37709810
-----------------------------------------------------------------------------------------------------
+<a id="run-10"></a>
+
+### 10/20 · apache/pinot
+
+**Status: done**
+
+| | |
+|---|---|
+| before | `1f17ab0ede12e2703e4a037837d4c641c4756d11` |
+| after | [`5e05b9cf062e1ae04aac65bc8f7a594f37709810`](https://github.com/apache/pinot/commit/5e05b9cf062e1ae04aac65bc8f7a594f37709810) |
+| rc | mat `0` · mvn `0` |
+| time | mat 454 ms · mvn 55488 ms |
+| trace lines | 321 |
+
+```text
 [2026-12-21 22:36:47.552 Main.java:71] main: start
 [2026-12-21 22:36:47.556 Main.java:275] getAllJavaFiles: start - /opt/diffmagic/Diffmagic/diffmagic/diffmagicmaven/../../difftastic/Files/lhs
 [2026-12-21 22:36:47.556 Main.java:275] getAllJavaFiles: start - /opt/diffmagic/Diffmagic/diffmagic/diffmagicmaven/../../difftastic/Files/lhs/pinot-common
@@ -1725,11 +1878,23 @@ before=1f17ab0ede12e2703e4a037837d4c641c4756d11 after=5e05b9cf062e1ae04aac65bc8f
 [2026-12-21 22:37:36.023 Main.java:223] executeScript: start - Python (precompute diffs)
 [2026-12-21 22:37:36.143 Main.java:255] executeScript: end - Python (precompute diffs)
 [2026-12-21 22:37:36.144 Main.java:177] main: end
+```
 
-====================================================================================================
-[11/20] apache/pulsar d6210341fba5  mat_rc=0 mvn_rc=0 mat_ms=521 mvn_ms=29921 trace_lines=137 status=done
-before=89f11e6a099c12316a74b592184238377a76a219 after=d6210341fba51b347d0fc2b727092b3597db10ac
-----------------------------------------------------------------------------------------------------
+<a id="run-11"></a>
+
+### 11/20 · apache/pulsar
+
+**Status: done**
+
+| | |
+|---|---|
+| before | `89f11e6a099c12316a74b592184238377a76a219` |
+| after | [`d6210341fba51b347d0fc2b727092b3597db10ac`](https://github.com/apache/pulsar/commit/d6210341fba51b347d0fc2b727092b3597db10ac) |
+| rc | mat `0` · mvn `0` |
+| time | mat 521 ms · mvn 29921 ms |
+| trace lines | 137 |
+
+```text
 [2026-12-21 22:37:46.336 Main.java:71] main: start
 [2026-12-21 22:37:46.341 Main.java:275] getAllJavaFiles: start - /opt/diffmagic/Diffmagic/diffmagic/diffmagicmaven/../../difftastic/Files/lhs
 [2026-12-21 22:37:46.343 Main.java:275] getAllJavaFiles: start - /opt/diffmagic/Diffmagic/diffmagic/diffmagicmaven/../../difftastic/Files/lhs/tiered-storage
@@ -1867,11 +2032,23 @@ before=89f11e6a099c12316a74b592184238377a76a219 after=d6210341fba51b347d0fc2b727
 [2026-12-21 22:38:08.428 Main.java:223] executeScript: start - Python (precompute diffs)
 [2026-12-21 22:38:08.486 Main.java:255] executeScript: end - Python (precompute diffs)
 [2026-12-21 22:38:08.486 Main.java:177] main: end
+```
 
-====================================================================================================
-[12/20] apache/solr cc8b89afb724  mat_rc=0 mvn_rc=0 mat_ms=547 mvn_ms=10676 trace_lines=101 status=done
-before=349ae05388ab77d469c2b4f25e884f44b57950ae after=cc8b89afb72417db4134bbdb3e92a9f523d58af3
-----------------------------------------------------------------------------------------------------
+<a id="run-12"></a>
+
+### 12/20 · apache/solr
+
+**Status: done**
+
+| | |
+|---|---|
+| before | `349ae05388ab77d469c2b4f25e884f44b57950ae` |
+| after | [`cc8b89afb72417db4134bbdb3e92a9f523d58af3`](https://github.com/apache/solr/commit/cc8b89afb72417db4134bbdb3e92a9f523d58af3) |
+| rc | mat `0` · mvn `0` |
+| time | mat 547 ms · mvn 10676 ms |
+| trace lines | 101 |
+
+```text
 [2026-12-21 22:38:16.425 Main.java:71] main: start
 [2026-12-21 22:38:16.429 Main.java:275] getAllJavaFiles: start - /opt/diffmagic/Diffmagic/diffmagic/diffmagicmaven/../../difftastic/Files/lhs
 [2026-12-21 22:38:16.430 Main.java:275] getAllJavaFiles: start - /opt/diffmagic/Diffmagic/diffmagic/diffmagicmaven/../../difftastic/Files/lhs/solr
@@ -1973,11 +2150,23 @@ before=349ae05388ab77d469c2b4f25e884f44b57950ae after=cc8b89afb72417db4134bbdb3e
 [2026-12-21 22:38:20.162 Main.java:223] executeScript: start - Python (precompute diffs)
 [2026-12-21 22:38:20.212 Main.java:255] executeScript: end - Python (precompute diffs)
 [2026-12-21 22:38:20.213 Main.java:177] main: end
+```
 
-====================================================================================================
-[13/20] apache/tika 94578a2010df  mat_rc=0 mvn_rc=0 mat_ms=522 mvn_ms=18208 trace_lines=124 status=partial (no diff_components)
-before=6ef8f501b1610fcb36d275332d2337e3113de74d after=94578a2010df0d1be6bf9695c6171ac06aa1e941
-----------------------------------------------------------------------------------------------------
+<a id="run-13"></a>
+
+### 13/20 · apache/tika
+
+**Status: partial (no diff_components)**
+
+| | |
+|---|---|
+| before | `6ef8f501b1610fcb36d275332d2337e3113de74d` |
+| after | [`94578a2010df0d1be6bf9695c6171ac06aa1e941`](https://github.com/apache/tika/commit/94578a2010df0d1be6bf9695c6171ac06aa1e941) |
+| rc | mat `0` · mvn `0` |
+| time | mat 522 ms · mvn 18208 ms |
+| trace lines | 124 |
+
+```text
 [2026-12-21 22:38:28.212 Main.java:71] main: start
 [2026-12-21 22:38:28.218 Main.java:275] getAllJavaFiles: start - /opt/diffmagic/Diffmagic/diffmagic/diffmagicmaven/../../difftastic/Files/lhs
 [2026-12-21 22:38:28.220 Main.java:275] getAllJavaFiles: start - /opt/diffmagic/Diffmagic/diffmagic/diffmagicmaven/../../difftastic/Files/lhs/tika-pipes
@@ -2102,11 +2291,23 @@ before=6ef8f501b1610fcb36d275332d2337e3113de74d after=94578a2010df0d1be6bf9695c6
 [2026-12-21 22:38:39.269 Main.java:223] executeScript: start - Python (precompute diffs)
 [2026-12-21 22:38:39.342 Main.java:255] executeScript: end - Python (precompute diffs)
 [2026-12-21 22:38:39.343 Main.java:177] main: end
+```
 
-====================================================================================================
-[14/20] apache/tomcat 864e38e234e7  mat_rc=0 mvn_rc=0 mat_ms=564 mvn_ms=10744 trace_lines=77 status=done
-before=07696dd27a27c617058393d2da92110f91e2af44 after=864e38e234e7fa634c4b606ef163504d0a87b47a
-----------------------------------------------------------------------------------------------------
+<a id="run-14"></a>
+
+### 14/20 · apache/tomcat
+
+**Status: done**
+
+| | |
+|---|---|
+| before | `07696dd27a27c617058393d2da92110f91e2af44` |
+| after | [`864e38e234e7fa634c4b606ef163504d0a87b47a`](https://github.com/apache/tomcat/commit/864e38e234e7fa634c4b606ef163504d0a87b47a) |
+| rc | mat `0` · mvn `0` |
+| time | mat 564 ms · mvn 10744 ms |
+| trace lines | 77 |
+
+```text
 [2026-12-21 22:38:48.534 Main.java:71] main: start
 [2026-12-21 22:38:48.538 Main.java:275] getAllJavaFiles: start - /opt/diffmagic/Diffmagic/diffmagic/diffmagicmaven/../../difftastic/Files/lhs
 [2026-12-21 22:38:48.538 Main.java:275] getAllJavaFiles: start - /opt/diffmagic/Diffmagic/diffmagic/diffmagicmaven/../../difftastic/Files/lhs/java
@@ -2184,11 +2385,23 @@ before=07696dd27a27c617058393d2da92110f91e2af44 after=864e38e234e7fa634c4b606ef1
 [2026-12-21 22:38:51.463 Main.java:223] executeScript: start - Python (precompute diffs)
 [2026-12-21 22:38:51.513 Main.java:255] executeScript: end - Python (precompute diffs)
 [2026-12-21 22:38:51.513 Main.java:177] main: end
+```
 
-====================================================================================================
-[15/20] jenkinsci/jenkins 89bf2a1d7a5a  mat_rc=0 mvn_rc=0 mat_ms=488 mvn_ms=12722 trace_lines=105 status=done
-before=845e268813f9588ee59a646b79c75a8f524b1f52 after=89bf2a1d7a5a530e9d13804eb314d1cf5b093875
-----------------------------------------------------------------------------------------------------
+<a id="run-15"></a>
+
+### 15/20 · jenkinsci/jenkins
+
+**Status: done**
+
+| | |
+|---|---|
+| before | `845e268813f9588ee59a646b79c75a8f524b1f52` |
+| after | [`89bf2a1d7a5a530e9d13804eb314d1cf5b093875`](https://github.com/jenkinsci/jenkins/commit/89bf2a1d7a5a530e9d13804eb314d1cf5b093875) |
+| rc | mat `0` · mvn `0` |
+| time | mat 488 ms · mvn 12722 ms |
+| trace lines | 105 |
+
+```text
 [2026-12-21 22:38:59.456 Main.java:71] main: start
 [2026-12-21 22:38:59.461 Main.java:275] getAllJavaFiles: start - /opt/diffmagic/Diffmagic/diffmagic/diffmagicmaven/../../difftastic/Files/lhs
 [2026-12-21 22:38:59.463 Main.java:275] getAllJavaFiles: start - /opt/diffmagic/Diffmagic/diffmagic/diffmagicmaven/../../difftastic/Files/lhs/core
@@ -2294,11 +2507,23 @@ before=845e268813f9588ee59a646b79c75a8f524b1f52 after=89bf2a1d7a5a530e9d13804eb3
 [2026-12-21 22:39:05.026 Main.java:223] executeScript: start - Python (precompute diffs)
 [2026-12-21 22:39:05.080 Main.java:255] executeScript: end - Python (precompute diffs)
 [2026-12-21 22:39:05.080 Main.java:177] main: end
+```
 
-====================================================================================================
-[16/20] jline/jline3 e06da6c3980b  mat_rc=0 mvn_rc=0 mat_ms=389 mvn_ms=14985 trace_lines=161 status=done
-before=3ad1234c90bda60339470174362a60a51edc5b08 after=e06da6c3980b0de70ff864bbc06e6af1ba147497
-----------------------------------------------------------------------------------------------------
+<a id="run-16"></a>
+
+### 16/20 · jline/jline3
+
+**Status: done**
+
+| | |
+|---|---|
+| before | `3ad1234c90bda60339470174362a60a51edc5b08` |
+| after | [`e06da6c3980b0de70ff864bbc06e6af1ba147497`](https://github.com/jline/jline3/commit/e06da6c3980b0de70ff864bbc06e6af1ba147497) |
+| rc | mat `0` · mvn `0` |
+| time | mat 389 ms · mvn 14985 ms |
+| trace lines | 161 |
+
+```text
 [2026-12-21 22:39:13.112 Main.java:71] main: start
 [2026-12-21 22:39:13.116 Main.java:275] getAllJavaFiles: start - /opt/diffmagic/Diffmagic/diffmagic/diffmagicmaven/../../difftastic/Files/lhs
 [2026-12-21 22:39:13.117 Main.java:275] getAllJavaFiles: start - /opt/diffmagic/Diffmagic/diffmagic/diffmagicmaven/../../difftastic/Files/lhs/terminal
@@ -2460,11 +2685,23 @@ before=3ad1234c90bda60339470174362a60a51edc5b08 after=e06da6c3980b0de70ff864bbc0
 [2026-12-21 22:39:20.909 Main.java:223] executeScript: start - Python (precompute diffs)
 [2026-12-21 22:39:20.975 Main.java:255] executeScript: end - Python (precompute diffs)
 [2026-12-21 22:39:20.975 Main.java:177] main: end
+```
 
-====================================================================================================
-[17/20] langchain4j/langchain4j 9ec2a14a1687  mat_rc=0 mvn_rc=0 mat_ms=408 mvn_ms=17418 trace_lines=153 status=done
-before=1b5050bb45ddc9d83cdf2dfbce0d58a7dab3084a after=9ec2a14a1687ffec219661b13970082c7b877771
-----------------------------------------------------------------------------------------------------
+<a id="run-17"></a>
+
+### 17/20 · langchain4j/langchain4j
+
+**Status: done**
+
+| | |
+|---|---|
+| before | `1b5050bb45ddc9d83cdf2dfbce0d58a7dab3084a` |
+| after | [`9ec2a14a1687ffec219661b13970082c7b877771`](https://github.com/langchain4j/langchain4j/commit/9ec2a14a1687ffec219661b13970082c7b877771) |
+| rc | mat `0` · mvn `0` |
+| time | mat 408 ms · mvn 17418 ms |
+| trace lines | 153 |
+
+```text
 [2026-12-21 22:39:29.182 Main.java:71] main: start
 [2026-12-21 22:39:29.187 Main.java:275] getAllJavaFiles: start - /opt/diffmagic/Diffmagic/diffmagic/diffmagicmaven/../../difftastic/Files/lhs
 [2026-12-21 22:39:29.190 Main.java:275] getAllJavaFiles: start - /opt/diffmagic/Diffmagic/diffmagic/diffmagicmaven/../../difftastic/Files/lhs/langchain4j
@@ -2618,11 +2855,23 @@ before=1b5050bb45ddc9d83cdf2dfbce0d58a7dab3084a after=9ec2a14a1687ffec219661b139
 [2026-12-21 22:39:39.258 Main.java:223] executeScript: start - Python (precompute diffs)
 [2026-12-21 22:39:39.319 Main.java:255] executeScript: end - Python (precompute diffs)
 [2026-12-21 22:39:39.319 Main.java:177] main: end
+```
 
-====================================================================================================
-[18/20] netty/netty bccc62a8c349  mat_rc=0 mvn_rc=0 mat_ms=506 mvn_ms=12876 trace_lines=129 status=done
-before=6b02cd33b27dcf02adc31df32a59b7e4ecdf2697 after=bccc62a8c349119dded45df67f6688c3ae5d33b0
-----------------------------------------------------------------------------------------------------
+<a id="run-18"></a>
+
+### 18/20 · netty/netty
+
+**Status: done**
+
+| | |
+|---|---|
+| before | `6b02cd33b27dcf02adc31df32a59b7e4ecdf2697` |
+| after | [`bccc62a8c349119dded45df67f6688c3ae5d33b0`](https://github.com/netty/netty/commit/bccc62a8c349119dded45df67f6688c3ae5d33b0) |
+| rc | mat `0` · mvn `0` |
+| time | mat 506 ms · mvn 12876 ms |
+| trace lines | 129 |
+
+```text
 [2026-12-21 22:39:47.369 Main.java:71] main: start
 [2026-12-21 22:39:47.373 Main.java:275] getAllJavaFiles: start - /opt/diffmagic/Diffmagic/diffmagic/diffmagicmaven/../../difftastic/Files/lhs
 [2026-12-21 22:39:47.374 Main.java:275] getAllJavaFiles: start - /opt/diffmagic/Diffmagic/diffmagic/diffmagicmaven/../../difftastic/Files/lhs/codec-dns
@@ -2752,11 +3001,23 @@ before=6b02cd33b27dcf02adc31df32a59b7e4ecdf2697 after=bccc62a8c349119dded45df67f
 [2026-12-21 22:39:53.238 Main.java:223] executeScript: start - Python (precompute diffs)
 [2026-12-21 22:39:53.295 Main.java:255] executeScript: end - Python (precompute diffs)
 [2026-12-21 22:39:53.295 Main.java:177] main: end
+```
 
-====================================================================================================
-[19/20] netty/netty 0c931944ded0  mat_rc=0 mvn_rc=0 mat_ms=352 mvn_ms=10699 trace_lines=105 status=done
-before=7ce562782fd11ca2f2907cec7259e48d0928c10c after=0c931944ded03e0040d31b01887c84344a1f48fd
-----------------------------------------------------------------------------------------------------
+<a id="run-19"></a>
+
+### 19/20 · netty/netty
+
+**Status: done**
+
+| | |
+|---|---|
+| before | `7ce562782fd11ca2f2907cec7259e48d0928c10c` |
+| after | [`0c931944ded03e0040d31b01887c84344a1f48fd`](https://github.com/netty/netty/commit/0c931944ded03e0040d31b01887c84344a1f48fd) |
+| rc | mat `0` · mvn `0` |
+| time | mat 352 ms · mvn 10699 ms |
+| trace lines | 105 |
+
+```text
 [2026-12-21 22:40:02.353 Main.java:71] main: start
 [2026-12-21 22:40:02.357 Main.java:275] getAllJavaFiles: start - /opt/diffmagic/Diffmagic/diffmagic/diffmagicmaven/../../difftastic/Files/lhs
 [2026-12-21 22:40:02.357 Main.java:275] getAllJavaFiles: start - /opt/diffmagic/Diffmagic/diffmagic/diffmagicmaven/../../difftastic/Files/lhs/handler
@@ -2862,11 +3123,23 @@ before=7ce562782fd11ca2f2907cec7259e48d0928c10c after=0c931944ded03e0040d31b0188
 [2026-12-21 22:40:04.746 Main.java:223] executeScript: start - Python (precompute diffs)
 [2026-12-21 22:40:04.809 Main.java:255] executeScript: end - Python (precompute diffs)
 [2026-12-21 22:40:04.809 Main.java:177] main: end
+```
 
-====================================================================================================
-[20/20] quarkusio/quarkus 9188b9cddc32  mat_rc=0 mvn_rc=0 mat_ms=559 mvn_ms=21665 trace_lines=153 status=done
-before=0416beee3a8432a2817f6d88c33f9210ec66ad79 after=9188b9cddc321becee52f93cf20abb32a92a0c94
-----------------------------------------------------------------------------------------------------
+<a id="run-20"></a>
+
+### 20/20 · quarkusio/quarkus
+
+**Status: done**
+
+| | |
+|---|---|
+| before | `0416beee3a8432a2817f6d88c33f9210ec66ad79` |
+| after | [`9188b9cddc321becee52f93cf20abb32a92a0c94`](https://github.com/quarkusio/quarkus/commit/9188b9cddc321becee52f93cf20abb32a92a0c94) |
+| rc | mat `0` · mvn `0` |
+| time | mat 559 ms · mvn 21665 ms |
+| trace lines | 153 |
+
+```text
 [2026-12-21 22:40:12.415 Main.java:71] main: start
 [2026-12-21 22:40:12.425 Main.java:275] getAllJavaFiles: start - /opt/diffmagic/Diffmagic/diffmagic/diffmagicmaven/../../difftastic/Files/lhs
 [2026-12-21 22:40:12.425 Main.java:275] getAllJavaFiles: start - /opt/diffmagic/Diffmagic/diffmagic/diffmagicmaven/../../difftastic/Files/lhs/independent-projects
@@ -3020,4 +3293,4 @@ before=0416beee3a8432a2817f6d88c33f9210ec66ad79 after=9188b9cddc321becee52f93cf2
 [2026-12-21 22:40:27.320 Main.java:223] executeScript: start - Python (precompute diffs)
 [2026-12-21 22:40:27.376 Main.java:255] executeScript: end - Python (precompute diffs)
 [2026-12-21 22:40:27.378 Main.java:177] main: end
-
+```

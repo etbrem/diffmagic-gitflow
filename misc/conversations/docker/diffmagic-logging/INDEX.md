@@ -29,8 +29,10 @@ One canonical home per fact; update here first, link elsewhere.
   (camel `d2d55e2ad750`, hbase `83349f11935b`, maven `07a99131e33d`, tika `94578a2010df`);
   1 no output (kafka `31636802a6c3`, empty lhs, `Main.java:328` IndexOutOfBounds).
   The same 5 commits failed on the instrumented `:p009` image.
-- Data: `P009-RUN-TRACES.txt` (verbatim trace lines per run), `P009-TRACE-TIMINGS.md`,
-  `P009-RUN-SUMMARY.tsv`; sources as run: `p009-sources-as-run/SOURCES.md`; scripts and
+- Data: `P009-RUN-TRACES.txt` (verbatim trace lines per run), `P009-RUN-TRACES.md`
+  (same traces formatted: setup table, summary table, per-run sections with fenced
+  blocks), `P009-TRACE-TIMINGS.md`, `P009-RUN-SUMMARY.tsv`; sources as run:
+  `p009-sources-as-run/SOURCES.md`; scripts and
   commit pairs: `run-scripts/{inner.sh,run-all.sh,pairs.txt}`.
 - This branch starts at `110f82d`; the earlier instrumented `:p009` run docs are on
   `docs/diffmagic-logging-workspace` (not carried here, to avoid mixing runs).
