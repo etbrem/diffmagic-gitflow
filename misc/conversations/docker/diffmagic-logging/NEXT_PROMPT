@@ -1,0 +1,26 @@
+You are continuing the P-008 logging work in etbrem/diffmagic-gitflow.
+
+Start by reading:
+- misc/conversations/docker/diffmagic-logging/README.md
+- misc/conversations/docker/diffmagic-logging/PROGRESS.md
+- misc/conversations/docker/diffmagic-logging/PLAN.md (stages S1-S4 are local; S5+ need I B approval)
+- misc/conversations/docker/diffmagic-logging/EVIDENCE.md
+- instrumentation/README.md and instrumentation/manifest.json
+
+Task: execute S1-S4 from PLAN.md, staying within local/read-only work (git fetch/diff in temp
+dirs, text edits, validate-patches.py, apply-patches.sh --dry-run, bash -n, static tests only).
+Do not compile/build/install project code on this box, do not push or open a PR without I B, and
+do not touch the dirty `docker/api_service.py` in /workspace/diffmagic/work/agent-interface.
+
+Constraints:
+- Pins: Bitroix1/diffmagic aa35f2546c879a247102c7b7365a818cab32f572;
+  peleghila/difftastic_for_diffmagic c83b1885c57b4fa3ff568e78a789f1ec072904dd.
+- Logging source: Bitroix1/diffmagic 221888f3ce01a2cd11d11d8125981285007735d3 (Main.java logWithTimestamp,
+  novel_components.py _trace). Port as instrumentation patch P-008 on top of P-001..P-007.
+- Free id P-008 by renumbering difftastic FILES_DIR entry (P-007-difftastic-files-dir.patch) to
+  P-007b in manifest and references.
+- Gate trace output on DIFFMAGIC_INSTRUMENTATION (default on; 0/off disables).
+- Keep artifacts/result.txt semantics unchanged.
+
+Update PROGRESS.md and EVIDENCE.md with exact commands/results, then hand off with changed files,
+manifest sha256, checks, and remaining approval gates (G1 build, G2 deploy, G3 benchmark).
