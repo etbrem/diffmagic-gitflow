@@ -236,3 +236,11 @@ The temporary-profile wrapper defaults to `--optchat-connect off` and the `pi-op
 - **Review:** independent read-only re-review of `4010fff` returned **approve** (no blocking findings) after mutation-testing each fix (restoring the old ambiguous veto, removing the trailing-newline pop, reverting `aria-controls` to the hunk body id each produced a failing assertion) and confirming the real-artifact claim read-only: 2 files, 9 components, both `side: after`, **130 revealed context rows, 0 past-EOF, 0 text mismatches, 0 revealed changed lines**.
 - **LOW fixed:** `contextControl` set `aria-controls` even when collapsed, naming a region that is not in the DOM (dangling IDREF flagged by axe-class tooling). Now the control carries `aria-controls` only while the region exists, and the context tests assert the collapsed control has no reference.
 - **Tests:** all 28 `app/test-viewer-*.mjs` pass, 0 failures; `test-java-discovery` unchanged single pre-existing `generic-staging-listing` failure (E-010).
+
+## E-025 Phase 5 CI and PR state at `95281d3`
+
+**Status:** VERIFIED (read-only check of PR #47 on 2026-12-21).
+
+- PR #47 (`work/lin-13-p3` → `main`), head `95281d3d173c2e1c56d359f83e06f2aaf14c4a4b`, open, mergeable, 0 unresolved review threads, not merged.
+- Checks on that head: `docker-build-smoke` success, `build-and-smoke-test` success, `build-consumer-cache` skipped; 3 passed, 0 pending, 0 failed.
+- This closes the Phase 5 Docker route/CI item. Remaining limits are unchanged: Playwright is not installed, only `Modified+` artifacts were exercised, and wrapped split rows can differ in pixel height.

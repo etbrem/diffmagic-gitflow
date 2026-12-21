@@ -1,6 +1,6 @@
 # Progress
 
-**Status:** Investigation and planning complete; selective implementation authorized 2026-12-21. Phase 0 (baseline audit) complete at `c0cf1cf` (P0 evidence `02ec666`); Phase 1 (browser-safe semantic range mapping) complete at `e9e2a68` on `work/lin-13-p1`; Phase 2 (component-focused diff navigation) complete at `9fb3f72` on `t3/component-diff-navigation`; Phase 3 (context expansion and navigation refinement) complete at `0f7d211` on `work/lin-13-p3`; MEDIUM review findings fixed at `d4f4e5e`. Phase 4 (optional parity) is deferred: no verified parity gap remains after Phase 3; reopen it only if a concrete gap is demonstrated. Phase 5 (regression and interactive verification) is in progress.
+**Status:** Investigation and planning complete; selective implementation authorized 2026-12-21. Phase 0 (baseline audit) complete at `c0cf1cf` (P0 evidence `02ec666`); Phase 1 (browser-safe semantic range mapping) complete at `e9e2a68` on `work/lin-13-p1`; Phase 2 (component-focused diff navigation) complete at `9fb3f72` on `t3/component-diff-navigation`; Phase 3 (context expansion and navigation refinement) complete at `0f7d211` on `work/lin-13-p3`; MEDIUM review findings fixed at `d4f4e5e`. P3 review findings fixed at `4010fff`; dangling `aria-controls` LOW fixed at `95281d3`. Phase 4 (optional parity) is deferred: no verified parity gap remains after Phase 3; reopen it only if a concrete gap is demonstrated. Phase 5 (regression and interactive verification) is complete against the recorded limits; the work is pushed on `work/lin-13-p3` as PR #47 with Docker CI green, open and unmerged.
 
 ## Completed
 
@@ -21,7 +21,7 @@
 - [x] Phase 3 review follow-up at `d4f4e5e`: partial context expansion is now reversible (separate more/hide controls), `textLines` is cached per file with invalidation, and side detection rejects ambiguous evidence while `contextGap` independently excludes changed lines. `EVIDENCE.md` E-022; 27 viewer test files pass.
 - [x] Semantic-bridge follow-up at `53cb8e3`: removed the pre-semantic `allComponentLines` index and the duplicate `viewer-core` classification helpers so `withSemantics`/`viewer-semantics` is the single ownership source, plus `app/test-viewer-semantic-bridge.mjs` proving the projection, legacy projection, indices and caps. `EVIDENCE.md` E-023; 28 viewer test files pass.
 - [ ] Phase 4 (optional parity): **deferred**. No verified parity gap remains after Phase 3; reopen only if a concrete gap is demonstrated.
-- [ ] Phase 5 (regression and interactive verification): in progress - real artifact loaded in a browser against a local Docker-mode serve; remaining checks recorded in `EVIDENCE.md`.
+- [x] Phase 5 (regression and interactive verification) at `95281d3`: 28 viewer test files pass, `test-java-discovery` has only the accepted pre-existing `generic-staging-listing` failure (E-010), real netty artifact checked read-only and in a browser at desktop and narrow widths against a local Docker-mode serve, Docker CI on PR #47 green (`docker-build-smoke`, `build-and-smoke-test`), two independent P3/P3-fix reviews returned approve. Limits: Playwright is not installed, only `Modified+` artifacts were exercised, and wrapped split rows may differ in pixel height (E-021, E-024, E-025).
 
 ## Findings
 
@@ -34,9 +34,9 @@
 ## Next actions
 
 1. ~~Address any Phase 3 review findings~~ done at `d4f4e5e` (E-022); no blocking finding remains.
-2. Verify Phases 2–3 interactively against real artifacts in Docker/GitHub modes, including a real browser at desktop and narrow widths (Playwright is not installed here).
-3. Push `work/lin-13-p3` and open a single LIN-13 pull request (user asked 2026-12-21); run the applicable Docker route/CI checks; do not merge.
-4. Update LIN-13 with the implementation and evidence; close it only when its acceptance criteria are met.
+2. ~~Verify Phases 2–3 interactively against real artifacts in Docker/GitHub modes, including a real browser at desktop and narrow widths~~ done (E-021, E-024); Playwright remains unavailable and only `Modified+` artifacts were exercised.
+3. ~~Push `work/lin-13-p3` and open a single LIN-13 pull request~~ done: PR #47 (https://github.com/etbrem/diffmagic-gitflow/pull/47) at `95281d3`, Docker CI green, open and unmerged.
+4. Update LIN-13 with the implementation and evidence; close it only when its acceptance criteria are met. Awaiting the user's merge/review decision on PR #47.
 
 ## Process note
 
