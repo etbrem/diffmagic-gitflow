@@ -19,28 +19,30 @@ P-009 logging patch is based off logging branch tip [`221888f3`](https://github.
 
 ## Run index
 
-| # | repository | commit | run id | http | status | trace lines |
-|---|---|---|---|---|---|---|
-| 1/20 | apache/activemq-artemis | `18a9d8716b` | `295710a87cea` | 200 | done | 209 |
-| 2/20 | apache/camel | `efd80d5ee2` | `0ef8852a70e6` | 202 | done | 187 |
-| 3/20 | apache/camel | `d2d55e2ad7` | `fa25bf3571e6` | 202 | failed | 224 |
-| 4/20 | apache/hadoop | `baaeebe5e4` | `167352ad9950` | 202 | done | 141 |
-| 5/20 | apache/hbase | `83349f1193` | `f7a2dc12fe26` | 202 | failed | 124 |
-| 6/20 | apache/kafka | `31636802a6` | `9129015fdd31` | 202 | failed | 8 |
-| 7/20 | apache/kafka | `a1c6d68ef9` | `61f24b887238` | 202 | done | 121 |
-| 8/20 | apache/maven | `07a99131e3` | `b1755451a35c` | 202 | failed | 116 |
-| 9/20 | apache/ozone | `b389ef4869` | `4929ee10b9b2` | 202 | done | 209 |
-| 10/20 | apache/pinot | `5e05b9cf06` | `d5a139d78930` | 202 | done | 321 |
-| 11/20 | apache/pulsar | `d6210341fb` | `c40888c6c31c` | 202 | done | 137 |
-| 12/20 | apache/solr | `cc8b89afb7` | `11f31b88f993` | 202 | done | 101 |
-| 13/20 | apache/tika | `94578a2010` | `bb8fc9758423` | 202 | failed | 124 |
-| 14/20 | apache/tomcat | `864e38e234` | `1512b1470251` | 202 | done | 77 |
-| 15/20 | jenkinsci/jenkins | `89bf2a1d7a` | `34d5c11caf81` | 202 | done | 105 |
-| 16/20 | jline/jline3 | `e06da6c398` | `fd9a44efe56c` | 202 | done | 161 |
-| 17/20 | langchain4j/langchain4j | `9ec2a14a16` | `9bb7a6e8e79b` | 202 | done | 153 |
-| 18/20 | netty/netty | `bccc62a8c3` | `a91bcdfc2686` | 202 | done | 129 |
-| 19/20 | netty/netty | `0c931944de` | `93c22bc188b9` | 202 | done | 105 |
-| 20/20 | quarkusio/quarkus | `9188b9cddc` | `289f8eec1425` | 202 | done | 153 |
+| # | repository | before (parent) | after (commit) | run id | http | status | trace lines |
+|---|---|---|---|---|---|---|---|
+| 1/20 | apache/activemq-artemis | `434da6819f5a27f984f78b37c5bb37029fe563e1` | `18a9d8716b212aaec4707e86d3833bbdfbec14cb` | `295710a87cea` | 200 | done | 209 |
+| 2/20 | apache/camel | `5037e9fda37cd6e4fd6cd04360c038132e9f8a59` | `efd80d5ee2c7461942b71c318a01cf798916a625` | `0ef8852a70e6` | 202 | done | 187 |
+| 3/20 | apache/camel | `3c1c884d60329473ffaa743d081954169ac372e2` | `d2d55e2ad7502f497f8d4a19968fac957e3e3478` | `fa25bf3571e6` | 202 | failed | 224 |
+| 4/20 | apache/hadoop | `90a3271609155685a1d37a2efbfbf605d3a9af2e` | `baaeebe5e41648fb17792775afee1897b6788a66` | `167352ad9950` | 202 | done | 141 |
+| 5/20 | apache/hbase | `df3191bb3917e2685c9b3cb40b6586d64306293f` | `83349f11935b2f177ec2a84a934a7f6d55e8a340` | `f7a2dc12fe26` | 202 | failed | 124 |
+| 6/20 | apache/kafka | `b275302a5d04b960a96714e55e44863044c0e6c8` | `31636802a6c38b6ddfda6edc8252363ba49c3da6` | `9129015fdd31` | 202 | failed | 8 |
+| 7/20 | apache/kafka | `6aea6cc6d87241334edfe2aaaf7e5a3c96a653bc` | `a1c6d68ef9fc89df8dc8943afc8ecb4da7959e7e` | `61f24b887238` | 202 | done | 121 |
+| 8/20 | apache/maven | `2ac60f515b352d5f0561bc08b20502a3749aeec3` | `07a99131e33d3d377eb3557d5bc7ee9f2855a952` | `b1755451a35c` | 202 | failed | 116 |
+| 9/20 | apache/ozone | `c725436cc89b99794fa157494ae22f752f0e2161` | `b389ef486961d08c51ff080e45addad6157596be` | `4929ee10b9b2` | 202 | done | 209 |
+| 10/20 | apache/pinot | `1f17ab0ede12e2703e4a037837d4c641c4756d11` | `5e05b9cf062e1ae04aac65bc8f7a594f37709810` | `d5a139d78930` | 202 | done | 321 |
+| 11/20 | apache/pulsar | `89f11e6a099c12316a74b592184238377a76a219` | `d6210341fba51b347d0fc2b727092b3597db10ac` | `c40888c6c31c` | 202 | done | 137 |
+| 12/20 | apache/solr | `349ae05388ab77d469c2b4f25e884f44b57950ae` | `cc8b89afb72417db4134bbdb3e92a9f523d58af3` | `11f31b88f993` | 202 | done | 101 |
+| 13/20 | apache/tika | `6ef8f501b1610fcb36d275332d2337e3113de74d` | `94578a2010df0d1be6bf9695c6171ac06aa1e941` | `bb8fc9758423` | 202 | failed | 124 |
+| 14/20 | apache/tomcat | `07696dd27a27c617058393d2da92110f91e2af44` | `864e38e234e7fa634c4b606ef163504d0a87b47a` | `1512b1470251` | 202 | done | 77 |
+| 15/20 | jenkinsci/jenkins | `845e268813f9588ee59a646b79c75a8f524b1f52` | `89bf2a1d7a5a530e9d13804eb314d1cf5b093875` | `34d5c11caf81` | 202 | done | 105 |
+| 16/20 | jline/jline3 | `3ad1234c90bda60339470174362a60a51edc5b08` | `e06da6c3980b0de70ff864bbc06e6af1ba147497` | `fd9a44efe56c` | 202 | done | 161 |
+| 17/20 | langchain4j/langchain4j | `1b5050bb45ddc9d83cdf2dfbce0d58a7dab3084a` | `9ec2a14a1687ffec219661b13970082c7b877771` | `9bb7a6e8e79b` | 202 | done | 153 |
+| 18/20 | netty/netty | `6b02cd33b27dcf02adc31df32a59b7e4ecdf2697` | `bccc62a8c349119dded45df67f6688c3ae5d33b0` | `a91bcdfc2686` | 202 | done | 129 |
+| 19/20 | netty/netty | `7ce562782fd11ca2f2907cec7259e48d0928c10c` | `0c931944ded03e0040d31b01887c84344a1f48fd` | `93c22bc188b9` | 202 | done | 105 |
+| 20/20 | quarkusio/quarkus | `0416beee3a8432a2817f6d88c33f9210ec66ad79` | `9188b9cddc321becee52f93cf20abb32a92a0c94` | `289f8eec1425` | 202 | done | 153 |
+
+before = parent commit, after = benchmarked commit (hashes from `/workspace/diffmagic/work/bench-csv/commits.csv`).
 
 ## [1/20] apache/activemq-artemis 18a9d8716b
 
