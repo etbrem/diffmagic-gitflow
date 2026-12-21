@@ -3,6 +3,18 @@ Source: /srv/podman/diffmagic/data/.jobs/<run-id>.log (P-009 timestamped Main.ja
 Run order: /tmp/g3-ids.txt (rerun3-p009 log, 20 commits)
 Image: localhost/factory/diffmagic:p009 = 25160038dc91, INSTRUMENTATION=on, all 9 patches applied
 
+P-009 base versions (repo Bitroix1/diffmagic, branch logging)
+  P-009 applies to commit aa35f2546c879a247102c7b7365a818cab32f572 ("naming improvement", manifest pin)
+    Main.java           blob 8dabb6ab84367b374ef1e3bebc8f3cc2e2946f1d  435 lines
+      https://github.com/Bitroix1/diffmagic/blob/aa35f2546c879a247102c7b7365a818cab32f572/diffmagicmaven/src/main/java/Main.java
+    novel_components.py blob 8deee33d15f0d00d0bf6760ada120be25fd2c5c0  1071 lines
+      https://github.com/Bitroix1/diffmagic/blob/aa35f2546c879a247102c7b7365a818cab32f572/novel_components.py
+  logging branch tip 221888f3ce01a2cd11d11d8125981285007735d3 ("Add timestamped trace logging to Main and novel_components.")
+    Main.java           blob 2c42643303fc69a4f8b45f02187a221a371b227a  479 lines
+      https://github.com/Bitroix1/diffmagic/blob/221888f3ce01a2cd11d11d8125981285007735d3/diffmagicmaven/src/main/java/Main.java
+    novel_components.py blob aba9e584c2b8723a10be67dcf8fca0b326454b8b  1102 lines
+      https://github.com/Bitroix1/diffmagic/blob/221888f3ce01a2cd11d11d8125981285007735d3/novel_components.py
+
 ====================================================================================================
 [1/20] apache/activemq-artemis 18a9d8716b  run=295710a87cea  http=200  status=done  trace_lines=209
 outputs/log.txt trace lines: identical to .jobs log

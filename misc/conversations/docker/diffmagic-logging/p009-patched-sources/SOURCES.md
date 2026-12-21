@@ -7,6 +7,27 @@ Container image: `localhost/factory/diffmagic:p009` = `25160038dc91`
 (`:local` points at the same image), built with `INSTRUMENTATION=on`, all 9
 patches applied (`apply-patches: done (applied=9 skipped=0)`).
 
+## Base versions P-009 is based off
+
+Repository `https://github.com/Bitroix1/diffmagic`, branch `logging`.
+
+P-009 applies to commit `aa35f2546c879a247102c7b7365a818cab32f572`
+("naming improvement"; the manifest pin). Its files:
+
+| File | Blob | Lines |
+|---|---|---|
+| [`Main.java`](https://github.com/Bitroix1/diffmagic/blob/aa35f2546c879a247102c7b7365a818cab32f572/diffmagicmaven/src/main/java/Main.java) | `8dabb6ab84367b374ef1e3bebc8f3cc2e2946f1d` | 435 |
+| [`novel_components.py`](https://github.com/Bitroix1/diffmagic/blob/aa35f2546c879a247102c7b7365a818cab32f572/novel_components.py) | `8deee33d15f0d00d0bf6760ada120be25fd2c5c0` | 1071 |
+
+The `logging` branch tip is `221888f3ce01a2cd11d11d8125981285007735d3`
+("Add timestamped trace logging to Main and novel_components."), one commit
+ahead of `aa35f254`:
+
+| File | Blob | Lines |
+|---|---|---|
+| [`Main.java`](https://github.com/Bitroix1/diffmagic/blob/221888f3ce01a2cd11d11d8125981285007735d3/diffmagicmaven/src/main/java/Main.java) | `2c42643303fc69a4f8b45f02187a221a371b227a` | 479 |
+| [`novel_components.py`](https://github.com/Bitroix1/diffmagic/blob/221888f3ce01a2cd11d11d8125981285007735d3/novel_components.py) | `aba9e584c2b8723a10be67dcf8fca0b326454b8b` | 1102 |
+
 ## Files
 
 | File | Lines | SHA-256 |
