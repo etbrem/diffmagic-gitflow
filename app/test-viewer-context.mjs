@@ -8,8 +8,10 @@ import {
   contextAvailability,
   contextGap,
   contextLines,
+  contextRegionId,
   contextToggleId,
   detectTextSide,
+  hunkExtent,
   textLines
 } from './viewer-context.mjs';
 
@@ -232,6 +234,104 @@ function pass(name) { checks += 1; console.log(`PASS ${name}`); }
 }
 
 {
+  // Real-artifact shape: many Add rows proving the new side plus one repeated
+  // `}` context row matching both numberings. The ambiguous row is neutral.
+  const text = Array.from({ length: 24 }, (_, i) => `line ${i + 1}`);
+  text[4] = '}';
+  text[5] = '}';
+  text[9] = 'added10';
+  text[10] = 'added11';
+  const shapedHunk = {
+    header: { oldStartLine: 4, oldLineCount: 5, newStartLine: 5, newLineCount: 7 },
+    lines: [
+      { type: 'Context', text: ' }', oldLineNumber: 5, newLineNumber: 6 },
+      { type: 'Add', text: '+added10', oldLineNumber: null, newLineNumber: 10 },
+      { type: 'Add', text: '+added11', oldLineNumber: null, newLineNumber: 11 }
+    ]
+  };
+  assert.equal(
+    detectTextSide(diffFile(text, [shapedHunk])),
+    'after',
+    'an ambiguous context row does not veto decisive Add evidence'
+  );
+  const ambiguousOnlyPlusOne = {
+    header: { oldStartLine: 4, oldLineCount: 4, newStartLine: 5, newLineCount: 5 },
+    lines: [
+      { type: 'Context', text: ' }', oldLineNumber: 5, newLineNumber: 6 },
+      { type: 'Add', text: '+added10', oldLineNumber: null, newLineNumber: 10 }
+    ]
+  };
+  assert.equal(
+    detectTextSide(diffFile(text, [ambiguousOnlyPlusOne])),
+    null,
+    'an ambiguous row adds no evidence, so a single unopposed probe is still refused'
+  );
+
+  const singleAdd = {
+    header: { oldStartLine: 2, oldLineCount: 0, newStartLine: 2, newLineCount: 1 },
+    lines: [{ type: 'Add', text: '+b', oldLineNumber: null, newLineNumber: 2 }]
+  };
+  assert.equal(
+    detectTextSide(diffFile(['a', 'b', 'c'], [singleAdd])),
+    null,
+    'one unopposed probe can coincide by accident and is refused'
+  );
+  const corroborated = {
+    header: { oldStartLine: 2, oldLineCount: 1, newStartLine: 2, newLineCount: 1 },
+    lines: [
+      { type: 'Delete', text: '-zzz', oldLineNumber: 2, newLineNumber: null },
+      { type: 'Add', text: '+b', oldLineNumber: null, newLineNumber: 2 }
+    ]
+  };
+  assert.equal(
+    detectTextSide(diffFile(['a', 'b', 'c'], [corroborated])),
+    'after',
+    'a single match is accepted when the opposite side mismatches'
+  );
+  pass('corroborated-side-detection');
+}
+
+{
+  const terminated = { path: 'src/A.java', status: 'Modified', diff: { text: `${AFTER.join('\n')}\n`, hunks: [hunk()] } };
+  assert.equal(textLines(terminated).length, AFTER.length, 'trailing newline does not add a phantom line');
+  assert.deepEqual(contextGap(terminated, 0, 'after', 'below'), { from: 13, to: 30 }, 'gap ends at the real last line');
+  const rows = contextLines(terminated, 0, 'after', 'below', MAX_CONTEXT_LINES);
+  assert.equal(rows.length, 18);
+  assert.ok(rows.every(row => row.newLineNumber <= AFTER.length), 'no line past EOF is ever offered');
+  assert.deepEqual(textLines({ path: 'x', diff: { text: '\n' } }), [''], 'a single newline is one blank line');
+  pass('trailing-newline-gap');
+}
+
+{
+  // A neighbouring pure insertion has zero old-side lines: the unchanged line
+  // before the insertion point must stay available as context.
+  const beforeText = Array.from({ length: 20 }, (_, i) => `line ${i + 1}`);
+  const modify = {
+    header: { oldStartLine: 4, oldLineCount: 3, newStartLine: 4, newLineCount: 3 },
+    lines: [
+      { type: 'Context', text: ' line 4', oldLineNumber: 4, newLineNumber: 4 },
+      { type: 'Delete', text: '-line 5', oldLineNumber: 5, newLineNumber: null },
+      { type: 'Add', text: '+new5', oldLineNumber: null, newLineNumber: 5 },
+      { type: 'Context', text: ' line 6', oldLineNumber: 6, newLineNumber: 6 }
+    ]
+  };
+  const insertion = {
+    header: { oldStartLine: 10, oldLineCount: 0, newStartLine: 11, newLineCount: 1 },
+    lines: [{ type: 'Add', text: '+inserted', oldLineNumber: null, newLineNumber: 11 }]
+  };
+  const file = diffFile(beforeText, [modify, insertion]);
+  assert.equal(detectTextSide(file), 'before');
+  assert.deepEqual(hunkExtent(insertion, 'before'), { start: 11, end: 10 }, 'zero-line-count extent is empty at the insertion point');
+  assert.deepEqual(contextGap(file, 0, 'before', 'below'), { from: 7, to: 10 }, 'gap reaches the line before the pure insertion');
+  assert.deepEqual(contextGap(file, 1, 'before', 'above'), { from: 7, to: 10 }, 'pure insertion gap above includes its anchor line');
+  assert.deepEqual(contextGap(file, 1, 'before', 'below'), { from: 11, to: 20 }, 'pure insertion gap below starts after its anchor line');
+  const rows = contextLines(file, 0, 'before', 'below', 10);
+  assert.deepEqual(rows.map(row => row.oldLineNumber), [7, 8, 9, 10]);
+  assert.ok(rows.every(row => row.oldLineNumber !== 5), 'changed line from the first hunk is never revealed');
+  pass('zero-line-count-neighbour');
+}
+
+{
   // A truncated hunk whose extent starts after a changed line it still contains.
   const truncated = {
     header: { oldStartLine: 15, oldLineCount: 2, newStartLine: 20, newLineCount: 2 },
@@ -288,7 +388,7 @@ function setUrl(search = '') {
   globalThis.history = { replaceState() {} };
 }
 
-function makeReport({ text = AFTER, hunks = [hunk()] } = {}) {
+function makeReport({ text = AFTER, hunks = [hunk()], withNode = false } = {}) {
   const locations = [
     { side: 'before', file: 'src/A.java', startLine: 11, startColumn: 1, endLine: 11, endColumn: 4 },
     { side: 'after', file: 'src/A.java', startLine: 11, startColumn: 1, endLine: 11, endColumn: 4 }
@@ -307,7 +407,9 @@ function makeReport({ text = AFTER, hunks = [hunk()] } = {}) {
     components: [
       {
         ref: 'cmp-000001', name: 'Alpha component', kind: 'modify', changeLabel: 'Modification', changeCount: 2,
-        locations, diagnostics: [], nodes: [], nodeTargets: []
+        locations, diagnostics: [],
+        nodes: withNode ? [{ kind: 'Method', type: 'added', position: '11:1', file: 'src/A.java' }] : [],
+        nodeTargets: withNode ? [{ locations: [locations[1]], diagnostics: [] }] : []
       },
       {
         ref: 'cmp-000002', name: 'Beta component', kind: 'add', changeLabel: 'Addition', changeCount: 1,
@@ -370,7 +472,8 @@ function changedRows(root) {
   assert.ok(toggle, 'above context control exists when the gap is non-empty');
   assert.equal(toggle.tagName, 'BUTTON', 'context control is a native button (keyboard operable)');
   assert.equal(toggle.getAttribute('aria-expanded'), 'false');
-  assert.equal(toggle.getAttribute('aria-controls'), 'diff-hunk-body-0-0', 'control names the region it reveals');
+  const aboveRegionId = contextRegionId(0, 0, 'above');
+  assert.equal(toggle.getAttribute('aria-controls'), aboveRegionId, 'control points at the revealed region, not the always-visible hunk body');
   assert.match(toggle.getAttribute('aria-label'), /in src\/A\.java/, 'accessible name includes the file');
 
   toggle.click();
@@ -379,14 +482,26 @@ function changedRows(root) {
   assert.equal(revealed.length, CONTEXT_STEP > 9 ? 9 : CONTEXT_STEP, 'all available above lines are revealed');
   assert.ok(revealed.every(row => row.classList.contains('diff-context')), 'revealed rows are classified as context');
   assert.equal(nodesWithClass(reportEl, 'diff-selected').length, 0, 'revealed context is never treated as changed');
+  const region = nodesWithClass(reportEl, 'diff-context-region-above')[0];
+  assert.ok(region, 'revealed context is wrapped in a labelled region');
+  assert.equal(region.id, aboveRegionId, 'region carries the id the control points at');
+  assert.equal(region.getAttribute('role'), 'group');
+  assert.equal(region.getAttribute('aria-label'), 'Revealed context above in src/A.java');
+  const hunkBody = nodesWithClass(reportEl, 'diff-body')[0];
+  assert.equal(hunkBody.id, 'diff-hunk-body-0-0', 'hunk bar keeps its own body target');
   const expandedToggle = buttonByText(reportEl, 'Hide revealed context above');
   assert.ok(expandedToggle, 'control becomes reversible');
   assert.equal(expandedToggle.getAttribute('aria-expanded'), 'true');
+  assert.equal(expandedToggle.getAttribute('aria-controls'), aboveRegionId);
   assert.equal(globalThis.__lastFocused?.id, expandedToggle.id, 'keyboard focus follows the repainted control');
 
   expandedToggle.click();
   assert.equal(nodesWithClass(reportEl, 'diff-expanded-context').length, 0, 'hide removes the revealed rows');
-  assert.ok(buttonByText(reportEl, 'more lines above'), 'control returns to the expand state');
+  const restoredMore = buttonByText(reportEl, 'more lines above');
+  assert.ok(restoredMore, 'control returns to the expand state');
+  assert.equal(restoredMore.getAttribute('aria-expanded'), 'false');
+  assert.equal(restoredMore.getAttribute('aria-controls'), aboveRegionId);
+  assert.equal(globalThis.__lastFocused?.id, restoredMore.id, 'keyboard focus returns to the expand control after hide');
   pass('expand-collapse-and-changed-lines');
 }
 
@@ -421,6 +536,58 @@ function changedRows(root) {
   assert.equal(nodesWithClass(reportEl, 'diff-expanded-context').length, 0, 'hide is reversible from a partial expansion');
   assert.ok(buttonByText(reportEl, 'more lines above'), 'control returns to the expand state');
   pass('partial-expansion-is-reversible');
+}
+
+{
+  // Gap larger than MAX_CONTEXT_LINES: the renderer must stop at the cap.
+  const capText = Array.from({ length: 300 }, (_, i) => `line ${i + 1}`);
+  capText[250] = 'new251';
+  const capHunk = {
+    header: { oldStartLine: 250, oldLineCount: 3, newStartLine: 250, newLineCount: 3 },
+    lines: [
+      { type: 'Context', text: ' line 250', oldLineNumber: 250, newLineNumber: 250 },
+      { type: 'Delete', text: '-old251', oldLineNumber: 251, newLineNumber: null },
+      { type: 'Add', text: '+new251', oldLineNumber: null, newLineNumber: 251 },
+      { type: 'Context', text: ' line 252', oldLineNumber: 252, newLineNumber: 252 }
+    ]
+  };
+  setUrl('');
+  globalThis.__lastFocused = null;
+  const { reportEl, renderer } = makeRenderer(makeReport({ text: capText, hunks: [capHunk] }));
+  renderer.renderReport();
+  let clicks = 0;
+  while (buttonByText(reportEl, 'more lines above') && clicks < 30) {
+    buttonByText(reportEl, 'more lines above').click();
+    clicks += 1;
+  }
+  assert.equal(clicks, Math.ceil(MAX_CONTEXT_LINES / CONTEXT_STEP), 'expansion stops at the renderer cap');
+  assert.equal(nodesWithClass(reportEl, 'diff-expanded-context').length, MAX_CONTEXT_LINES, 'never more than MAX_CONTEXT_LINES rows');
+  assert.equal(buttonByText(reportEl, 'more lines above'), undefined, 'more disappears at the cap');
+  const hideAtCap = buttonByText(reportEl, 'Hide revealed context above');
+  assert.ok(hideAtCap, 'hide stays available at the cap');
+  assert.equal(hideAtCap.getAttribute('aria-expanded'), 'true');
+  assert.equal(globalThis.__lastFocused?.id, hideAtCap.id, 'focus lands on hide when expansion reaches the cap');
+  assert.equal(changedRows(reportEl).length, 2, 'cap never affects changed rows');
+  hideAtCap.click();
+  assert.equal(nodesWithClass(reportEl, 'diff-expanded-context').length, 0, 'hide is reversible from the cap');
+  const afterCapHide = buttonByText(reportEl, 'more lines above');
+  assert.ok(afterCapHide);
+  assert.equal(globalThis.__lastFocused?.id, afterCapHide.id, 'focus returns to more after hiding from the cap');
+  pass('max-context-lines-cap-and-focus');
+}
+
+{
+  // Zero-context single-probe file: side is unproven, so no control is offered.
+  setUrl('');
+  const singleProbeHunk = {
+    header: { oldStartLine: 2, oldLineCount: 0, newStartLine: 2, newLineCount: 1 },
+    lines: [{ type: 'Add', text: '+b', oldLineNumber: null, newLineNumber: 2 }]
+  };
+  const { reportEl, renderer } = makeRenderer(makeReport({ text: ['a', 'b', 'c'], hunks: [singleProbeHunk] }));
+  renderer.renderReport();
+  assert.equal(buttons(reportEl).filter(node => /more lines|Hide revealed context/.test(node.textContent)).length, 0, 'unproven side renders no context control');
+  assert.equal(nodesWithClass(reportEl, 'diff-expanded-context').length, 0);
+  pass('zero-context-single-probe-render');
 }
 
 {
@@ -465,6 +632,50 @@ function changedRows(root) {
 
 {
   setUrl('');
+  const { reportEl, renderer } = makeRenderer(makeReport({ withNode: true }));
+  renderer.renderReport();
+  buttonByText(reportEl, 'more lines above').click();
+  assert.ok(nodesWithClass(reportEl, 'diff-expanded-context').length > 0);
+  const fileTreeItem = nodesWithClass(reportEl, 'file-tree-item')[0];
+  assert.ok(fileTreeItem, 'file-tree item renders');
+  fileTreeItem.click();
+  assert.equal(nodesWithClass(reportEl, 'diff-expanded-context').length, 0, 'file-tree selection clears revealed context');
+
+  buttonByText(reportEl, 'more lines above').click();
+  assert.ok(nodesWithClass(reportEl, 'diff-expanded-context').length > 0);
+  buttonByText(reportEl, 'Alpha component').click();
+  assert.equal(nodesWithClass(reportEl, 'diff-expanded-context').length, 0, 'component selection clears revealed context');
+  buttonByText(reportEl, 'more lines above').click();
+  assert.ok(nodesWithClass(reportEl, 'diff-expanded-context').length > 0);
+  const nodeJump = nodesWithClass(reportEl, 'node-jump')[0];
+  assert.ok(nodeJump, 'node selection control renders for a selected component');
+  nodeJump.click();
+  assert.equal(nodesWithClass(reportEl, 'diff-expanded-context').length, 0, 'node selection clears revealed context');
+  pass('stale-cleanup-file-tree-and-node');
+}
+
+{
+  setUrl('');
+  const { reportEl, renderer } = makeRenderer();
+  renderer.renderReport();
+  buttonByText(reportEl, 'more lines above').click();
+  const revealedBeforeCollapse = nodesWithClass(reportEl, 'diff-expanded-context').length;
+  assert.ok(revealedBeforeCollapse > 0);
+  const hunkBar = buttons(reportEl).find(node => String(node.className).includes('diff-hunk-bar'));
+  hunkBar.click();
+  assert.equal(hunkBar.getAttribute('aria-expanded'), 'false');
+  const hunkBody = nodesWithClass(reportEl, 'diff-body')[0];
+  assert.ok(hunkBody.classList.contains('collapsed'), 'hunk collapse hides the expanded body');
+  assert.equal(nodesWithClass(reportEl, 'diff-expanded-context').length, revealedBeforeCollapse, 'revealed rows survive a hunk collapse');
+  hunkBar.click();
+  assert.equal(hunkBar.getAttribute('aria-expanded'), 'true');
+  assert.ok(!hunkBody.classList.contains('collapsed'));
+  assert.equal(nodesWithClass(reportEl, 'diff-expanded-context').length, revealedBeforeCollapse, 're-expanding keeps the revealed context');
+  pass('hunk-collapse-while-expanded');
+}
+
+{
+  setUrl('');
   const { reportEl, renderer } = makeRenderer();
   renderer.renderReport();
   buttonByText(reportEl, 'Split').click();
@@ -477,15 +688,31 @@ function changedRows(root) {
 
   const left = nodesWithClass(reportEl, 'diff-side-old')[0];
   const right = nodesWithClass(reportEl, 'diff-side-new')[0];
-  assert.equal(left.children.length, right.children.length, 'split panes keep stable row correspondence');
-  const rightExpanded = right.children.findIndex(child => String(child.className).includes('diff-expanded-context'));
+  const leftRows = nodesWithClass(left, 'diff-line');
+  const rightRows = nodesWithClass(right, 'diff-line');
+  assert.equal(leftRows.length, rightRows.length, 'split panes keep stable row correspondence');
+  assert.equal(nodesWithClass(left, 'diff-split-segment').length, nodesWithClass(right, 'diff-split-segment').length, 'both panes carry the same segments');
+  const rightExpanded = rightRows.findIndex(child => String(child.className).includes('diff-expanded-context'));
   assert.ok(rightExpanded >= 0, 'after-side context appears on the new pane');
-  assert.ok(String(left.children[rightExpanded].className).includes('diff-empty'), 'old pane holds an empty cell at the same row');
+  assert.ok(String(leftRows[rightExpanded].className).includes('diff-empty'), 'old pane holds an empty cell at the same row');
 
-  const unifiedToggle = buttonByText(reportEl, 'Hide revealed context above');
-  assert.equal(unifiedToggle.getAttribute('aria-expanded'), 'true', 'split control exposes the same state as unified');
+  const splitRegion = nodesWithClass(reportEl, 'diff-context-region-above')[0];
+  assert.ok(splitRegion, 'split revealed rows have a labelled region boundary');
+  assert.equal(splitRegion.id, contextRegionId(0, 0, 'above'), 'split region carries the control target id');
+  assert.equal(splitRegion.getAttribute('role'), 'group');
+  assert.equal(splitRegion.getAttribute('aria-label'), 'Revealed context above in src/A.java');
+  const expandedAbove = buttonByText(reportEl, 'Hide revealed context above');
+  assert.equal(expandedAbove.getAttribute('aria-controls'), splitRegion.id);
+  assert.equal(expandedAbove.getAttribute('aria-expanded'), 'true', 'split control exposes the expanded state');
+
+  const unifiedToggle = expandedAbove;
+  assert.equal(unifiedToggle.getAttribute('aria-expanded'), 'true', 'split hide control exposes the same state as unified');
   unifiedToggle.click();
   assert.equal(nodesWithClass(reportEl, 'diff-expanded-context').length, 0, 'split hide removes the revealed rows');
+  assert.equal(nodesWithClass(reportEl, 'diff-context-region-above').length, 0, 'split hide removes the region boundary too');
+  const splitMore = buttonByText(reportEl, 'more lines above');
+  assert.equal(splitMore.getAttribute('aria-expanded'), 'false');
+  assert.equal(splitMore.getAttribute('aria-controls'), contextRegionId(0, 0, 'above'));
   pass('split-consistency-and-row-correspondence');
 }
 

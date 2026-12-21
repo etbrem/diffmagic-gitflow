@@ -31,6 +31,10 @@ export function textLines(file) {
   const cached = textLinesCache.get(file);
   if (cached && cached.text === text) return cached.lines;
   const lines = text.split(/\r?\n/);
+  // Newline-terminated text ends with a delimiter, not an extra empty line.
+  // Keeping that phantom element would make the last line number look valid
+  // and let a context control offer a non-existent line past EOF.
+  if (text.endsWith('\n') && lines.length > 0) lines.pop();
   textLinesCache.set(file, { text, lines });
   return lines;
 }
@@ -54,8 +58,9 @@ function matchesAt(lines, number, line) {
  * Returns `before`, `after`, or `null`. Evidence comes from rows whose text
  * must exist at a known line on exactly one side (Add rows on the new side,
  * Delete rows on the old side, Context rows after the sides diverge). A side is
- * only accepted with at least one match and no mismatch; contradictory
- * evidence yields `null` rather than a guess.
+ * accepted only with at least two independent matching probes or a mismatch
+ * against the opposite side (a single coincidental match is not proof), and no
+ * mismatch of its own; contradictory evidence yields `null`.
  */
 export function detectTextSide(file) {
   const lines = textLines(file);
@@ -64,7 +69,6 @@ export function detectTextSide(file) {
   let after = 0;
   let beforeMiss = 0;
   let afterMiss = 0;
-  let ambiguous = false;
   let probes = 0;
   const probe = (side, number, line) => {
     const hit = matchesAt(lines, number, line);
@@ -95,8 +99,8 @@ export function detectTextSide(file) {
         const newHit = matchesAt(lines, line.newLineNumber, line);
         if (oldHit === null || newHit === null) continue;
         if (oldHit && newHit) {
-          // Repetitive text can match both numberings; that row proves nothing.
-          ambiguous = true;
+          // Repetitive text can match both numberings; that row proves nothing
+          // either way, so ignore it instead of discarding all other evidence.
         } else if (oldHit) {
           before += 1;
         } else if (newHit) {
@@ -109,11 +113,12 @@ export function detectTextSide(file) {
     }
     if (probes >= MAX_PROBES) break;
   }
-  if (ambiguous) return null;
   const afterClean = after > 0 && afterMiss === 0;
   const beforeClean = before > 0 && beforeMiss === 0;
-  if (afterClean && !beforeClean) return 'after';
-  if (beforeClean && !afterClean) return 'before';
+  const afterProven = afterClean && !beforeClean && (after >= 2 || beforeMiss > 0);
+  const beforeProven = beforeClean && !afterClean && (before >= 2 || afterMiss > 0);
+  if (afterProven) return 'after';
+  if (beforeProven) return 'before';
   return null;
 }
 
@@ -136,6 +141,13 @@ export function hunkExtent(hunk, side) {
   const headerStart = side === 'before' ? header?.oldStartLine : header?.newStartLine;
   const headerCount = side === 'before' ? header?.oldLineCount : header?.newLineCount;
   if (!Number.isSafeInteger(headerStart)) return null;
+  if (Number.isSafeInteger(headerCount) && headerCount === 0) {
+    // Zero-line-count side (pure insertion/deletion): the hunk sits between
+    // line `headerStart` and `headerStart + 1`, so it occupies the empty
+    // interval below. Expressing that as start = end + 1 lets a neighbouring
+    // gap include the unchanged line before the insertion point.
+    return { start: headerStart + 1, end: headerStart };
+  }
   const count = Number.isSafeInteger(headerCount) && headerCount > 0 ? headerCount : 1;
   return { start: headerStart, end: headerStart + count - 1 };
 }
@@ -248,4 +260,9 @@ export function contextLines(file, hunkIndex, side, direction, count) {
 /** Stable DOM id for one expand/collapse control (also used for focus restore). */
 export function contextToggleId(fileIndex, hunkIndex, direction, action) {
   return `diff-context-toggle-${fileIndex}-${hunkIndex}-${direction}-${action}`;
+}
+
+/** Stable DOM id for the revealed-context region a control expands. */
+export function contextRegionId(fileIndex, hunkIndex, direction) {
+  return `diff-context-region-${fileIndex}-${hunkIndex}-${direction}`;
 }

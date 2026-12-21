@@ -1,5 +1,5 @@
 import { classifyDiffLine, lineNumberForSide, lineSide } from './viewer-semantics.mjs';
-import { CONTEXT_STEP, contextToggleId } from './viewer-context.mjs';
+import { CONTEXT_STEP, contextRegionId, contextToggleId } from './viewer-context.mjs';
 import { el } from './viewer-dom.mjs';
 import { highlightCode, languageForPath } from './viewer-highlight.mjs';
 import { icon } from './viewer-icons.mjs';
@@ -151,15 +151,37 @@ function renderSideLineCell(line, side, file, mode, ctx, hljs, language, wrapLin
 /**
  * Split body rows. Both panes receive exactly one cell per pair, so vertical
  * alignment is structural and needs no measurement or scroll synchronization.
+ *
+ * Each segment (revealed context above, hunk rows, revealed context below) is
+ * wrapped in the same block in both panes, so no layout changes. A revealed
+ * segment gets the same role/label/id boundary as the unified region on the
+ * pane that holds its text; the opposite pane's empty cells stay aria-hidden.
  */
-function renderSplitScroll(file, hunkLines, mode, ctx, hljs, language, wrapLines) {
+function renderSplitScroll(file, segments, mode, ctx, hljs, language, wrapLines) {
   const scrollport = el('div', 'diff-split-scrollport');
   const panes = el('div', 'diff-split-panes');
   const leftPane = el('div', 'diff-side-pane diff-side-old');
   const rightPane = el('div', 'diff-side-pane diff-side-new');
-  for (const pair of pairSideBySideLines(hunkLines)) {
-    leftPane.append(renderSideLineCell(pair.left, 'left', file, mode, ctx, hljs, language, wrapLines));
-    rightPane.append(renderSideLineCell(pair.right, 'right', file, mode, ctx, hljs, language, wrapLines));
+  for (const segment of segments) {
+    const leftGroup = el('div', 'diff-split-segment');
+    const rightGroup = el('div', 'diff-split-segment');
+    if (segment.direction) {
+      const side = segment.side || (segment.lines || []).find(line => line?.contextSide)?.contextSide;
+      const target = side === 'before' ? leftGroup : rightGroup;
+      const empty = side === 'before' ? rightGroup : leftGroup;
+      target.classList.add('diff-context-region', `diff-context-region-${segment.direction}`);
+      target.id = contextRegionId(segment.fileIndex, segment.hunkIndex, segment.direction);
+      target.setAttribute('role', 'group');
+      target.setAttribute('aria-label', `Revealed context ${segment.direction} in ${file.path}`);
+      empty.classList.add('diff-context-region-empty');
+      empty.setAttribute('aria-hidden', 'true');
+    }
+    for (const pair of pairSideBySideLines(segment.lines)) {
+      leftGroup.append(renderSideLineCell(pair.left, 'left', file, mode, ctx, hljs, language, wrapLines));
+      rightGroup.append(renderSideLineCell(pair.right, 'right', file, mode, ctx, hljs, language, wrapLines));
+    }
+    leftPane.append(leftGroup);
+    rightPane.append(rightGroup);
   }
   panes.append(leftPane, rightPane);
   scrollport.append(panes);
@@ -237,7 +259,7 @@ function contextControl(file, fileIndex, hunkIndex, direction, state, context) {
     const btn = el('button', `diff-context-toggle diff-context-toggle-${direction}`, '');
     btn.type = 'button';
     btn.id = contextToggleId(fileIndex, hunkIndex, direction, action);
-    btn.setAttribute('aria-controls', hunkBodyId(fileIndex, hunkIndex));
+    btn.setAttribute('aria-controls', contextRegionId(fileIndex, hunkIndex, direction));
     btn.setAttribute('aria-expanded', expanded ? 'true' : 'false');
     btn.setAttribute('aria-label', `${label} in ${file.path}`);
     btn.title = `${label} in ${file.path}`;
@@ -255,8 +277,9 @@ function contextControl(file, fileIndex, hunkIndex, direction, state, context) {
   return controls;
 }
 
-function unifiedContextRegion(file, direction, lines, mode, ctx, hljs, language, wrapLines) {
+function unifiedContextRegion(file, fileIndex, hunkIndex, direction, lines, mode, ctx, hljs, language, wrapLines) {
   const region = el('div', `diff-context-region diff-context-region-${direction}`);
+  region.id = contextRegionId(fileIndex, hunkIndex, direction);
   region.setAttribute('role', 'group');
   region.setAttribute('aria-label', `Revealed context ${direction} in ${file.path}`);
   region.append(renderUnifiedLines(file, lines, mode, ctx, hljs, language, wrapLines));
@@ -343,11 +366,19 @@ export function renderFileDiff(file, options) {
     const aboveControl = contextControl(file, fileIndex, hunkIndex, 'above', above, context);
     if (aboveControl) body.append(aboveControl);
     if (viewMode === 'split') {
-      body.append(renderSplitScroll(file, [...aboveLines, ...visible, ...belowLines], mode, ctx, hljs, language, wrapLines));
+      const segments = [];
+      if (aboveLines.length) {
+        segments.push({ direction: 'above', side: context?.side, fileIndex, hunkIndex, lines: aboveLines });
+      }
+      segments.push({ lines: visible });
+      if (belowLines.length) {
+        segments.push({ direction: 'below', side: context?.side, fileIndex, hunkIndex, lines: belowLines });
+      }
+      body.append(renderSplitScroll(file, segments, mode, ctx, hljs, language, wrapLines));
     } else {
-      if (aboveLines.length) body.append(unifiedContextRegion(file, 'above', aboveLines, mode, ctx, hljs, language, wrapLines));
+      if (aboveLines.length) body.append(unifiedContextRegion(file, fileIndex, hunkIndex, 'above', aboveLines, mode, ctx, hljs, language, wrapLines));
       body.append(renderUnifiedLines(file, visible, mode, ctx, hljs, language, wrapLines));
-      if (belowLines.length) body.append(unifiedContextRegion(file, 'below', belowLines, mode, ctx, hljs, language, wrapLines));
+      if (belowLines.length) body.append(unifiedContextRegion(file, fileIndex, hunkIndex, 'below', belowLines, mode, ctx, hljs, language, wrapLines));
     }
     const belowControl = contextControl(file, fileIndex, hunkIndex, 'below', below, context);
     if (belowControl) body.append(belowControl);
