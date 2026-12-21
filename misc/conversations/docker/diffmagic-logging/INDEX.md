@@ -21,6 +21,20 @@ One canonical home per fact; update here first, link elsewhere.
   `Main.java:328` IndexOutOfBounds, missing lhs/rhs.json).
 - Linear issue: [LIN-35](https://linear.app/linear-personal34/issue/LIN-35/p-008-add-timestamped-trace-logging-as-instrumentation-patch-on-pinned) (Diffmagic project; title predates the P-009 correction).
 
+## P-009 pristine rerun (branch `docs/p009-option1-rerun`)
+- Runs the 20 `commits.csv` pairs in image `fbdee5b55f65` (`localhost/factory/diffmagic:local`),
+  built from `Bitroix1/diffmagic@221888f3` with no P-00x patches and no `FILES_DIR` wrapper:
+  original hardcoded `Diffmagic/difftastic_for_diffmagic/Files/{lhs,rhs}` + `mvn -B -q exec:java`.
+- Outcome (all `mat_rc=0`, `mvn_rc=0`): 15 done; 4 partial, no `diff_components.json`
+  (camel `d2d55e2ad750`, hbase `83349f11935b`, maven `07a99131e33d`, tika `94578a2010df`);
+  1 no output (kafka `31636802a6c3`, empty lhs, `Main.java:328` IndexOutOfBounds).
+  The same 5 commits failed on the instrumented `:p009` image.
+- Data: `P009-RUN-TRACES.txt` (verbatim trace lines per run), `P009-TRACE-TIMINGS.md`,
+  `P009-RUN-SUMMARY.tsv`; sources as run: `p009-sources-as-run/SOURCES.md`; scripts and
+  commit pairs: `run-scripts/{inner.sh,run-all.sh,pairs.txt}`.
+- This branch starts at `110f82d`; the earlier instrumented `:p009` run docs are on
+  `docs/diffmagic-logging-workspace` (not carried here, to avoid mixing runs).
+
 ## Paths
 - Repo worktree (planning docs): `/workspace/diffmagic/work/p009-logging-docs`
   (branch `docs/diffmagic-logging-workspace`).
