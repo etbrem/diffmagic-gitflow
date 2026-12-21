@@ -107,7 +107,7 @@ ARG APP_CACHE_BUST=0
 COPY app /opt/diffmagic/app
 COPY docker/entrypoint.sh /usr/local/bin/diffmagic
 COPY docker/*.py /opt/diffmagic/docker/
-RUN chmod +x /usr/local/bin/diffmagic /opt/diffmagic/scripts/*.sh /opt/diffmagic/scripts/materialize-public-git.py \
+RUN chmod +x /usr/local/bin/diffmagic /opt/diffmagic/scripts/*.sh /opt/diffmagic/scripts/materialize-public-git.py /opt/diffmagic/scripts/materialize-public-api.py /opt/diffmagic/scripts/materialize-public.py \
     && ln -sfn difftastic_for_diffmagic /opt/diffmagic/Diffmagic/difftastic \
     && install -D -m 0644 /opt/diffmagic/pom.xml /opt/diffmagic/Diffmagic/diffmagic/diffmagicmaven/pom.xml \
     && mkdir -p /data /cache/repos /opt/diffmagic/workspace /opt/diffmagic/var/home \

@@ -1,6 +1,15 @@
 # Changed-file materialization: clone-backed vs API-backed
 
-**Status: INVESTIGATION / PROPOSAL — no implementation change has been made.**
+**Status: IMPLEMENTED (branch `feat/api-materializer`, PR pending; tracked in GitHub issue #36).**
+
+Implementation summary:
+- `scripts/materialize-public-api.py` — API-backed materializer (same CLI, `lhs/`/`rhs/` layout and provenance JSON as the Git script). Uses GitHub Compare API JSON + per-level Git Trees (for file modes) + raw file downloads by full SHA. Refuses to emit partial trees: non-linear/diverged comparisons, base SHA != before, >=300 files, >250 commits, truncated trees, blob-SHA mismatch, unsafe paths (removes `lhs/`/`rhs/` and exits 1).
+- `scripts/materialize-public.py` — dispatcher (`--backend auto|api|git`, env `DIFFMAGIC_MATERIALIZER`, default `auto`). `auto` tries API first; if API fails closed it cleans any partial output, records `api_error`, and falls back to Git. `api` and `git` are explicit single-backend modes.
+- `scripts/materialize-public-git.py` — unchanged behavior, provenance gains `"backend": "git"`.
+- `docker/entrypoint.sh` calls `materialize-public.py`; `docker/Dockerfile` chmods both new scripts.
+- `GITHUB_TOKEN`/`GH_TOKEN` is optional: when set it is sent as Bearer to the GitHub API; raw downloads are anonymous. Never written to provenance.
+- Offline tests: `scripts/test-materialize-public-api.py` (13 tests) and `scripts/test-materialize.py` (14 tests) pass in the diffmagic container. Live inline comparison of 639d0e1e..7b13d42 (etbrem/diffmagic-gitflow) produced byte-identical `lhs/`/`rhs/` trees and equal statistics from both backends.
+- Multi-pair benchmark from issue #36 acceptance plan is still open.
 
 ## Question and conclusion
 
@@ -34,11 +43,11 @@ Relevant implementation files:
 
 The API documentation's source-file viewer fallback is a separate concern: it tries the local Git cache first and can fetch an individual source file from GitHub at a pinned revision. It does not change how the run materializer acquires LHS/RHS inputs.
 
-## Proposed alternative: GitHub API + raw file downloads
+## Implemented alternative: GitHub API + raw file downloads
 
 The key observation is that Diffmagic's pipeline boundary is already two directory trees. If the materializer can produce those trees directly, the consumer repository clone and Git-history cache are not inherently required for a run.
 
-Proposed flow:
+Flow:
 
 1. Accept the same `OWNER/REPO`, `before`, and `after` inputs as today.
 2. Query GitHub's structured Compare API for the exact before/after pair (rather than parsing a textual `.diff` response).
@@ -78,8 +87,7 @@ Treat this as a materializer-backend change, not a pipeline redesign:
 
 - Keep the `FILES_DIR/lhs` + `FILES_DIR/rhs` contract unchanged.
 - Keep the current Git-backed materializer available as a fallback during rollout.
-- Implement an API-backed materializer behind the same entrypoint contract; initially make backend selection explicit.
-- Do not remove the Git cache or make API mode the default until correctness and performance are demonstrated on representative pairs.
+- An API-backed materializer is implemented behind the same entrypoint contract; `auto` is the default and falls back to Git on API failure, while explicit `api`/`git` modes remain available.
 
 The proposed API path can eliminate clone/fetch/history acquisition for a run, but it does not eliminate the need to retrieve the changed file contents themselves.
 

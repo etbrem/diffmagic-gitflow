@@ -196,7 +196,7 @@ cmd_run() {
 
   local materialization="$RUN_WORK/materialization.json"
   begin_step materialize
-  python3 "$SCRIPTS_DIR/materialize-public-git.py" \
+  python3 "$SCRIPTS_DIR/materialize-public.py" \
     --source-repository "$repo" \
     --before "$before" \
     --after "$after" \
