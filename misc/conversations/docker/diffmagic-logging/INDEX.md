@@ -29,3 +29,7 @@ One canonical home per fact; update here first, link elsewhere.
 - Logging fork checkout: `/tmp/dm-logging` (shallow fetch of `Bitroix1/diffmagic` `221888f3`).
 - Benchmark inputs: `/workspace/diffmagic/work/bench-csv/commits.csv`.
 - Conversation playbook: `/workspace/shared/playbooks/conversations.md`, `plan.md`.
+- P-009 verbatim per-run trace lines: `P009-RUN-TRACES.txt` (20 G3 runs, from
+  `data/.jobs/<run-id>.log`).
+- P-009 patched sources as run in the container: `p009-patched-sources/`
+  (`Main.java`, `novel_components.py`, provenance in `SOURCES.md`).
