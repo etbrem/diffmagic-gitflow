@@ -1,6 +1,6 @@
 # Progress
 
-**Status:** Investigation and planning complete; selective implementation authorized 2026-12-21. Phase 0 (baseline audit) complete at `c0cf1cf` (P0 evidence `02ec666`); Phase 1 (browser-safe semantic range mapping) complete at `e9e2a68` on `work/lin-13-p1`; Phase 2 (component-focused diff navigation) complete at `9fb3f72` on `t3/component-diff-navigation`; Phase 3 (context expansion and navigation refinement) complete at `0f7d211` on `work/lin-13-p3`; MEDIUM review findings fixed at `d4f4e5e`.
+**Status:** Investigation and planning complete; selective implementation authorized 2026-12-21. Phase 0 (baseline audit) complete at `c0cf1cf` (P0 evidence `02ec666`); Phase 1 (browser-safe semantic range mapping) complete at `e9e2a68` on `work/lin-13-p1`; Phase 2 (component-focused diff navigation) complete at `9fb3f72` on `t3/component-diff-navigation`; Phase 3 (context expansion and navigation refinement) complete at `0f7d211` on `work/lin-13-p3`; MEDIUM review findings fixed at `d4f4e5e`. Phase 4 (optional parity) is deferred: no verified parity gap remains after Phase 3; reopen it only if a concrete gap is demonstrated. Phase 5 (regression and interactive verification) is in progress.
 
 ## Completed
 
@@ -19,6 +19,9 @@
 - [x] Phase 2 at `9fb3f72` on `t3/component-diff-navigation`: semantic projection in `viewer-artifact`, side-aware classification in `viewer-diff-render`, component/node navigation and explainable All/Miscellaneous behavior in `viewer-report`/`viewer.css`, plus `app/test-viewer-component-navigation.mjs`; full regression recorded in `EVIDENCE.md` (E-017–E-019).
 - [x] Phase 3 at `0f7d211` on `work/lin-13-p3`: proven-side context expansion from the artifact's file text in the new pure `app/viewer-context.mjs`, reversible accessible controls in both diff modes, hunk/file accessible state, stable split row pairing, selection-scoped state cleanup and focus restoration, plus `app/test-viewer-context.mjs`; regression and real-artifact check recorded in `EVIDENCE.md` (E-020, E-021).
 - [x] Phase 3 review follow-up at `d4f4e5e`: partial context expansion is now reversible (separate more/hide controls), `textLines` is cached per file with invalidation, and side detection rejects ambiguous evidence while `contextGap` independently excludes changed lines. `EVIDENCE.md` E-022; 27 viewer test files pass.
+- [x] Semantic-bridge follow-up at `53cb8e3`: removed the pre-semantic `allComponentLines` index and the duplicate `viewer-core` classification helpers so `withSemantics`/`viewer-semantics` is the single ownership source, plus `app/test-viewer-semantic-bridge.mjs` proving the projection, legacy projection, indices and caps. `EVIDENCE.md` E-023; 28 viewer test files pass.
+- [ ] Phase 4 (optional parity): **deferred**. No verified parity gap remains after Phase 3; reopen only if a concrete gap is demonstrated.
+- [ ] Phase 5 (regression and interactive verification): in progress - real artifact loaded in a browser against a local Docker-mode serve; remaining checks recorded in `EVIDENCE.md`.
 
 ## Findings
 
@@ -32,7 +35,7 @@
 
 1. ~~Address any Phase 3 review findings~~ done at `d4f4e5e` (E-022); no blocking finding remains.
 2. Verify Phases 2–3 interactively against real artifacts in Docker/GitHub modes, including a real browser at desktop and narrow widths (Playwright is not installed here).
-3. Run the applicable Docker route/CI checks, then open the LIN-13 pull request when the user asks; do not push or merge from this phase.
+3. Push `work/lin-13-p3` and open a single LIN-13 pull request (user asked 2026-12-21); run the applicable Docker route/CI checks; do not merge.
 4. Update LIN-13 with the implementation and evidence; close it only when its acceptance criteria are met.
 
 ## Process note
