@@ -17,6 +17,9 @@ class FakeElement {
     };
     this.listeners = {};
     this.attributes = {};
+    this.value = '';
+    this.selectionStart = 0;
+    this.selectionEnd = 0;
   }
   setAttribute(name, value) { this.attributes[name] = value; }
   getAttribute(name) { return this.attributes[name]; }
@@ -27,7 +30,9 @@ class FakeElement {
   }
   replaceChildren() { this.children = []; }
   addEventListener(type, handler) { this.listeners[type] = handler; }
-  blur() {}
+  focus() { document.activeElement = this; }
+  blur() { if (document.activeElement === this) document.activeElement = null; }
+  setSelectionRange(start, end) { this.selectionStart = start; this.selectionEnd = end; }
   get isConnected() { return true; }
   get textContent() {
     return (this.children || []).map(child => child.textContent ?? '').join('');
@@ -47,6 +52,7 @@ class FakeSvg {
   append(...c) { this.children.push(...c); }
 }
 globalThis.document = {
+  activeElement: null,
   createElement: tag => new FakeElement(tag),
   createElementNS(_ns, tag) {
     if (tag === 'svg' || tag === 'path') return new FakeSvg();
@@ -67,6 +73,16 @@ function findButtons(root) {
   const out = [];
   const walk = node => {
     if (node?.tagName === 'BUTTON') out.push(node);
+    for (const child of node.children || []) walk(child);
+  };
+  walk(root);
+  return out;
+}
+
+function findInputs(root) {
+  const out = [];
+  const walk = node => {
+    if (node?.tagName === 'INPUT') out.push(node);
     for (const child of node.children || []) walk(child);
   };
   walk(root);
@@ -202,6 +218,34 @@ function makeRenderer(reportData) {
   const sourceText = collectText(reportEl);
   assert.equal(sourceText.includes('stale source'), false, 'superseded source fetch does not paint stale text');
   console.log('PASS source-fetch-supersession');
+}
+
+{
+  const { reportEl, renderer } = makeRenderer(populatedReport);
+  renderer.renderReport();
+  const findFilter = () =>
+    findInputs(reportEl).find(input => String(input.placeholder || '').includes('Filter'));
+  const filter = findFilter();
+  assert.ok(filter, 'component filter input is rendered');
+  filter.focus();
+  filter.value = 'Demo';
+  filter.setSelectionRange(4, 4);
+  filter.listeners.input();
+  assert.equal(findFilter(), filter, 'filter input element survives the repaint');
+  assert.equal(document.activeElement, filter, 'filter keeps focus after typing');
+  assert.equal(filter.selectionStart, 4, 'caret start preserved after typing');
+  assert.equal(filter.selectionEnd, 4, 'caret end preserved after typing');
+  assert.match(collectText(reportEl), /DemoType\.run/, 'matching component stays listed');
+  filter.value = 'zzz';
+  filter.setSelectionRange(3, 3);
+  filter.listeners.input();
+  assert.equal(document.activeElement, filter, 'filter keeps focus when nothing matches');
+  assert.doesNotMatch(collectText(reportEl), /DemoType\.run/, 'non-matching component is filtered out');
+  filter.value = '';
+  filter.setSelectionRange(0, 0);
+  filter.listeners.input();
+  assert.match(collectText(reportEl), /DemoType\.run/, 'clearing the filter restores all components');
+  console.log('PASS component-filter-focus');
 }
 
 console.log('PASS test-viewer-report-render.mjs');

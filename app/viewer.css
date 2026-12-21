@@ -395,8 +395,8 @@ h3 { font-size: 13px; margin-bottom: 8px; }
 .diff-file { border: 1px solid var(--dm-border); border-radius: 6px; margin: 8px 0; overflow: hidden; }
 .diff-file-header { position: sticky; top: 0; z-index: 3; background: var(--dm-surface); border-bottom: 1px solid var(--dm-border); padding: 6px 8px; }
 .diff-file-title { display: inline-flex; align-items: center; gap: 6px; flex: 1; min-width: 0; }
-.diff-file-name { font-weight: 600; font-size: 13px; }
-.diff-file-dir { font-size: 12px; color: var(--dm-muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.diff-file-name { font-weight: 600; font-size: 13px; flex-shrink: 0; }
+.diff-file-dir { font-size: 12px; color: var(--dm-muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
 .diff-file-badges { display: flex; gap: 4px; }
 .diff-hunk-bar, .diff-split-hunk .diff-hunk-bar {
   display: flex;
@@ -562,6 +562,14 @@ h3 { font-size: 13px; margin-bottom: 8px; }
 .diff-body.diff-side-by-side {
   min-width: 0;
   max-width: 100%;
+}
+/* The split hunk must not grow to its content width: otherwise the split
+   scrollport widens past the file card and the outer diff scrollport (or the
+   page) scrolls instead of the code area. */
+.diff-body-wrap .diff-hunk-block.diff-split-hunk,
+.diff-body-wrap .diff-body.diff-side-by-side {
+  min-width: 0;
+  width: 100%;
 }
 .diff-split-panes {
   display: flex;
