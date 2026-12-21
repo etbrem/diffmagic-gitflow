@@ -2,14 +2,13 @@ import fs from 'node:fs';
 import path from 'node:path';
 import assert from 'node:assert/strict';
 import {
-  classifyDiffLine,
-  collectComponentLines,
   getDiffFiles,
   parsePosition,
   projectComponents,
   verifyArtifact,
   verifyArtifactOffline
 } from './viewer-core.mjs';
+import { buildOwnershipIndex, classifyDiffLine } from './viewer-semantics.mjs';
 
 const dir = process.env.DIFFMAGIC_ARTIFACT_DIR;
 if (!dir) {
@@ -84,12 +83,12 @@ assert.equal(components[0].name, 'Method isReady added in Hello');
 assert.ok(components[0].locations.some(loc => loc.side === 'after' && loc.startLine === 12 && loc.endLine === 14));
 assert.ok(components[0].nodes.some(node => node.type.startsWith('MethodDeclaration')));
 
-const allLines = collectComponentLines(components);
+const ownership = buildOwnershipIndex(components.flatMap(component => component.locations));
 const hunkLines = files[0].diff.hunks.flatMap(hunk => hunk.lines);
 const methodLine = hunkLines.find(line => line.type === 'Add' && line.newLineNumber === 12);
 const versionLine = hunkLines.find(line => line.type === 'Add' && line.newLineNumber === 9);
-assert.equal(classifyDiffLine(methodLine, components[0], allLines, files[0].path), 'selected');
-assert.equal(classifyDiffLine(versionLine, 'misc', allLines, files[0].path), 'misc');
+assert.equal(classifyDiffLine(methodLine, components[0], ownership, files[0].path), 'selected');
+assert.equal(classifyDiffLine(versionLine, 'misc', ownership, files[0].path), 'misc');
 
 const brokenEntries = new Map(entries);
 brokenEntries.set('outputs/diff_components.json', new TextEncoder().encode('{}'));

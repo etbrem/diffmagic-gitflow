@@ -181,25 +181,3 @@ export function projectComponents(raw, rawNodes, files) {
     };
   });
 }
-
-export function collectComponentLines(components) {
-  const map = new Map();
-  for (const component of components || []) for (const loc of component.locations || []) {
-    if (!loc.file) continue;
-    const key = `${loc.file}\0${loc.side}`;
-    if (!map.has(key)) map.set(key, new Set());
-    for (let n = loc.startLine; n <= Math.min(loc.endLine, loc.startLine + 2000); n++) map.get(key).add(n);
-  }
-  return map;
-}
-
-export function classifyDiffLine(line, selected, allLines, file) {
-  if (line.type !== 'Add' && line.type !== 'Delete') return 'context';
-  const side = line.type === 'Delete' ? 'before' : 'after';
-  const number = side === 'before' ? line.oldLineNumber : line.newLineNumber;
-  if (!Number.isSafeInteger(number)) return 'unassigned';
-  const key = `${file}\0${side}`;
-  if (selected === 'all') return 'all';
-  if (selected === 'misc') return allLines.get(key)?.has(number) ? 'other-component' : 'misc';
-  return (selected.locations || []).some(loc => loc.file === file && loc.side === side && number >= loc.startLine && number <= loc.endLine) ? 'selected' : 'other-component';
-}

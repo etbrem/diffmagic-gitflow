@@ -315,7 +315,6 @@ function makeReport({ text = AFTER, hunks = [hunk()] } = {}) {
       }
     ],
     files: [{ path: 'src/A.java', status: 'Modified', diff: { text: text.join('\n'), hunks } }],
-    allComponentLines: new Map(),
     semantic: { locations, diagnostics: [], ownership: new Map(), diagnosticsIndex: new Map() },
     provenance: 'toolchain',
     patch: 'diff --git a/src/A.java b/src/A.java'

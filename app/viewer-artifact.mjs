@@ -1,6 +1,5 @@
 import { LIMITS, readBodyBounded, unzip } from './zip-guard.mjs';
 import {
-  collectComponentLines,
   getDiffFiles,
   projectComponents,
   verifyArtifact,
@@ -98,7 +97,6 @@ export async function buildReportFromGithubArtifact({ zipBytes, entries, metadat
     ...verified,
     files,
     components,
-    allComponentLines: collectComponentLines(components),
     ...withSemantics(verified, files, components),
     metadata
   };
@@ -112,7 +110,6 @@ export async function buildReportFromLocalZip({ zipBytes, entries, repositoryFul
     ...verified,
     files,
     components,
-    allComponentLines: collectComponentLines(components),
     ...withSemantics(verified, files, components),
     metadata: { name: verified.manifest.artifact_name, source: 'local-zip' }
   };

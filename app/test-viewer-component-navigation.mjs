@@ -208,7 +208,6 @@ function makeReport() {
     metadata: { name: 'demo-artifact' },
     components,
     files: [fileA, fileB],
-    allComponentLines: new Map(),
     semantic: {
       locations: allLocations,
       diagnostics,
