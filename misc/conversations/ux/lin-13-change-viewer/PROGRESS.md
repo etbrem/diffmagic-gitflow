@@ -1,6 +1,6 @@
 # Progress
 
-**Status:** Investigation and planning complete; selective implementation authorized 2026-12-21. Phase 0 (baseline audit) complete at `c0cf1cf` (P0 evidence `02ec666`); Phase 1 (browser-safe semantic range mapping) complete at `e9e2a68` on `work/lin-13-p1`; Phase 2 (component-focused diff navigation) complete at `9fb3f72` on `t3/component-diff-navigation`; Phase 3 (context expansion and navigation refinement) complete at `0f7d211` on `work/lin-13-p3`; MEDIUM review findings fixed at `d4f4e5e`. P3 review findings fixed at `4010fff`; dangling `aria-controls` LOW fixed at `95281d3`. Phase 4 (optional parity) is deferred: no verified parity gap remains after Phase 3; reopen it only if a concrete gap is demonstrated. Phase 5 (regression and interactive verification) is complete against the recorded limits; the work is pushed on `work/lin-13-p3` as PR #47 with Docker CI green, open and unmerged.
+**Status:** Investigation and planning complete; selective implementation authorized 2026-12-21. Phase 0 (baseline audit) complete at `c0cf1cf` (P0 evidence `02ec666`); Phase 1 (browser-safe semantic range mapping) complete at `e9e2a68` on `work/lin-13-p1`; Phase 2 (component-focused diff navigation) complete at `9fb3f72` on `t3/component-diff-navigation`; Phase 3 (context expansion and navigation refinement) complete at `0f7d211` on `work/lin-13-p3`; MEDIUM review findings fixed at `d4f4e5e`. P3 review findings fixed at `4010fff`; dangling `aria-controls` LOW fixed at `95281d3`. Phase 4 (optional parity) is deferred: no verified parity gap remains after Phase 3; reopen it only if a concrete gap is demonstrated. Phase 5 (regression and interactive verification) is complete against the recorded limits; the work is pushed on `work/lin-13-p3` as PR #47 with Docker CI green, open and unmerged. Phase 6 (documentation and issue closure decision) is complete in the docs: the acceptance-criteria checklist below is satisfied, LIN-13 has its final evidence comment, and the issue is intentionally left open until PR #47 merges.
 
 ## Completed
 
@@ -21,7 +21,28 @@
 - [x] Phase 3 review follow-up at `d4f4e5e`: partial context expansion is now reversible (separate more/hide controls), `textLines` is cached per file with invalidation, and side detection rejects ambiguous evidence while `contextGap` independently excludes changed lines. `EVIDENCE.md` E-022; 27 viewer test files pass.
 - [x] Semantic-bridge follow-up at `53cb8e3`: removed the pre-semantic `allComponentLines` index and the duplicate `viewer-core` classification helpers so `withSemantics`/`viewer-semantics` is the single ownership source, plus `app/test-viewer-semantic-bridge.mjs` proving the projection, legacy projection, indices and caps. `EVIDENCE.md` E-023; 28 viewer test files pass.
 - [ ] Phase 4 (optional parity): **deferred**. No verified parity gap remains after Phase 3; reopen only if a concrete gap is demonstrated.
+- [x] Phase 6 (documentation and issue closure decision) at `9e23d31` + this docs commit: PROGRESS/README/NEXT_PROMPT finalized, acceptance criteria checked, LIN-13 commented with PR #47 and evidence, issue left open pending merge. `EVIDENCE.md` E-026.
 - [x] Phase 5 (regression and interactive verification) at `95281d3`: 28 viewer test files pass, `test-java-discovery` has only the accepted pre-existing `generic-staging-listing` failure (E-010), real netty artifact checked read-only and in a browser at desktop and narrow widths against a local Docker-mode serve, Docker CI on PR #47 green (`docker-build-smoke`, `build-and-smoke-test`), two independent P3/P3-fix reviews returned approve. Limits: Playwright is not installed, only `Modified+` artifacts were exercised, and wrapped split rows may differ in pixel height (E-021, E-024, E-025).
+
+## Final commit list (`work/lin-13-p3`)
+
+- Phase 0 baseline: `c0cf1cf` (audit evidence `059cfaa`, earlier P0 note `02ec666`); authorization gate E-009.
+- Phase 1 semantic mapping: `e9e2a68` (evidence `d68577b`, `f215f7c`).
+- Phase 2 component navigation: `9fb3f72` (evidence `f9b78eb`).
+- Phase 3 context expansion: `0f7d211` (evidence `59c5c53`); review follow-up `d4f4e5e` (evidence `401b53e`); semantic-bridge cleanup `53cb8e3` (evidence `d7672f3`); P3 review fixes `4010fff`, `95281d3` (evidence E-024).
+- Phase 5 docs: `9e23d31` (E-025); Phase 6 docs: this commit (E-026).
+- Phase 4: deferred, no commit.
+
+## Acceptance criteria (LIN-13)
+
+1. **Replacement-versus-reuse decision documented with upstream and current-app evidence.** Met: `DECISIONS.md` D-001, `RESEARCH.md`, PLAN/README; retain `app/`.
+2. **Follow-up port preserves report/artifact and Docker API contracts.** Met: schema-v2 artifact validation, REST/MCP/auth/Docker unchanged (E-023; `docker/` not modified).
+3. **Side-aware, multi-line semantic positions mapped correctly and tested against real artifacts.** Met: `viewer-semantics.mjs` + semantics tests (E-015, E-016), semantic-bridge real artifact 9 components/32 locations/0 diagnostics (E-023), context side detection and real-artifact reveal checks (E-021, E-024).
+4. **Component, All and Miscellaneous modes correct; unassigned changes not hidden.** Met: component-navigation tests (E-017–E-019); All is the complete diff and Miscellaneous is only unassigned changed lines.
+5. **Existing viewer, mobile, artifact-validation and Docker CI tests green.** Met: 28 `app/test-viewer-*.mjs` files, 0 failures; auth/workflow/zip-guard tests pass; `test-java-discovery` has only the accepted pre-existing E-010 failure; PR #47 Docker CI green (E-021, E-023–E-025, E-026).
+6. **No Electron runtime or wholesale upstream dependency tree in the Docker service.** Met: static `app/` only, no new runtime dependencies; adapted upstream behavior under its MIT license (D-001, D-003).
+
+Remaining limits (not acceptance failures): Playwright is not installed, only `Modified+` artifacts were exercised, and wrapped split rows may differ in pixel height.
 
 ## Findings
 
@@ -36,7 +57,7 @@
 1. ~~Address any Phase 3 review findings~~ done at `d4f4e5e` (E-022); no blocking finding remains.
 2. ~~Verify Phases 2–3 interactively against real artifacts in Docker/GitHub modes, including a real browser at desktop and narrow widths~~ done (E-021, E-024); Playwright remains unavailable and only `Modified+` artifacts were exercised.
 3. ~~Push `work/lin-13-p3` and open a single LIN-13 pull request~~ done: PR #47 (https://github.com/etbrem/diffmagic-gitflow/pull/47) at `95281d3`, Docker CI green, open and unmerged.
-4. Update LIN-13 with the implementation and evidence; close it only when its acceptance criteria are met. Awaiting the user's merge/review decision on PR #47.
+4. ~~Update LIN-13 with the implementation and evidence; close it only when its acceptance criteria are met~~ done in Phase 6: LIN-13 has the final evidence comment and stays open until PR #47 merges (its acceptance criteria are met; closure follows the merge). Awaiting the user's merge/review decision on PR #47.
 
 ## Process note
 

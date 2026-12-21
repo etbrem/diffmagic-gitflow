@@ -244,3 +244,13 @@ The temporary-profile wrapper defaults to `--optchat-connect off` and the `pi-op
 - PR #47 (`work/lin-13-p3` → `main`), head `95281d3d173c2e1c56d359f83e06f2aaf14c4a4b`, open, mergeable, 0 unresolved review threads, not merged.
 - Checks on that head: `docker-build-smoke` success, `build-and-smoke-test` success, `build-consumer-cache` skipped; 3 passed, 0 pending, 0 failed.
 - This closes the Phase 5 Docker route/CI item. Remaining limits are unchanged: Playwright is not installed, only `Modified+` artifacts were exercised, and wrapped split rows can differ in pixel height.
+
+## E-026 Phase 6 documentation and issue-closure verification
+
+**Status:** VERIFIED (Phase 6 docs commit on `work/lin-13-p3`, PR #47).
+
+- **Tests at `9e23d31`:** all 28 `app/test-viewer-*.mjs` files pass, 0 failures. `app/test-java-discovery.mjs` still has only the accepted pre-existing `generic-staging-listing` failure (E-010), accepted as unrelated to LIN-13.
+- **PR #47:** open, mergeable, 0 unresolved review threads, not merged; base `main`, head `work/lin-13-p3`. Checks reported at the `9e23d31` head: 1 passed (`docker-build-smoke`), 0 pending, 0 failed; the earlier `95281d3` head had `docker-build-smoke` and `build-and-smoke-test` success with `build-consumer-cache` skipped (E-025).
+- **Reviews:** two independent read-only reviews returned approve (P3 review round resolved at `4010fff`/`95281d3`, E-024).
+- **Documentation:** PROGRESS.md records Phase 6, the final commit list and the acceptance-criteria checklist; README.md and NEXT_PROMPT were updated to the post-implementation state. No code or behavior changed.
+- **LIN-13:** final evidence comment posted with the PR #47 link, test/CI numbers and the approving reviews. The issue is deliberately left open (Todo) until PR #47 merges; its six acceptance criteria are met by the recorded evidence.

@@ -6,7 +6,7 @@ Evaluate the original `Bitroix1/change_viewer` application against the current `
 
 ## Status
 
-**Investigation complete; implementation not started.** The recommendation is to retain `app/` as the product viewer and selectively port the relevant interaction behavior from the original folder-compare implementation. Do not package or embed the complete Electron application in the Docker image.
+**Selective implementation complete; merge pending.** The recommendation is to retain `app/` as the product viewer and selectively port the relevant interaction behavior from the original folder-compare implementation. Phases 0–3 and 5–6 are complete on `work/lin-13-p3` (PR #47, Docker CI green, open and unmerged); Phase 4 is deferred with no verified parity gap. Do not package or embed the complete Electron application in the Docker image.
 
 ## Scope
 
