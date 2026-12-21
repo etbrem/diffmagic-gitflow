@@ -1,7 +1,8 @@
 # P-009 logging — execution plan
 
-Status: S0-S4 done (S1-S4 in phase P1, 2026-12-21); S5-S7 are approval gates G1-G3, not
-started; S8 after them. Owner: diffmagicbot / coding agent. Linear issue: [LIN-35](https://linear.app/linear-personal34/issue/LIN-35/p-008-add-timestamped-trace-logging-as-instrumentation-patch-on-pinned) (title predates the P-009 id correction).
+Status: S0-S4 done (S1-S4 in phase P1, 2026-12-21); S5-S7 done at the approved gates G1-G3
+(2026-12-21, E-007..E-009: image built, serve deployed + smoke, 20-commit benchmark 15/20 done);
+S8 docs updated, PR/publish still needs I B. Owner: diffmagicbot / coding agent. Linear issue: [LIN-35](https://linear.app/linear-personal34/issue/LIN-35/p-008-add-timestamped-trace-logging-as-instrumentation-patch-on-pinned) (title predates the P-009 id correction).
 
 ## 1. Objective
 Ship the timestamped trace logging from `Bitroix1/diffmagic@221888f3` as instrumentation patch

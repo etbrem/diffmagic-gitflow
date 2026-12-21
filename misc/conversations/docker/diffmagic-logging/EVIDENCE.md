@@ -212,3 +212,97 @@ Local edits and static checks only. No compile, no build, no deploy, no push.
   the upstream repos and runs `mvn compile` (a build, out of S4 scope per the no-compile rule), and
   the clone hit `fatal: write error: Disk quota exceeded` on the /tmp tmpfs (889 MB free). It is a
   build test, deferred to the S5 build environment.
+
+## E-007 — G1/S5: instrumented image build (2026-12-21)
+
+Approval: I B approved G1 (relayed by the main thread). Rootful podman via `admin sudo`, `layers=false`.
+
+- Build source: `/srv/podman/diffmagic/src` checked out detached at
+  `110f82dd57e7f6a78bdaeacb36ef82c77b36f982` (`docs/diffmagic-logging-workspace`, contains P-009).
+- Command:
+  `admin sudo podman build --layers=false --network=host -f /srv/podman/diffmagic/src/docker/Dockerfile -t localhost/factory/diffmagic:p009 /srv/podman/diffmagic/src`
+  (log `/srv/podman/diffmagic/logs/build-p009.log`)
+- Exit code: **0**. `INSTRUMENTATION=on` (Dockerfile default). Overlay stage:
+  `apply-patches: P-001..P-009 applied`, `done (applied=9 skipped=0 dry_run=0 verify_only=0)`;
+  Maven `package` succeeded; final `COMMIT localhost/factory/diffmagic:p009`.
+- Image: `25160038dc918799e2621279b2338fa496ffbfc652b5a44b6f8b26bfdc496cff`,
+  digest `sha256:119a6d93dce66ee096cc4786fcaf123c0a350d1962f1d9e9da9460cc629e6e35`, 572 MB.
+- Previous image `fbdee5b55f65` was kept (now untagged/dangling) for rollback; nothing was deleted.
+
+## E-008 — G2/S6: deploy, smoke, runtime gate check (2026-12-21)
+
+Approval: I B approved G2. Deploy: `podman tag …:p009 …:local` then
+`admin sudo bash /srv/podman/factory.sh restart diffmagic` (container `diffmagic-serve`,
+host network, 127.0.0.1:18080 API / 18081 MCP, data/cache volumes untouched).
+Container now runs image `25160038dc91`; `/healthz` → `status ok, post_enabled true, mcp_enabled true`.
+
+Smoke run (gate on, default): artemis `18a9d8716b` (before `434da6819f5a`), run `295710a87cea`,
+status `done`, `timings.json total_ms 28818`, artifact `diffmagic-90dd6563546a22e6` with
+`lhs.json`, `rhs.json`, `result.txt`, `diff_components.json`, `diff_nodes.json`,
+`precomputed_diffs.json`, `log.txt` (7 files). Trace lines matching
+`^[ts Main.java:…]` / `^[ts] [novel_components.py:…]`: **184** in the job log
+(`/data/.jobs/295710a87cea.log`) and **184** in `outputs/log.txt`.
+`GET /api/runs/295710a87cea/pipeline?tail=4194304`: `timings_detail` available, 110 events,
+languages java/python/rust/shell; `logs.run` 4,724,499 B and `logs.output` 4,723,740 B both
+`truncated: true` because the API tail cap is 4 MiB (`tail` max 4194304). Trace lines are present
+in the returned tail (131 of 209). Caveat: for logs larger than 4 MiB the viewer shows only the
+last 4 MiB; this is the pre-existing API cap, not a P-009 change.
+
+Runtime gate (D-004): container restarted with `-e DIFFMAGIC_INSTRUMENTATION=0` (same image,
+volumes, host network), quarkus `9188b9cddc` submitted as run `8096925f1ea7` → `done`;
+`grep -cE '^\[ts (Main\.java|novel_components\.py):'` on its job log → **0** (grep rc 1);
+7 artifact files, `result.txt` sha256 `4c5b420dba7b…` (saved with the other artifact hashes in
+`/workspace/diffmagic/work/bench-csv/p009-gateoff-quarkus-result.txt` and
+`…-sha256.txt`). The container was then restored to the normal gate-on config and run
+`8096925f1ea7` was deleted (run dir + job files) so G3 would rerun that commit instead of
+deduping against it.
+
+Semantics check for the same commit: gate-on run `289f8eec1425` `result.txt` sha
+`30b16c498048` differs from the gate-off hash only because ids are randomized per run;
+after `sed 's/[0-9][0-9]*/N/g'` both files are byte-identical (`cmp` → `NORMALIZED_IDENTICAL`,
+38,508 lines each). `result.txt` semantics are unchanged by the gate.
+
+## E-009 — G3/S7: 20-commit benchmark (2026-12-21)
+
+Approval: I B approved G3. Submissions: `python3 rerun.py` from `/workspace/diffmagic/work/bench-csv`
+(log `rerun3-p009-20261221T*.log`), 11 s spacing, one 429 retried after 30 s. Queue drained
+(`queue_active 0`). **15 done, 5 failed**, on the P-009 image with the gate on.
+
+| # | repo | after | status | total_ms | trace lines (job log) | result.txt sha |
+|---|---|---|---|---|---|---|
+| 1 | apache/activemq-artemis | 18a9d8716b | done | 28818 | 184 | 1bdb4aa39b04 |
+| 2 | apache/camel | efd80d5ee2 | done | 16183 | 162 | a5f991976945 |
+| 3 | apache/camel | d2d55e2ad7 | failed | 18598 | 208 | — |
+| 4 | apache/hadoop | baaeebe5e4 | done | 13582 | 116 | ff9fa76d1651 |
+| 5 | apache/hbase | 83349f1193 | failed | 16960 | 104 | — |
+| 6 | apache/kafka | 31636802a6 | failed | 3449 | 8 | — |
+| 7 | apache/kafka | a1c6d68ef9 | done | 17504 | 96 | 9526f3f650aa |
+| 8 | apache/maven | 07a99131e3 | failed | 7899 | 100 | — |
+| 9 | apache/ozone | b389ef4869 | done | 8032 | 184 | a09333dcdb65 |
+| 10 | apache/pinot | 5e05b9cf06 | done | 59407 | 296 | 45331e1fdfcd |
+| 11 | apache/pulsar | d6210341fb | done | 24776 | 112 | db619d67d367 |
+| 12 | apache/solr | cc8b89afb7 | done | 6942 | 76 | b41be0ac0d53 |
+| 13 | apache/tika | 94578a2010 | failed | 12514 | 108 | — |
+| 14 | apache/tomcat | 864e38e234 | done | 7248 | 52 | 937b40dac4f8 |
+| 15 | jenkinsci/jenkins | 89bf2a1d7a | done | 9314 | 80 | 4bbfddf525bc |
+| 16 | jline/jline3 | e06da6c398 | done | 9701 | 136 | 0e8ac525d538 |
+| 17 | langchain4j/langchain4j | 9ec2a14a16 | done | 11955 | 128 | 315e28b1fbf7 |
+| 18 | netty/netty | bccc62a8c3 | done | 9732 | 104 | 8259ad8230a7 |
+| 19 | netty/netty | 0c931944de | done | 5921 | 80 | 7731849c3b90 |
+| 20 | quarkusio/quarkus | 9188b9cddc | done | 16941 | 128 | 30b16c498048 |
+
+- Every run, including the failures, has timestamped trace lines in its job log, and every done
+  run has trace lines in `outputs/log.txt` (same counts as above) and all 7 artifact files.
+- Failure causes, all **reproduced** by resubmitting the same 5 commits:
+  - camel `d2d55e2ad7`, maven `07a99131e3`, tika `94578a2010`: `novel_components.py` TypeError
+    (`string indices must be integers`) at `find_id_internal` (line 1117 in `find_id`).
+  - hbase `83349f1193`: `AssertionError: QualifiedName` at
+    `generate_rename_name` (`novel_components.py:763`).
+  - kafka `31636802a6`: lhs materialized 0 java files (`getAllJavaFiles … (0 files)`), then
+    `IndexOutOfBoundsException` at `Main.java:614` in `processFiles`; `lhs.json` missing.
+- Baseline comparison: the previous baseline was 20/20 failed on the `INSTRUMENTATION=off`
+  image (`fbdee5b55f65`, empty legacy lhs dir, `Main.java:328`, no lhs/rhs.json). With P-007/P-008
+  `FILES_DIR` honored, 15/20 now complete end to end. The 5 failures are in unchanged
+  `novel_components.py` logic (rename/find-id edge cases) or empty-lhs handling, and the P-009
+  diff contains only added `_trace(...)` calls plus the D-004 gate (no logic lines); no causal
+  claim is made beyond the measured runs. The kafka empty-lhs case is an open robustness issue.

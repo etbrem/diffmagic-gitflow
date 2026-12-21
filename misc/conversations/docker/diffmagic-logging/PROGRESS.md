@@ -47,6 +47,17 @@ Snapshot: 2026-12-21.
   I B to approve pruning the podman images and/or free space elsewhere; G2/G3 depend on G1.
   **Update 2026-12-21: I B reclaimed space**; `/` is now 38G total, 28G used, 9.8G free (75%),
   checked as `box` and as root via `admin`. G1 is unblocked and resumed; G2/G3 follow in order.
+- **G1 done** (E-007): instrumented image `25160038dc91` built with `--layers=false`,
+  `INSTRUMENTATION=on`, overlay applied P-001..P-009 (applied=9), exit 0.
+- **G2 done** (E-008): `diffmagic-serve` restarted on the new image (18080/18081, health ok);
+  smoke artemis run `295710a87cea` done in 28.8 s with 184 trace lines in the job log and
+  `log.txt`, 7 artifact files; gate-off run (`DIFFMAGIC_INSTRUMENTATION=0`) had 0 trace lines and
+  an identical normalized `result.txt`. Viewer shows traces but is capped at 4 MiB per log.
+- **G3 done** (E-009): 20-commit benchmark on the P-009 image: **15 done, 5 failed**, failures
+  reproducible (4 `novel_components.py` edge-case crashes, 1 kafka empty-lhs `Main.java:614`
+  IndexOutOfBounds). Baseline was 20/20 failed on the `INSTRUMENTATION=off` image. Traces are
+  present in every run. No build/deploy again without I B; the kafka empty-lhs crash is open.
+- S8: docs updated for G1-G3 (E-007..E-009); committed locally. No push/PR yet (needs I B).
 
 ## Phases
 - P1 (S1-S4, local): launched on temp profile `tmp-lin35-p1`, instance `pi-optchat-temp`, runtime
@@ -60,9 +71,12 @@ Snapshot: 2026-12-21.
   not started.
 
 ## Deployed state (context)
-- `localhost/factory/diffmagic:local` `fbdee5b55f65` = fork `221888f3` with `INSTRUMENTATION=off`
-  (no P-007 FILES_DIR patches) → 20/20 rerun jobs failed: empty legacy lhs dir, `Main.java:328`
-  `IndexOutOfBoundsException`, missing `lhs.json`/`rhs.json`.
-- `diffmagic-serve` running on `127.0.0.1:18080` (MCP 18081); old run dirs deleted, `commits.csv`
-  and `saved-run-hashes.txt` kept.
-- `rerun.py` resubmitted 20 commits; all failed (pre-fix).
+- **Current (2026-12-21, after G2):** `localhost/factory/diffmagic:local` = `25160038dc91`
+  (also tagged `:p009`), instrumented build with P-001..P-009 and
+  `DIFFMAGIC_INSTRUMENTATION` default on; `diffmagic-serve` runs it on `127.0.0.1:18080`
+  (MCP 18081), data/cache volumes unchanged.
+- Previous image `fbdee5b55f65` = fork `221888f3` with `INSTRUMENTATION=off` (no P-007 FILES_DIR
+  patches) → 20/20 rerun jobs failed: empty legacy lhs dir, `Main.java:328`
+  `IndexOutOfBoundsException`, missing `lhs.json`/`rhs.json`. Kept untagged for rollback.
+- Benchmark inputs `commits.csv` and `saved-run-hashes.txt` kept;
+  `rerun3-p009-*.log` holds the G3 submissions.
