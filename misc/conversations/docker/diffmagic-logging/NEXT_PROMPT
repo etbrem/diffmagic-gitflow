@@ -1,4 +1,4 @@
-You are continuing the P-008 logging work in etbrem/diffmagic-gitflow.
+You are continuing the P-009 logging work in etbrem/diffmagic-gitflow.
 
 Start by reading:
 - misc/conversations/docker/diffmagic-logging/README.md
@@ -16,9 +16,9 @@ Constraints:
 - Pins: Bitroix1/diffmagic aa35f2546c879a247102c7b7365a818cab32f572;
   peleghila/difftastic_for_diffmagic c83b1885c57b4fa3ff568e78a789f1ec072904dd.
 - Logging source: Bitroix1/diffmagic 221888f3ce01a2cd11d11d8125981285007735d3 (Main.java logWithTimestamp,
-  novel_components.py _trace). Port as instrumentation patch P-008 on top of P-001..P-007.
-- Free id P-008 by renumbering difftastic FILES_DIR entry (P-007-difftastic-files-dir.patch) to
-  P-007b in manifest and references.
+  novel_components.py _trace). Port as instrumentation patch P-009 on top of P-001..P-008.
+- Do not renumber existing ids: P-008 stays the difftastic FILES_DIR entry; P-009 is the next free id.
+- Drop the three temporary exclamation-only `//` marker comments in Main.java (lines 91, 160, 163).
 - Gate trace output on DIFFMAGIC_INSTRUMENTATION (default on; 0/off disables).
 - Keep artifacts/result.txt semantics unchanged.
 

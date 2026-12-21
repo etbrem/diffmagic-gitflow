@@ -12,15 +12,17 @@ One canonical home per fact; update here first, link elsewhere.
   `peleghila/difftastic_for_diffmagic@c83b1885c57b4fa3ff568e78a789f1ec072904dd` (also in EVIDENCE.md).
 - Logging source commit: `221888f3ce01a2cd11d11d8125981285007735d3` on `Bitroix1/diffmagic`
   ("Add timestamped trace logging to Main and novel_components", 2026-12-21).
+- Id allocation: `P-001..P-008` are taken; `P-008` is the difftastic LIN-19 `FILES_DIR` patch
+  (`patches/P-007-difftastic-files-dir.patch`) and stays there. Logging is **P-009**
+  (`patches/P-009-logging.patch`).
 - Decisions D-001..D-006 live in PLAN.md §4 and README.md §Decisions.
-- Patch inventory and ids: `instrumentation/manifest.json` (P-001..P-007; P-008 reserved for logging
-  once S2 renumbers difftastic FILES_DIR to P-007b).
+- Patch inventory and ids: `instrumentation/manifest.json` (P-001..P-008 ready on main).
 - Failure evidence for `INSTRUMENTATION=off` logging image: EVIDENCE.md (empty legacy Files dir,
   `Main.java:328` IndexOutOfBounds, missing lhs/rhs.json).
-- Linear issue: [LIN-35](https://linear.app/linear-personal34/issue/LIN-35/p-008-add-timestamped-trace-logging-as-instrumentation-patch-on-pinned) (Diffmagic project).
+- Linear issue: [LIN-35](https://linear.app/linear-personal34/issue/LIN-35/p-008-add-timestamped-trace-logging-as-instrumentation-patch-on-pinned) (Diffmagic project; title predates the P-009 correction).
 
 ## Paths
-- Repo worktree (planning docs): `/workspace/diffmagic/work/p008-logging-docs`
+- Repo worktree (planning docs): `/workspace/diffmagic/work/p009-logging-docs`
   (branch `docs/diffmagic-logging-workspace`).
 - Main dev worktree: `/workspace/diffmagic/work/agent-interface` (dirty `docker/api_service.py`,
   untracked `work/` — preserve).
