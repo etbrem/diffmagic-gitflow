@@ -182,6 +182,10 @@ export function createReportRenderer({ reportEl, getContext, sourceCache, client
   let selectedNodeIndex = null;
   let viewMode = 'unified';
   let filterQuery = '';
+  /** Raw filter text as typed; filterQuery is its normalized form. */
+  let filterText = '';
+  /** The filter input is reused across repaints so typing keeps focus. */
+  let filterInput = null;
   let jumpLine = null;
   let collapsedFiles = new Set();
   /** Revealed context per `${file}\0${hunkIndex}\0${direction}`; cleared on selection change. */
@@ -333,6 +337,35 @@ export function createReportRenderer({ reportEl, getContext, sourceCache, client
     };
   }
 
+  /** One input element for the lifetime of the renderer: repainting moves it
+   *  into the new sidebar instead of replacing it, so the caret survives. */
+  function filterInputElement() {
+    if (filterInput) return filterInput;
+    filterInput = el('input', 'report-search', '');
+    filterInput.type = 'search';
+    filterInput.placeholder = 'Filter components…';
+    filterInput.addEventListener('input', () => {
+      filterText = filterInput.value;
+      filterQuery = filterText.trim().toLowerCase();
+      paintReport();
+    });
+    return filterInput;
+  }
+
+  /** Snapshot focus + caret before a repaint replaces the sidebar subtree. */
+  function captureFilterFocus() {
+    if (!filterInput || typeof document === 'undefined' || document.activeElement !== filterInput) return null;
+    return { start: filterInput.selectionStart, end: filterInput.selectionEnd };
+  }
+
+  function restoreFilterFocus(snapshot) {
+    if (!snapshot || !filterInput || !filterInput.isConnected) return;
+    filterInput.focus?.({ preventScroll: true });
+    if (snapshot.start != null && snapshot.end != null && filterInput.setSelectionRange) {
+      filterInput.setSelectionRange(snapshot.start, snapshot.end);
+    }
+  }
+
   function restoreContextFocus() {
     if (!pendingContextFocus) return;
     const { fileIndex, hunkIndex, direction, action } = pendingContextFocus;
@@ -439,6 +472,7 @@ export function createReportRenderer({ reportEl, getContext, sourceCache, client
     selectedNodeIndex = null;
     viewMode = url.view;
     filterQuery = url.q;
+    filterText = url.q;
     jumpLine = Number.isFinite(url.line) ? url.line : null;
     if (url.panels) panels = { ...url.panels };
     else panels = readPanelPrefs();
@@ -637,6 +671,7 @@ export function createReportRenderer({ reportEl, getContext, sourceCache, client
     const rightCollapsed = focusOnDiff || (component ? panels.right : true);
     const showFileFilter = Boolean(selectedFile);
     const renderView = effectiveViewMode(leftCollapsed, rightCollapsed);
+    const filterFocus = captureFilterFocus();
     reportEl.replaceChildren();
     reportEl.classList.remove('hidden');
     reportEl.classList.add('report-app');
@@ -711,14 +746,12 @@ export function createReportRenderer({ reportEl, getContext, sourceCache, client
     });
     const health = analysisHealthBanner(data);
 
-    const sidebarSearch = el('input', 'report-search', '');
-    sidebarSearch.type = 'search';
-    sidebarSearch.placeholder = 'Filter components…';
-    sidebarSearch.value = filterQuery;
-    sidebarSearch.addEventListener('input', () => {
-      filterQuery = sidebarSearch.value.trim().toLowerCase();
-      paintReport();
-    });
+    const sidebarSearch = filterInputElement();
+    // While the user types, the field keeps its raw text and caret; a repaint
+    // driven by the URL or a reset refreshes it from filterText instead.
+    if (typeof document === 'undefined' || document.activeElement !== sidebarSearch) {
+      if (sidebarSearch.value !== filterText) sidebarSearch.value = filterText;
+    }
 
     const narrowLayout =
       typeof window !== 'undefined' && isNarrowViewport(window.innerWidth);
@@ -1029,6 +1062,7 @@ export function createReportRenderer({ reportEl, getContext, sourceCache, client
     workspaceWrap.append(workspace);
     reportEl.append(workspaceWrap, raw);
     restoreContextFocus();
+    restoreFilterFocus(filterFocus);
     if (narrowLayout) reportEl.classList.add('report-app-mobile');
     else reportEl.classList.remove('report-app-mobile');
     setShellWide(true);
@@ -1037,6 +1071,9 @@ export function createReportRenderer({ reportEl, getContext, sourceCache, client
       if (!narrowLayout) return;
       const drawer = !leftCollapsed ? sidebar : !rightCollapsed ? right : null;
       if (!drawer) return;
+      // Never steal focus from a control the user is already using (for
+      // example the component filter after a repaint).
+      if (drawer.contains?.(document.activeElement)) return;
       drawer.setAttribute('tabindex', '-1');
       drawer.focus({ preventScroll: true });
     };
@@ -1068,6 +1105,8 @@ export function createReportRenderer({ reportEl, getContext, sourceCache, client
       selectedFile = '';
       selectedNodeIndex = null;
       filterQuery = '';
+      filterText = '';
+      if (filterInput) filterInput.value = '';
       jumpLine = null;
       collapsedFiles = new Set();
       expandedContext = new Map();
