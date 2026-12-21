@@ -102,7 +102,6 @@ const populatedReport = {
       }]
     }
   }],
-  allComponentLines: new Map([['src/Demo.java\0after', new Set([10])]]),
   provenance: 'toolchain',
   patch: 'diff --git a/src/Demo.java'
 };
@@ -111,7 +110,6 @@ const emptyReport = {
   ...populatedReport,
   components: [],
   files: [],
-  allComponentLines: new Map(),
   manifest: {
     ...populatedReport.manifest,
     input_references: { ...populatedReport.manifest.input_references, statistics: { changed_paths: 0 } }
