@@ -45,6 +45,8 @@ Snapshot: 2026-12-21.
   dangling images ~1.3G (`eb8f3802cfab`, `8a3079772e3f`), rootless duplicate test images ~1.1G;
   the 1.4G rclone VFS cache is **in use** by a running mount and cannot be deleted. Waiting for
   I B to approve pruning the podman images and/or free space elsewhere; G2/G3 depend on G1.
+  **Update 2026-12-21: I B reclaimed space**; `/` is now 38G total, 28G used, 9.8G free (75%),
+  checked as `box` and as root via `admin`. G1 is unblocked and resumed; G2/G3 follow in order.
 
 ## Phases
 - P1 (S1-S4, local): launched on temp profile `tmp-lin35-p1`, instance `pi-optchat-temp`, runtime
