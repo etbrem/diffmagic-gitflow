@@ -38,7 +38,13 @@ Snapshot: 2026-12-21.
   (`f11235e2…a616`, matches), `validate-patches.py --require-ready` (`ok (9 patches, 9 ready, 0
   planned/disabled)`, exit 0), `test-p009-patch-content.sh` (5 ok, exit 0) and `bash -n` on all
   instrumentation scripts/tests in commit `f371780`; worktree clean.
-- Approval gates G1 build / G2 deploy / G3 benchmark: not started (need I B's explicit approval).
+- Approval gates G1 build / G2 deploy / G3 benchmark: **I B approved all three** (2026-12-21,
+  relayed by the main thread), in that order. G1 is **blocked on disk before starting**: `/` is
+  38G/38G with 62M free (checked as `box` and as root via `admin`), and a `layers=false`
+  instrumented build needs several GB of peak space. Reclaim candidates checked: rootful podman
+  dangling images ~1.3G (`eb8f3802cfab`, `8a3079772e3f`), rootless duplicate test images ~1.1G;
+  the 1.4G rclone VFS cache is **in use** by a running mount and cannot be deleted. Waiting for
+  I B to approve pruning the podman images and/or free space elsewhere; G2/G3 depend on G1.
 
 ## Phases
 - P1 (S1-S4, local): launched on temp profile `tmp-lin35-p1`, instance `pi-optchat-temp`, runtime
