@@ -14,14 +14,37 @@ Snapshot: 2026-12-21.
   Its title still says P-008 from before the id correction; a comment records the change to P-009.
 
 ## Open / next
-- S1: fetch `aa35f254` full sha and diff fork `221888f3` against it; confirm only logging + the
-  exclamation-only marker comments changed on allowlisted java paths.
-- S2 (done): id allocation confirmed. `P-008` remains the difftastic `FILES_DIR` entry; `P-009` is
-  the next free id. No manifest renumbering.
-- S3: author `P-009-logging.patch` against post-P-001..P-008 tree, with `DIFFMAGIC_INSTRUMENTATION`
-  runtime gating; drop the exclamation-only markers; add manifest entry + sha256; update
-  `instrumentation/README.md`.
-- S4: static tests only on this box (no compile). Approval gates G1 build / G2 deploy / G3 benchmark
+- S1: **done/accepted** (P1, see E-005 in EVIDENCE.md). Full 40-hex sha fetches work
+  (`git fetch origin <sha>`; the earlier failure was the short sha not being a remote ref).
+  Fork base confirmed: `221888f3`'s single parent and merge-base are both `aa35f254`, distance 1.
+  Diff: 2 files, +89/-13 (`Main.java` 13 hunks, `novel_components.py` 14 hunks), logging-only
+  except exclamation-only markers: `Main.java` 91/160/163 (dropped per D-003) and
+  `novel_components.py` 1002, 1004, 1006, 1061, 1066, 1089, 1095, 1098, 1101 (D-007, dropped too).
+  Identical blobs: `precompute_diffs.py`, `diffmagicmaven/pom.xml`, `EdgeAdder.java`,
+  `PatternMatchingVisitor.java`, `.gitignore`. No STOP condition.
+- S2: **done** (P1, E-006). `P-008` is still the difftastic `FILES_DIR` entry, `P-009` was free, no
+  renumbering. Recorded acceptance: `validate-patches.py --require-ready` ->
+  `ok (8 patches, 8 ready, 0 planned/disabled)`, exit 0 (9 ready after the P-009 entry).
+- S3: **done** (P1, E-006). `instrumentation/patches/P-009-logging.patch` (sha256
+  `f11235e2e01e0b2ccc6ae9f438bbd523ec4f634c93ea76cdb55e54600b75a616`) applies after P-001..P-008
+  and adds D-004 `DIFFMAGIC_INSTRUMENTATION` gating; all exclamation-only markers dropped
+  (D-003/D-007). Manifest entry + README updated.
+- S4: **done** (P1, E-006). `bash -n`, `test-patch-tooling.sh` (22 ok), new
+  `test-p009-patch-content.sh` (5 ok), `validate-patches.py --require-ready` (9 ready) and a full
+  `apply-patches.sh --require-ready` apply (P-001..P-009, exit 0) all pass. `test-p007-consumer-paths.sh`
+  needs a clone + `mvn compile`, so it is deferred to the S5 build environment (also hit a /tmp quota).
+- S1-S4: delegated to phase P1 (see Phases); S2-S4 completed in P1.
+- Approval gates G1 build / G2 deploy / G3 benchmark: not started (need I B's explicit approval).
+
+## Phases
+- P1 (S1-S4, local): launched on temp profile `tmp-lin35-p1`, instance `pi-optchat-temp`, runtime
+  full-access, in the LIN-35 group. Thread `mcp:launch:3460e825f31257700b185dcc13eb12c4ef5e6cd794db2c5093d1248d567c6ad3`,
+  link [LIN-35 P1](t3-thread://v2/f70682ac-a041-45fa-9fd2-a4c223bdfb21/mcp:launch:3460e825f31257700b185dcc13eb12c4ef5e6cd794db2c5093d1248d567c6ad3).
+  Profile note: this run is on a throwaway temp profile `tmp-f7b1d902` because the bind raced the
+  process start; `tmp-lin35-p1` is bound to this thread for future runs. Both are isolated
+  temporary profiles.
+- PLAN/PROGRESS were reconciled before launch (uncommitted edits in the worktree): S0 done, S2
+  pending until its acceptance command output is recorded, S1-S8 otherwise pending, gates G1-G3
   not started.
 
 ## Deployed state (context)

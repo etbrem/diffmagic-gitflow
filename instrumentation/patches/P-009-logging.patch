@@ -1,0 +1,325 @@
+diff --git a/diffmagicmaven/src/main/java/Main.java b/diffmagicmaven/src/main/java/Main.java
+index e3f0d1f..84f653d 100644
+--- a/diffmagicmaven/src/main/java/Main.java
++++ b/diffmagicmaven/src/main/java/Main.java
+@@ -14,6 +14,8 @@ import java.util.HashMap;
+ import java.util.List;
+ import java.util.Map;
+ import java.util.Random;
++import java.time.LocalDateTime;
++import java.time.format.DateTimeFormatter;
+ 
+ public class Main {
+     // Base directory for input/output files (LIN-19: per-run FILES_DIR override).
+@@ -34,6 +36,33 @@ public class Main {
+     private static PrintStream originalOut;
+     private static PrintStream originalErr;
+ 
++    private static final DateTimeFormatter LOG_TIME_FORMAT =
++            DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss.SSS");
++
++    // D-004: runtime gate, belt-and-braces with the build-time INSTRUMENTATION=off path.
++    private static final boolean LOGGING_ENABLED = initLoggingEnabled();
++
++    private static boolean initLoggingEnabled() {
++        String mode = System.getenv("DIFFMAGIC_INSTRUMENTATION");
++        if (mode == null || mode.trim().isEmpty()) {
++            return true;
++        }
++        mode = mode.trim();
++        return !(mode.equals("0") || mode.equalsIgnoreCase("off"));
++    }
++
++    private static void logWithTimestamp(String message) {
++        if (!LOGGING_ENABLED) {
++            return;
++        }
++        String location = StackWalker.getInstance()
++                .walk(stream -> stream.skip(1).findFirst()
++                        .map(frame -> frame.getFileName() + ":" + frame.getLineNumber())
++                        .orElse("?:?"));
++        System.out.println("[" + LocalDateTime.now().format(LOG_TIME_FORMAT) + " " + location + "] "
++                + message);
++    }
++
+     // Edges in the name resolution graph
+     static class Edge {
+         String from;
+@@ -259,7 +288,8 @@ public class Main {
+             long instSetupT0 = Inst.begin();
+             setupLogging();
+             Inst.phase("setup", instSetupT0);
+-            
++            logWithTimestamp("main: start");
++
+             File base = new File(filesBaseDir());
+             System.out.println("Base absolute path: " + base.getAbsolutePath());
+             // Two directories for LHS and RHS comparison
+@@ -288,7 +318,6 @@ public class Main {
+             FilesResult rhsResult = processFiles(rhsJavaFiles, lastLhsUniqueId + 1, "rhs");
+             Inst.phase("process_rhs", instProcessRhsT0);
+             List<FileDetails> rhsFilesDetails = rhsResult.filesDetails;
+-
+             // Prepare output structures
+             List<Edge> lhsNameResEdges = new ArrayList<>();
+             List<Edge> rhsNameResEdges = new ArrayList<>();
+@@ -404,6 +433,7 @@ public class Main {
+             e.printStackTrace();
+         } finally {
+             long instSaveT0 = Inst.begin();
++            logWithTimestamp("main: end");
+             // Save log and restore original streams
+             saveLogAndRestore();
+             Inst.phase("save_log", instSaveT0);
+@@ -457,6 +487,7 @@ public class Main {
+     private static int executeScript(String scriptType, String executable, String scriptPath) {
+         long instT0 = Inst.begin();
+         String instName = new File(scriptPath).getName();
++        logWithTimestamp("executeScript: start - " + scriptType);
+         try {
+             System.out.println("\n=== Executing " + scriptType + " Script ===");
+             System.out.println("Executable: " + executable);
+@@ -501,6 +532,8 @@ public class Main {
+                     ",\"attrs\":{\"type\":" + Inst.q(scriptType)
+                     + ",\"exit_code\":-2,\"clock\":\"monotonic\"}");
+             return -2;
++        } finally {
++            logWithTimestamp("executeScript: end - " + scriptType);
+         }
+     }
+     
+@@ -520,21 +553,25 @@ public class Main {
+     
+     // Recursively collect all .java files in a directory
+     public static List<String> getAllJavaFiles(File directory) {
++        logWithTimestamp("getAllJavaFiles: start - " + directory.getAbsolutePath());
+         List<String> javaFiles = new ArrayList<>();
+         
+         if (!directory.exists()) {
+             System.err.println("Warning: Directory does not exist: " + directory.getAbsolutePath());
++            logWithTimestamp("getAllJavaFiles: end - " + directory.getAbsolutePath() + " (0 files)");
+             return javaFiles;
+         }
+         
+         if (!directory.isDirectory()) {
+             System.err.println("Warning: Path is not a directory: " + directory.getAbsolutePath());
++            logWithTimestamp("getAllJavaFiles: end - " + directory.getAbsolutePath() + " (0 files)");
+             return javaFiles;
+         }
+         
+         File[] files = directory.listFiles();
+         if (files == null) {
+             System.err.println("Warning: Cannot access directory contents: " + directory.getAbsolutePath());
++            logWithTimestamp("getAllJavaFiles: end - " + directory.getAbsolutePath() + " (0 files)");
+             return javaFiles;
+         }
+         
+@@ -548,6 +585,8 @@ public class Main {
+                 javaFiles.add(file.getAbsolutePath());
+             }
+         }
++        logWithTimestamp("getAllJavaFiles: end - " + directory.getAbsolutePath()
++                + " (" + javaFiles.size() + " files)");
+         return javaFiles;
+     }
+     
+@@ -561,6 +600,9 @@ public class Main {
+             List<String> javaFiles,
+             int startUniqueId,
+             String side) throws Exception {
++        logWithTimestamp("processFiles: start (files=" + javaFiles.size()
++                + ", startUniqueId=" + startUniqueId + ")");
++        try {
+         List<FileDetails> filesDetails = new ArrayList<>();
+         String sideRoot = new File(filesBaseDir() + side).getAbsolutePath() + File.separator;
+         long instParseT0 = 0L;
+@@ -742,9 +784,20 @@ public class Main {
+         res.fakeNodeIds = edgeAdder.getFakeNodeUids();
+ 
+         return res;
++        } finally {
++            logWithTimestamp("processFiles: end");
++        }
+     }
+     
+     private static void assignDFSIds(Map<String, Object> node, int[] idCounter) {
++        assignDFSIds(node, idCounter, true);
++    }
++
++    private static void assignDFSIds(Map<String, Object> node, int[] idCounter, boolean rootCall) {
++        if (rootCall) {
++            logWithTimestamp("assignDFSIds: start");
++        }
++        try {
+         if (node == null) {
+             return;
+         }
+@@ -777,9 +830,14 @@ public class Main {
+                     @SuppressWarnings("unchecked")
+                     Map<String, Object> childMap = (Map<String, Object>) child;
+                     // Recursively process this child completely before moving to next sibling
+-                    assignDFSIds(childMap, idCounter);
++                    assignDFSIds(childMap, idCounter, false);
+                 }
+             }
+         }
++        } finally {
++            if (rootCall) {
++                logWithTimestamp("assignDFSIds: end");
++            }
++        }
+     }
+ }
+\ No newline at end of file
+diff --git a/novel_components.py b/novel_components.py
+index 87b5009..b56acd2 100644
+--- a/novel_components.py
++++ b/novel_components.py
+@@ -1,5 +1,7 @@
++import inspect
+ import json
+ import re
++from datetime import datetime
+ from functools import reduce
+ from typing import Dict, Set, List
+ import networkx as nx
+@@ -78,6 +80,16 @@ def _dm_files_base():
+     return _dm_os.path.join(_dm_os.path.dirname(__file__), "..", "difftastic", "Files")
+ 
+ 
++def _trace(msg: str) -> None:
++    # D-004: runtime gate, belt-and-braces with the build-time INSTRUMENTATION=off path.
++    mode = (_dm_os.environ.get("DIFFMAGIC_INSTRUMENTATION") or "1").strip()
++    if mode in ("0", "off"):
++        return
++    line = inspect.currentframe().f_back.f_lineno
++    ts = datetime.now().strftime("%Y-%m-%d %H:%M:%S.%f")[:-3]
++    print(f"[{ts}] [novel_components.py:{line}] {msg}", flush=True)
++
++
+ def parse_diff_file_novels(diff_path: str) -> Set[int]:
+     """
+     Parse the diff file and extract all Java uniqueIds marked as Novel.
+@@ -88,6 +100,7 @@ def parse_diff_file_novels(diff_path: str) -> Set[int]:
+     Returns:
+         Set of Java uniqueIds that are marked as Novel
+     """
++    _trace(f"parse_diff_file_novels START diff_path={diff_path!r}")
+     novel_ids = set()
+     
+     with open(diff_path, 'r') as f:
+@@ -100,6 +113,7 @@ def parse_diff_file_novels(diff_path: str) -> Set[int]:
+     for match in matches:
+         novel_ids.add(int(match))
+     
++    _trace(f"parse_diff_file_novels END count={len(novel_ids)}")
+     return novel_ids
+ 
+ 
+@@ -110,6 +124,7 @@ def parse_diff_file_unchangeds(diff_path: str) -> Dict[int,int]:
+     Args:
+         diff_path: Path to the diff text file
+     """
++    _trace(f"parse_diff_file_unchangeds START diff_path={diff_path!r}")
+     paired_ids = dict()
+ 
+     with open(diff_path, 'r') as f:
+@@ -122,6 +137,7 @@ def parse_diff_file_unchangeds(diff_path: str) -> Dict[int,int]:
+         if match:
+             paired_ids[int(match[1])] = int(match[2])
+ 
++    _trace(f"parse_diff_file_unchangeds END count={len(paired_ids)}")
+     return paired_ids
+ 
+ def build_node_mappings(syntax_tree: dict) -> Dict[int, dict]:
+@@ -393,6 +409,7 @@ def filter_novel_edges(json_path: str, diff_path: str):
+     Returns:
+         Tuple of (components, unique_id_to_info)
+     """
++    _trace(f"filter_novel_edges START json_path={json_path!r} diff_path={diff_path!r}")
+     with open(json_path, 'r') as f:
+         data = json.load(f)
+     
+@@ -470,6 +487,10 @@ def filter_novel_edges(json_path: str, diff_path: str):
+         if cleaned:
+             cleaned_components.append(cleaned)
+     
++    _trace(
++        f"filter_novel_edges END json_path={json_path!r} components={len(cleaned_components)} "
++        f"novel_ids={len(novel_unique_ids)}"
++    )
+     return cleaned_components, unique_id_to_info, parent_map, novel_unique_ids
+ 
+ 
+@@ -625,6 +646,7 @@ def create_diff_nodes(
+         unify_comps: List of (rhs_id, lhs_id) tuples indicating nodes that should be in same component
+         output_path: Path for the output JSON file
+     """
++    _trace(f"create_diff_nodes START output_path={output_path!r} unify_comps={len(unify_comps)}")
+     lhs_components, lhs_unique_id_to_info, lhs_parent_map, lhs_novel_ids = lhs_results
+     rhs_components, rhs_unique_id_to_info, rhs_parent_map, rhs_novel_ids = rhs_results
+ 
+@@ -705,6 +727,8 @@ def create_diff_nodes(
+     with open(output_path, 'w') as f:
+         json.dump(output, f, indent=2)
+ 
++    _trace(f"create_diff_nodes END output_path={output_path!r} components={len(all_components)}")
++
+ 
+ def get_node_content(node: dict) -> str:
+     """Extract display content from a syntax node.
+@@ -886,6 +910,7 @@ def create_diff_components(
+         unify_comps: List of (rhs_id, lhs_id) tuples indicating nodes that should be in same component
+         output_path: Path for the output JSON file
+     """
++    _trace(f"create_diff_components START output_path={output_path!r} unify_comps={len(unify_comps)}")
+     lhs_components, lhs_unique_id_to_info, lhs_parent_map, lhs_novel_ids = lhs_results
+     rhs_components, rhs_unique_id_to_info, rhs_parent_map, rhs_novel_ids = rhs_results
+     
+@@ -1035,9 +1060,11 @@ def create_diff_components(
+     print(f"  Total components after merging: {len(final_components)}")
+     print(f"  Original LHS components: {len(lhs_components_json)}")
+     print(f"  Original RHS components: {len(rhs_components_json)}")
++    _trace(f"create_diff_components END output_path={output_path!r} components={len(final_components)}")
+ 
+ 
+ if __name__ == "__main__":
++    _trace('__main__ block START')
+     import os
+     base_path = _dm_files_base()
+     lhs_json_path = _dm_os.path.join(base_path, "lhs.json")
+@@ -1125,10 +1152,11 @@ if __name__ == "__main__":
+                 fidx += 1
+         return [(-1,-1)] + res + [(len(first),len(second))]
+ 
+-
++    _trace("rhs_all_sinks / lhs_all_sinks START")
+     rhs_all_sinks = reduce(lambda s1,s2: s1.union(s2), (get_sinks(c) for c in rhs_results[0]), set())
+     lhs_all_sinks = reduce(lambda s1,s2: s1.union(s2), (get_sinks(c) for c in lhs_results[0]), set())
+-
++    _trace(f"rhs_all_sinks / lhs_all_sinks END rhs={len(rhs_all_sinks)} lhs={len(lhs_all_sinks)}")
++    _trace("unify_comps loop START")
+     unify_comps = []
+     # We're looking for symmetrical things so you can only do it on one side and not the other, right?
+     for rhs_comp in rhs_results[0]:
+@@ -1149,11 +1177,12 @@ if __name__ == "__main__":
+                     range_this = (n['uniqueId'] for n in  parent['children'][start[0]+1:end[0]] if n['uniqueId'] in rhs_all_sinks)
+                     range_match = (n['uniqueId'] for n in parent_match['children'][start[1]+1:end[1]] if n['uniqueId'] in lhs_all_sinks)
+                     unify_comps.extend(zip(range_this,range_match))
+-
++    _trace(f"unify_comps loop END pairs={len(unify_comps)}")
++    _trace("unmatched_sinks START")
+     unmatched_sinks = set()
+     unmatched_sinks.update(filter(lambda s: s not in [c[1] for c in unify_comps], lhs_all_sinks))
+     unmatched_sinks.update(filter(lambda s: s not in [c[0] for c in unify_comps], rhs_all_sinks))
+-
++    _trace(f"unmatched_sinks END count={len(unmatched_sinks)}")
+     # Create diff_components.json with merged components based on unify_comps
+     _dm_t0 = _dm_now()
+     create_diff_components(lhs_results, rhs_results, unify_comps, lhs_tree, rhs_tree, diff_components_path)
+@@ -1166,3 +1195,5 @@ if __name__ == "__main__":
+     create_diff_nodes(lhs_results, rhs_results, unify_comps, diff_nodes_path)
+     _dm_emit("components.report", {"kind": "stage", "name": "diff_nodes"}, _dm_t0,
+              components=len(lhs_results[0]) + len(rhs_results[0]))
++    _trace('__main__ block END')
++    _trace('after __main__ body')

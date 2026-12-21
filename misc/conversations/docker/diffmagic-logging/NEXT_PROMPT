@@ -7,8 +7,10 @@ Start by reading:
 - misc/conversations/docker/diffmagic-logging/EVIDENCE.md
 - instrumentation/README.md and instrumentation/manifest.json
 
-Task: execute S1-S4 from PLAN.md, staying within local/read-only work (git fetch/diff in temp
-dirs, text edits, validate-patches.py, apply-patches.sh --dry-run, bash -n, static tests only).
+Task: S1-S4 are done (see PROGRESS.md and EVIDENCE E-005/E-006). `P-009-logging.patch` is authored,
+in the manifest and statically validated. Next are the approval gates in PLAN.md:
+G1 (S5 build instrumented image), G2 (S6 deploy + smoke), G3 (S7 benchmark) - each needs I B's
+explicit approval; then S8 review/close-out.
 Do not compile/build/install project code on this box, do not push or open a PR without I B, and
 do not touch the dirty `docker/api_service.py` in /workspace/diffmagic/work/agent-interface.
 

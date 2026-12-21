@@ -1,6 +1,7 @@
 # P-009 logging — execution plan
 
-Status: proposed, not started. Owner: diffmagicbot / coding agent. Linear issue: [LIN-35](https://linear.app/linear-personal34/issue/LIN-35/p-008-add-timestamped-trace-logging-as-instrumentation-patch-on-pinned) (title predates the P-009 id correction).
+Status: S0-S4 done (S1-S4 in phase P1, 2026-12-21); S5-S7 are approval gates G1-G3, not
+started; S8 after them. Owner: diffmagicbot / coding agent. Linear issue: [LIN-35](https://linear.app/linear-personal34/issue/LIN-35/p-008-add-timestamped-trace-logging-as-instrumentation-patch-on-pinned) (title predates the P-009 id correction).
 
 ## 1. Objective
 Ship the timestamped trace logging from `Bitroix1/diffmagic@221888f3` as instrumentation patch
@@ -108,6 +109,10 @@ instrumentation on (P-007/P-008 FILES_DIR + P-009 logging), not from the fork.
   the captured stream if `System.out` is swapped — check `originalOut` semantics).
 - **D-006 (proposed):** patch generated against post-P-001..P-008-java java tree, so P-009 applies
   last for `Main.java` and `novel_components.py`.
+- **D-007 (accepted at plan level 2026-12-21, flagged to I B):** S1 also found nine
+  exclamation-only `#!!!` marker comments in `novel_components.py` (1002, 1004, 1006, 1061, 1066,
+  1089, 1095, 1098, 1101) with no runtime effect. Drop them from the P-009 patch too, by the same
+  rationale as D-003: temporary markers, no runtime effect, keep all functional trace calls.
 
 ## 5. Phases and stages
 
@@ -118,6 +123,10 @@ instrumentation on (P-007/P-008 FILES_DIR + P-009 logging), not from the fork.
   `docs/diffmagic-logging-workspace`; issue created and linked in README/PLAN.
 
 ### Phase 1 — patch authoring (local, no build)
+
+T3 execution mapping: phase thread **P1** (`tmp-lin35-p1`, instance `pi-optchat-temp`) owns S1-S4;
+each stage runs as a `delegate_task` child inside it (stage agents do the jobs, never spawn agents).
+S5-S7 stay at the approval gates below; S8 is reviewed by main.
 - **S1 — Extract and classify the logging delta** (read-only, local; owner: agent/Cursor or
   diffmagicbot). Prereqs: network fetch permitted for read-only git. Scope: fetch
   `aa35f2546c879a247102c7b7365a818cab32f572` from `Bitroix1/diffmagic` and `8e49b67`/`221888f3`
@@ -126,7 +135,8 @@ instrumentation on (P-007/P-008 FILES_DIR + P-009 logging), not from the fork.
   non-logging behavior changes. Acceptance: `git diff --stat` and hunk classification recorded;
   `precompute_diffs.py`, `pom.xml`, `EdgeAdder.java`, `PatternMatchingVisitor.java` either identical
   or changes explained. Stop if fork base differs from `aa35f254` (report exact base/merge-base).
-- **S2 — Confirm id allocation** (local edit; owner: agent). Prereqs: none. Scope: verify
+- **S2 — Confirm id allocation** (local edit; owner: agent). Prereqs: none. Status: done in P1
+  (re-confirmed 2026-12-21; acceptance output in EVIDENCE E-006). Scope: verify
   `instrumentation/manifest.json` keeps `P-008` = `patches/P-007-difftastic-files-dir.patch` and that
   `P-009` is unused; no renumbering (I B decision). Deliverable: EVIDENCE note. Acceptance:
   `python3 instrumentation/scripts/validate-patches.py --require-ready` exit 0.
