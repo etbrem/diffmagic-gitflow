@@ -34,6 +34,10 @@ Snapshot: 2026-12-21.
   `apply-patches.sh --require-ready` apply (P-001..P-009, exit 0) all pass. `test-p007-consumer-paths.sh`
   needs a clone + `mvn compile`, so it is deferred to the S5 build environment (also hit a /tmp quota).
 - S1-S4: delegated to phase P1 (see Phases); S2-S4 completed in P1.
+- P1 report accepted by the plan agent (2026-12-21): independently re-ran `sha256sum`
+  (`f11235e2…a616`, matches), `validate-patches.py --require-ready` (`ok (9 patches, 9 ready, 0
+  planned/disabled)`, exit 0), `test-p009-patch-content.sh` (5 ok, exit 0) and `bash -n` on all
+  instrumentation scripts/tests in commit `f371780`; worktree clean.
 - Approval gates G1 build / G2 deploy / G3 benchmark: not started (need I B's explicit approval).
 
 ## Phases
