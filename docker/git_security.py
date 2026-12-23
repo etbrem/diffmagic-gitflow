@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import os
 import subprocess
+from contextlib import contextmanager
 from pathlib import Path
 
 
@@ -156,3 +157,24 @@ def public_cache_root(configured: str | Path, *, mode: str | None = None) -> Pat
     if active_mode == "multi":
         return root / "multi-public"
     return root
+
+
+@contextmanager
+def repo_cache_lock(cache_root: str | Path, slug: str):
+    """Serialize clone/fetch on one cached repository across concurrent runs.
+
+    The lock file lives beside the clones (never inside the Git directory), so
+    readers of an existing clone are unaffected. Callers pass the effective
+    cache root (already resolved through ``public_cache_root``).
+    """
+    import fcntl
+
+    lock_dir = Path(cache_root) / ".locks"
+    lock_dir.mkdir(parents=True, exist_ok=True)
+    lock_path = lock_dir / (slug.replace("/", "__") + ".lock")
+    with open(lock_path, "a+") as handle:
+        fcntl.flock(handle.fileno(), fcntl.LOCK_EX)
+        try:
+            yield
+        finally:
+            fcntl.flock(handle.fileno(), fcntl.LOCK_UN)

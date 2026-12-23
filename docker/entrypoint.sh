@@ -202,6 +202,7 @@ cmd_run() {
     --after "$after" \
     --output-root "$RUN_FILES" \
     --cache-root "${DIFFMAGIC_REPO_CACHE:-/cache/repos}" \
+    --materializer "${DIFFMAGIC_MATERIALIZER:-auto}" \
     >"$materialization"
   end_step
   if [[ -n "${DIFFMAGIC_RUN_FAIL_AFTER_MATERIALIZE:-}" ]]; then
@@ -288,6 +289,7 @@ run_pipeline() { # prefix provenance materialization
   export DIFFMAGIC_OUTPUT_FILE="$RUN_WORK/staging-output.env"
   export DIFFMAGIC_SCRIPTS_DIR="$SCRIPTS_DIR" DIFFMAGIC_RUN_URL="local"
   export DIFFMAGIC_TIMINGS_FILE="$STEPS_FILE"
+  export DIFFMAGIC_RUN_WORK="$RUN_WORK"
 
   bash "$SCRIPTS_DIR/diffmagic-pipeline.sh"
   # shellcheck disable=SC1090

@@ -8,9 +8,12 @@ ARG MCP_VERSION=1.30.0
 
 FROM docker.io/library/eclipse-temurin:21-jdk-jammy AS builder
 ARG DIFFTASTIC_SHA JAVA_SHA MAVEN_VERSION RUST_VERSION NETWORKX_VERSION
-# Instrumentation overlay (LIN-12): on by default; --build-arg INSTRUMENTATION=off
-# builds the pristine pinned upstreams instead.
-ARG INSTRUMENTATION=on
+# Instrumentation overlay (LIN-12): always off; --build-arg INSTRUMENTATION=on
+# would re-enable it (requires OVERLAY=off or matching patches).
+ARG INSTRUMENTATION=off
+# Local overlay: misc/files/<repo>/ mirrors the upstream layout and replaces
+# those files after the pinned checkout. OVERLAY=off builds the pristine pin.
+ARG OVERLAY=on
 COPY misc/files/pom.xml /src/pom.xml
 COPY instrumentation /build/instrumentation
 ENV DEBIAN_FRONTEND=noninteractive
@@ -46,14 +49,6 @@ RUN set -eux; \
     git -C "$repo" checkout --detach FETCH_HEAD; \
     test "$(git -C "$repo" rev-parse HEAD)" = "${JAVA_SHA}"; \
     cp /src/pom.xml "$repo/diffmagicmaven/pom.xml"
-RUN set -eux; \
-    curl -fsSL "https://raw.githubusercontent.com/peleghila/difftastic_for_diffmagic/${DIFFTASTIC_SHA}/diffmagic.sh" \
-      -o /build/Diffmagic/difftastic_for_diffmagic/diffmagic.sh; \
-    curl -fsSL "https://raw.githubusercontent.com/Bitroix1/diffmagic/${JAVA_SHA}/novel_components.py" \
-      -o /build/Diffmagic/diffmagic/novel_components.py; \
-    curl -fsSL "https://raw.githubusercontent.com/Bitroix1/diffmagic/${JAVA_SHA}/precompute_diffs.py" \
-      -o /build/Diffmagic/diffmagic/precompute_diffs.py; \
-    chmod +x /build/Diffmagic/difftastic_for_diffmagic/diffmagic.sh
 # Fail-closed overlay: pins, sha256 and clean apply are all checked here; with
 # INSTRUMENTATION=off it applies nothing and the build stays pristine.
 RUN INSTRUMENTATION="${INSTRUMENTATION}" bash /build/instrumentation/scripts/apply-patches.sh \
@@ -62,6 +57,20 @@ RUN INSTRUMENTATION="${INSTRUMENTATION}" bash /build/instrumentation/scripts/app
       --require-ready \
       --tree java=/build/Diffmagic/diffmagic \
       --tree difftastic=/build/Diffmagic/difftastic_for_diffmagic
+COPY misc/files/diffmagic /build/overlay/diffmagic
+COPY misc/files/difftastic_for_diffmagic /build/overlay/difftastic_for_diffmagic
+# Local overlay last, so misc/files always wins over the pinned revisions.
+# It also wins over instrumentation patches that touch the same files: build
+# with INSTRUMENTATION=off when you want instrumented code of an overlaid tree.
+RUN set -eux; \
+    if [ "${OVERLAY}" = on ]; then \
+      if [ "${INSTRUMENTATION}" != off ]; then \
+        echo "WARNING: OVERLAY=on replaces instrumented files; use INSTRUMENTATION=off" >&2; \
+      fi; \
+      cp -a /build/overlay/diffmagic/. /build/Diffmagic/diffmagic/; \
+      cp -a /build/overlay/difftastic_for_diffmagic/. /build/Diffmagic/difftastic_for_diffmagic/; \
+      chmod +x /build/Diffmagic/difftastic_for_diffmagic/diffmagic.sh; \
+    fi
 RUN set -eux; \
     repo=/build/Diffmagic/difftastic_for_diffmagic; \
     cargo build --manifest-path "$repo/Cargo.toml" --release; \

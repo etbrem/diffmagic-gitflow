@@ -48,6 +48,7 @@ class ServerConfig:
     principal_ttl_sec: int = _DEFAULT_PRINCIPAL_TTL_SEC
     principal_cookie_name: str = "diffmagic_principal"
     mcp_stdio_allow: bool = True
+    max_parallel_runs: int = 4
 
     @classmethod
     def from_environ(cls) -> ServerConfig:
@@ -93,6 +94,7 @@ class ServerConfig:
                 "DIFFMAGIC_PRINCIPAL_COOKIE_NAME", "diffmagic_principal"
             ),
             mcp_stdio_allow=_env_bool("DIFFMAGIC_MCP_STDIO_ALLOW", mcp_stdio_default),
+            max_parallel_runs=_env_int("DIFFMAGIC_MAX_PARALLEL_RUNS", 4, minimum=1),
         )
 
     def validate_startup(self) -> None:

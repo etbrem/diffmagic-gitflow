@@ -78,7 +78,7 @@ Responses include full 40-character `before` / `after` and optional `sha_resolut
 
 ## Local source uploads (`/api/uploads`)
 
-Instead of a GitHub repository, a run can diff two uploaded source trees (LHS/RHS). Uploads are staged first and enqueued on finalization; the run then goes through the same serial run queue and worker as repository runs, but skips GitHub admission, SHA resolution and dedupe. Each side is either one ZIP archive or a set of individual files.
+Instead of a GitHub repository, a run can diff two uploaded source trees (LHS/RHS). Uploads are staged first and enqueued on finalization; the run then goes through the same bounded run queue and worker pool as repository runs, but skips GitHub admission, SHA resolution and dedupe. Each side is either one ZIP archive or a set of individual files.
 
 Upload ids are opaque 24-character hex strings (`[0-9a-f]{24}`). They are **not** credentials: every route is owner-checked like a run. In `multi` mode a session belongs to the principal that created it (operator key sees all); a client with no credential gets a principal token on `POST /api/uploads` (also `Set-Cookie: diffmagic_principal=…`).
 
@@ -282,12 +282,15 @@ opens this payload from the report header ("Pipeline" button).
 | `DIFFMAGIC_ALLOW_POST_RUNS` | `1` | `0` disables `POST /api/runs` |
 | `DIFFMAGIC_RUN_TIMEOUT_SEC` | `7200` | Per-run subprocess timeout |
 | `DIFFMAGIC_MAX_QUEUE_LENGTH` | `32` | Max queued+running jobs |
+| `DIFFMAGIC_MAX_PARALLEL_RUNS` | `4` | Max runs executing at once (worker threads) |
 | `DIFFMAGIC_RATE_LIMIT_POST_PER_MIN` | `6` | POST token bucket rate (`0` disables) |
 | `DIFFMAGIC_RATE_LIMIT_BURST` | `3` | Burst capacity |
 | `DIFFMAGIC_MAX_RUNS` | `0` | Retention: max artifact dirs (`0` = unlimited) |
 | `DIFFMAGIC_MAX_DATA_BYTES` | `0` | Retention: max `/data` size |
 | `DIFFMAGIC_MAX_RUN_AGE_SEC` | `0` | Retention: delete runs older than this |
 | `DIFFMAGIC_MAX_REPO_BYTES` | `0` | Max `.git` size per cached repo (`0` = unlimited) |
+| `DIFFMAGIC_MATERIALIZER` | `auto` | `auto`: API changed-files with a GitHub token, else `.diff` + raw downloads; falls back to git. `api`/`diff`/`git` force one |
+| `DIFFMAGIC_MATERIALIZE_WORKERS` | `16` | Concurrent blob downloads (1-64) |
 | `DIFFMAGIC_REPO_CACHE` | `/cache/repos` | Git clone cache |
 | `DIFFMAGIC_STRUCTURED_LOGS` | `1` | JSON lines on stderr for access/events |
 
