@@ -14,7 +14,7 @@ from pathlib import Path, PurePosixPath
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "docker"))
-from git_security import git_command, sanitized_git_environment, public_cache_root, sanitize_public_repository  # noqa: E402
+from git_security import git_command, repo_cache_lock, sanitized_git_environment, public_cache_root, sanitize_public_repository  # noqa: E402
 
 SHA_RE = re.compile(r"^[0-9a-fA-F]{40}$")
 SHA_SHORT_RE = re.compile(r"^[0-9a-fA-F]{7,40}$")
@@ -85,6 +85,11 @@ def enforce_repo_size_limit(repo_dir: Path, max_bytes: int) -> None:
 
 def ensure_clone(owner: str, repo: str, cache_root: Path) -> Path:
     cache_root = public_cache_root(cache_root)
+    with repo_cache_lock(cache_root, f"{owner}/{repo}"):
+        return _ensure_clone_locked(owner, repo, cache_root)
+
+
+def _ensure_clone_locked(owner: str, repo: str, cache_root: Path) -> Path:
     dest = cache_root / owner / repo
     url = f"https://github.com/{owner}/{repo}.git"
     dest.parent.mkdir(parents=True, exist_ok=True)

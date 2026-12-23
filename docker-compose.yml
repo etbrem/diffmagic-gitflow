@@ -30,6 +30,8 @@ services:
       DIFFMAGIC_ALLOW_POST_RUNS: ${DIFFMAGIC_ALLOW_POST_RUNS:-1}
       DIFFMAGIC_RUN_TIMEOUT_SEC: ${DIFFMAGIC_RUN_TIMEOUT_SEC:-7200}
       DIFFMAGIC_MAX_QUEUE_LENGTH: ${DIFFMAGIC_MAX_QUEUE_LENGTH:-32}
+      # Concurrent analysis runs (each has its own workspace and Files dir).
+      DIFFMAGIC_MAX_PARALLEL_RUNS: ${DIFFMAGIC_MAX_PARALLEL_RUNS:-4}
       # Authentication and anonymous multi-user mode.
       DIFFMAGIC_AUTH_MODE: ${DIFFMAGIC_AUTH_MODE:-}
       DIFFMAGIC_API_KEY: ${DIFFMAGIC_API_KEY:-}

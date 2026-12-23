@@ -36,22 +36,9 @@ run_timed() { # name command...
   return "$status"
 }
 
-mkdir -p "$DIFFMAGIC_ROOT/difftastic_for_diffmagic" "$DIFFMAGIC_ROOT/diffmagic"
-if [[ ! -L "$DIFFMAGIC_ROOT/difftastic" ]]; then
-  ln -sfn difftastic_for_diffmagic "$DIFFMAGIC_ROOT/difftastic"
-fi
 if [[ ! -x "$DIFFMAGIC_ROOT/difftastic_for_diffmagic/target/release/difft" ]]; then
   echo "::error::Missing Difftastic binary at $DIFFMAGIC_ROOT/difftastic_for_diffmagic/target/release/difft" >&2
   exit 1
-fi
-chmod +x "$DIFFMAGIC_ROOT/difftastic_for_diffmagic/diffmagic.sh" 2>/dev/null || true
-# Legacy Rust JSON path: only refresh the Technion symlink when env dirs are unset.
-if [[ -z "${DIFFMAGIC_SKIP_TECHNION_SYMLINK:-}" ]] \
-  && [[ "${DIFFMAGIC_FILES_DIR:-$FILES_DIR}" = "$DIFFMAGIC_ROOT/difftastic_for_diffmagic/Files" ]]; then
-  sudo mkdir -p /mnt/c/Users/Bitroix/Desktop/Technion/Diff 2>/dev/null \
-    || mkdir -p /mnt/c/Users/Bitroix/Desktop/Technion/Diff
-  sudo ln -sfn "$DIFFMAGIC_ROOT/difftastic" /mnt/c/Users/Bitroix/Desktop/Technion/Diff/difftastic 2>/dev/null \
-    || ln -sfn "$DIFFMAGIC_ROOT/difftastic" /mnt/c/Users/Bitroix/Desktop/Technion/Diff/difftastic
 fi
 
 rm -f "$FILES_DIR"/{lhs.json,rhs.json,result.txt,log.txt,diff_components.json,diff_nodes.json,precomputed_diffs.json}
@@ -62,8 +49,16 @@ export MAVEN_HOME="$maven_home"
 export PATH="$maven_home/bin:$PATH"
 export PYTHONPATH="${PYTHONPATH:-}${PYTHONPATH:+:}$DIFFMAGIC_ROOT/runtime/python-site-packages"
 
-pushd "$DIFFMAGIC_ROOT/diffmagic/diffmagicmaven" >/dev/null
-run_timed java mvn -B -q exec:java
+# Each run gets its own Maven project copy: concurrent runs must not share
+# target/ or the exec plugin's working directory. The local Maven repository
+# (~/.m2) stays shared and is read-mostly once warm.
+maven_run_root="${DIFFMAGIC_RUN_WORK:-$(mktemp -d)}/maven"
+maven_project="$maven_run_root/diffmagicmaven"
+mkdir -p "$maven_project"
+cp -a "$DIFFMAGIC_ROOT/diffmagic/diffmagicmaven/." "$maven_project/"
+
+pushd "$maven_project" >/dev/null
+run_timed java mvn -B -q exec:java -Dexec.args="$FILES_DIR $DIFFMAGIC_ROOT"
 popd >/dev/null
 
 export FILES_DIR PROVENANCE_FILE STAGING_PARENT

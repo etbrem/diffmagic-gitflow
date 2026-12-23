@@ -8,7 +8,7 @@ import shutil
 import subprocess
 import tempfile
 from pathlib import Path, PurePosixPath
-from git_security import git_command, sanitized_git_environment, sanitize_public_repository
+from git_security import git_command, repo_cache_lock, sanitized_git_environment, sanitize_public_repository
 from typing import Any
 
 SHA_RE = re.compile(r"^[0-9a-fA-F]{40}$")
@@ -109,6 +109,11 @@ def remove_corrupt_repo_cache(repo_dir: Path) -> None:
 
 def ensure_repo_clone(cache_root: Path, slug: str) -> Path:
     """Blobless clone in cache (public GitHub). Reused by inference and materialization."""
+    with repo_cache_lock(cache_root, slug):
+        return _ensure_repo_clone_locked(cache_root, slug)
+
+
+def _ensure_repo_clone_locked(cache_root: Path, slug: str) -> Path:
     dest = repo_dir_for_slug(cache_root, slug)
     remove_corrupt_repo_cache(dest)
     url = _git_remote_url(slug)
@@ -206,6 +211,11 @@ def shallow_fetch_commit(repo_dir: Path, rev: str, *, depth: int = 2, slug: str 
 
 def ensure_shallow_for_after_inference(cache_root: Path, slug: str, after_ref: str) -> Path:
     """Minimal cache entry: fetch only `after` and its parent (depth 2)."""
+    with repo_cache_lock(cache_root, slug):
+        return _ensure_shallow_for_after_inference_locked(cache_root, slug, after_ref)
+
+
+def _ensure_shallow_for_after_inference_locked(cache_root: Path, slug: str, after_ref: str) -> Path:
     dest = repo_dir_for_slug(cache_root, slug)
     if is_repo_cache_healthy(dest):
         try:

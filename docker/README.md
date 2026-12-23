@@ -97,6 +97,7 @@ Environment (see [API.md](API.md) for full list):
 | `DIFFMAGIC_ALLOW_POST_RUNS` | `1` | Set `0` for read-only serve |
 | `DIFFMAGIC_RATE_LIMIT_POST_PER_MIN` / `DIFFMAGIC_RATE_LIMIT_BURST` | `6` / `3` | Per-client POST token bucket |
 | `DIFFMAGIC_MAX_QUEUE_LENGTH` | `32` | Queued+running cap (`503` when full) |
+| `DIFFMAGIC_MAX_PARALLEL_RUNS` | `4` | Analysis runs executed concurrently (each with its own workspace/Files dir) |
 | `DIFFMAGIC_RUN_TIMEOUT_SEC` | `7200` | Max seconds per queued run |
 | `DIFFMAGIC_MAX_RUNS` / `DIFFMAGIC_MAX_DATA_BYTES` / `DIFFMAGIC_MAX_RUN_AGE_SEC` | `0` | Retention bounds; zero disables that bound |
 | `DIFFMAGIC_MAX_REPO_BYTES` | `0` | Clone cache size cap for `run` / queue |
@@ -126,7 +127,7 @@ curl -s -X PUT --data-binary @new/A.java \
 curl -s -X POST http://127.0.0.1:8080/api/uploads/<id>/finalize
 ```
 
-Archive mode uses `PUT …/<side>/archive` with a ZIP body instead. Uploaded runs join the same serial run queue and are viewed like any other run; they skip GitHub admission, SHA resolution and dedupe, and their source files are read from the upload (`X-Diffmagic-Source: upload`). Upload ids are owner-checked, not credentials. Sessions expire after 2 hours by default; limits and the full route/status contract are in [API.md](API.md). The repository workflow (`POST /api/runs` with `{"repo_url","before","after"}`) is unchanged and separate.
+Archive mode uses `PUT …/<side>/archive` with a ZIP body instead. Uploaded runs join the same bounded run queue and are viewed like any other run; they skip GitHub admission, SHA resolution and dedupe, and their source files are read from the upload (`X-Diffmagic-Source: upload`). Upload ids are owner-checked, not credentials. Sessions expire after 2 hours by default; limits and the full route/status contract are in [API.md](API.md). The repository workflow (`POST /api/runs` with `{"repo_url","before","after"}`) is unchanged and separate.
 
 ## PUID / PGID and volumes
 

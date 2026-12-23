@@ -184,11 +184,14 @@ class RunQueue:
         self.max_queue_length = self.config.max_queue_length
         self.on_complete = on_complete
         self._worker_enabled = worker_enabled
+        self.max_parallel_runs = max(1, int(getattr(self.config, "max_parallel_runs", 1) or 1))
         self._lock = threading.Lock()
         self._jobs: dict[str, RunJob] = {}
         self._dedupe_index: dict[str, str] = {}
-        self._wake = threading.Event()
-        self._worker: threading.Thread | None = None
+        self._wake = threading.Condition()
+        self._worker_lock = threading.Lock()
+        self._retention_lock = threading.Lock()
+        self._workers: list[threading.Thread] = []
         self._shutdown = False
         if self.allow_post:
             self.jobs_dir.mkdir(parents=True, exist_ok=True)
@@ -202,7 +205,7 @@ class RunQueue:
         """Start (or wake) the background worker after jobs were enqueued with it disabled."""
         self._worker_enabled = True
         self._ensure_worker()
-        self._wake.set()
+        self._notify()
 
     def _load_dedupe_index(self) -> None:
         if not self.dedupe_path.is_file():
@@ -244,29 +247,46 @@ class RunQueue:
                     self._persist(job)
                     changed = True
         if changed:
-            self._wake.set()
+            self._notify()
 
     def _persist(self, job: RunJob) -> None:
         path = self.jobs_dir / f"{job.id}.json"
         path.write_text(json.dumps(asdict(job), indent=2), encoding="utf-8")
 
+    def _notify(self) -> None:
+        with self._wake:
+            self._wake.notify_all()
+
     def _ensure_worker(self) -> None:
         if self._shutdown or not self._worker_enabled:
             return
-        if self._worker and self._worker.is_alive():
-            return
-        self._worker = threading.Thread(target=self._worker_loop, name="diffmagic-run-queue", daemon=True)
-        self._worker.start()
+        with self._worker_lock:
+            self._workers = [worker for worker in self._workers if worker.is_alive()]
+            while len(self._workers) < self.max_parallel_runs:
+                index = len(self._workers) + 1
+                worker = threading.Thread(
+                    target=self._worker_loop,
+                    name=f"diffmagic-run-queue-{index}",
+                    daemon=True,
+                )
+                self._workers.append(worker)
+                worker.start()
 
     def shutdown_and_join(self, timeout: float = 30.0) -> None:
-        """Stop the background worker and wait for it to exit (tests and graceful teardown)."""
-        if self._worker is None:
+        """Stop the background workers and wait for them to exit (tests and graceful teardown)."""
+        with self._worker_lock:
+            workers = list(self._workers)
+        if not workers:
             return
         self._shutdown = True
-        self._wake.set()
-        self._worker.join(timeout=max(0.1, float(timeout)))
-        if self._worker.is_alive():
+        self._notify()
+        deadline = time.monotonic() + max(0.1, float(timeout))
+        for worker in workers:
+            worker.join(timeout=max(0.1, deadline - time.monotonic()))
+        if any(worker.is_alive() for worker in workers):
             raise RuntimeError("RunQueue worker did not stop within timeout")
+        with self._worker_lock:
+            self._workers = [worker for worker in self._workers if worker.is_alive()]
 
     def posts_enabled(self) -> bool:
         return self.allow_post
@@ -408,7 +428,7 @@ class RunQueue:
         with self._lock:
             self._jobs[job_id] = job
             self._persist(job)
-        self._wake.set()
+        self._notify()
         self._ensure_worker()
         return job
 
@@ -513,7 +533,7 @@ class RunQueue:
             self._jobs[job_id] = job
             self._persist(job)
         _ = lhs_dest, rhs_dest
-        self._wake.set()
+        self._notify()
         self._ensure_worker()
         return job
 
@@ -551,8 +571,8 @@ class RunQueue:
 
     def _worker_loop(self) -> None:
         while not self._shutdown:
-            self._wake.wait(timeout=2.0)
-            self._wake.clear()
+            with self._wake:
+                self._wake.wait(timeout=2.0)
             if self._shutdown:
                 break
             job = self._pick_next()
@@ -562,7 +582,10 @@ class RunQueue:
 
     def _pick_next(self) -> RunJob | None:
         with self._lock:
-            if any(j.status in ("running", "resolving") for j in self._jobs.values()):
+            active = sum(
+                1 for j in self._jobs.values() if j.status in ("running", "resolving")
+            )
+            if active >= self.max_parallel_runs:
                 return None
             for job in sorted(self._jobs.values(), key=lambda j: j.created_at):
                 if job.status == "queued":
@@ -691,18 +714,20 @@ class RunQueue:
                     self._dedupe_index[scoped] = job.id
                     self._save_dedupe_index()
                 self._persist(job)
-            protect = {
-                j.id
-                for j in self._jobs.values()
-                if j.status in ("queued", "resolving", "running")
-            }
-            apply_retention(
-                self.data_root,
-                max_runs=self.config.max_runs,
-                max_data_bytes=self.config.max_data_bytes,
-                max_run_age_sec=self.config.max_run_age_sec,
-                protect_ids=protect,
-            )
+            with self._lock:
+                protect = {
+                    j.id
+                    for j in self._jobs.values()
+                    if j.status in ("queued", "resolving", "running")
+                }
+            with self._retention_lock:
+                apply_retention(
+                    self.data_root,
+                    max_runs=self.config.max_runs,
+                    max_data_bytes=self.config.max_data_bytes,
+                    max_run_age_sec=self.config.max_run_age_sec,
+                    protect_ids=protect,
+                )
         except subprocess.TimeoutExpired:
             with self._lock:
                 job.status = "failed"
@@ -716,6 +741,7 @@ class RunQueue:
                 job.error = str(exc)
                 self._persist(job)
         finally:
+            self._notify()
             if self.on_complete:
                 try:
                     self.on_complete()
