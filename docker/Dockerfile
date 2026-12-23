@@ -14,7 +14,6 @@ ARG INSTRUMENTATION=off
 # Local overlay: misc/files/<repo>/ mirrors the upstream layout and replaces
 # those files after the pinned checkout. OVERLAY=off builds the pristine pin.
 ARG OVERLAY=on
-COPY misc/files/pom.xml /src/pom.xml
 COPY instrumentation /build/instrumentation
 ENV DEBIAN_FRONTEND=noninteractive
 RUN apt-get update && apt-get install -y --no-install-recommends \
@@ -47,8 +46,7 @@ RUN set -eux; \
     git -C "$repo" remote add origin https://github.com/Bitroix1/diffmagic.git; \
     git -C "$repo" fetch --depth=1 origin "${JAVA_SHA}"; \
     git -C "$repo" checkout --detach FETCH_HEAD; \
-    test "$(git -C "$repo" rev-parse HEAD)" = "${JAVA_SHA}"; \
-    cp /src/pom.xml "$repo/diffmagicmaven/pom.xml"
+    test "$(git -C "$repo" rev-parse HEAD)" = "${JAVA_SHA}"
 # Fail-closed overlay: pins, sha256 and clean apply are all checked here; with
 # INSTRUMENTATION=off it applies nothing and the build stays pristine.
 RUN INSTRUMENTATION="${INSTRUMENTATION}" bash /build/instrumentation/scripts/apply-patches.sh \
@@ -110,7 +108,6 @@ RUN useradd --create-home --uid 10001 diffmagic || true
 COPY --from=builder /build/maven /opt/diffmagic/Diffmagic/runtime/apache-maven-3.8.7
 COPY --from=builder /build/python-site /opt/diffmagic/Diffmagic/runtime/python-site-packages
 COPY --from=builder /build/install/Diffmagic /opt/diffmagic/Diffmagic
-COPY misc/files/pom.xml /opt/diffmagic/pom.xml
 COPY scripts /opt/diffmagic/scripts
 ARG APP_CACHE_BUST=0
 COPY app /opt/diffmagic/app
@@ -118,7 +115,6 @@ COPY docker/entrypoint.sh /usr/local/bin/diffmagic
 COPY docker/*.py /opt/diffmagic/docker/
 RUN chmod +x /usr/local/bin/diffmagic /opt/diffmagic/scripts/*.sh /opt/diffmagic/scripts/materialize-public-git.py \
     && ln -sfn difftastic_for_diffmagic /opt/diffmagic/Diffmagic/difftastic \
-    && install -D -m 0644 /opt/diffmagic/pom.xml /opt/diffmagic/Diffmagic/diffmagic/diffmagicmaven/pom.xml \
     && mkdir -p /data /cache/repos /opt/diffmagic/workspace /opt/diffmagic/var/home \
     /mnt/c/Users/Bitroix/Desktop/Technion/Diff \
     /opt/diffmagic/Diffmagic/difftastic_for_diffmagic/Files \

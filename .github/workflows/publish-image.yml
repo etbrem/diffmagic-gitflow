@@ -19,7 +19,7 @@ on:
       - "app/**"
       - "scripts/**"
       - "instrumentation/**"
-      - "misc/files/pom.xml"
+      - "misc/files/diffmagic/diffmagicmaven/pom.xml"
       - "install.sh"
       - "docker-compose.yml"
       - ".github/workflows/publish-image.yml"

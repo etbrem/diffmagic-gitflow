@@ -21,7 +21,7 @@ docker pull ghcr.io/etbrem/diffmagic-gitflow:latest
 
 `install.sh` picks Docker or Podman, passes `--network host` to `podman build` automatically, waits for `/healthz`, and only passes `PUID`/`PGID` when you export them (otherwise the entrypoint adopts the owner of `/data`, else 10001). It skips `--restart` under rootless Podman, where restart policies need `systemctl --user enable podman-restart`.
 
-Image tags are published by `.github/workflows/publish-image.yml` on `main` pushes touching `docker/`, `app/`, `scripts/` or `misc/files/pom.xml`: `latest`, `main`, `sha-<full sha>`, and `vX.Y.Z` for git tags (`linux/amd64` only). If the pull gets `denied`/`unauthorized`, set the package visibility to public (Packages → diffmagic-gitflow → Package settings) — for a public repository the token-published package should already be public.
+Image tags are published by `.github/workflows/publish-image.yml` on `main` pushes touching `docker/`, `app/`, `scripts/` or `misc/files/diffmagic/diffmagicmaven/pom.xml`: `latest`, `main`, `sha-<full sha>`, and `vX.Y.Z` for git tags (`linux/amd64` only). If the pull gets `denied`/`unauthorized`, set the package visibility to public (Packages → diffmagic-gitflow → Package settings) — for a public repository the token-published package should already be public.
 
 `serve` installs SIGTERM/SIGINT handlers, so `docker stop` / `compose down` exit 0 in about a second instead of waiting out the grace period for a SIGKILL.
 
@@ -41,7 +41,7 @@ sudo docker build --network=host -f docker/Dockerfile -t diffmagic:local .
 
 Fully qualify base images if your registry config requires it (`docker.io/library/eclipse-temurin:…` — already set in `docker/Dockerfile`).
 
-`misc/files/<repo>/` is a local overlay: each file there, in the upstream repo's own layout, replaces the pinned upstream file in the image (for example `misc/files/diffmagic/diffmagicmaven/src/main/java/Main.java` and `misc/files/difftastic_for_diffmagic/diffmagic.sh`). `misc/files/pom.xml` is copied to `diffmagicmaven/pom.xml` the same way. `--build-arg OVERLAY=off` builds the pristine pins. The overlay is applied after the instrumentation patches, so use `--build-arg INSTRUMENTATION=off` when building overlaid code.
+`misc/files/<repo>/` is a local overlay: each file there, in the upstream repo's own layout, replaces the pinned upstream file in the image (for example `misc/files/diffmagic/diffmagicmaven/src/main/java/Main.java` and `misc/files/difftastic_for_diffmagic/diffmagic.sh`). `misc/files/diffmagic/diffmagicmaven/pom.xml` replaces the pinned `diffmagicmaven/pom.xml` the same way. `--build-arg OVERLAY=off` builds the pristine pins. The overlay is applied after the instrumentation patches, so use `--build-arg INSTRUMENTATION=off` when building overlaid code.
 
 ## Commands
 
