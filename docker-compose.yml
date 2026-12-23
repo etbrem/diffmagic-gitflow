@@ -14,8 +14,8 @@ services:
       context: .
       dockerfile: docker/Dockerfile
       args:
-        # Instrumentation overlay (LIN-12): on by default, off = pristine.
-        INSTRUMENTATION: "${DIFFMAGIC_INSTRUMENTATION_BUILD:-on}"
+        # Instrumentation overlay (LIN-12): always off.
+        INSTRUMENTATION: "off"
     command: ["serve", "--host", "0.0.0.0", "--port", "8080"]
     ports:
       # bind on loopback by default; set DIFFMAGIC_BIND=0.0.0.0 to expose it
@@ -46,6 +46,9 @@ services:
       DIFFMAGIC_MAX_DATA_BYTES: ${DIFFMAGIC_MAX_DATA_BYTES:-0}
       DIFFMAGIC_MAX_RUN_AGE_SEC: ${DIFFMAGIC_MAX_RUN_AGE_SEC:-0}
       DIFFMAGIC_MAX_REPO_BYTES: ${DIFFMAGIC_MAX_REPO_BYTES:-0}
+      # Materialization: auto (API with GITHUB_TOKEN/GH_TOKEN, else diff), api, diff or git.
+      DIFFMAGIC_MATERIALIZER: ${DIFFMAGIC_MATERIALIZER:-auto}
+      GITHUB_TOKEN: ${GITHUB_TOKEN:-}
       # Upload bounds.
       DIFFMAGIC_UPLOAD_MAX_REQUEST_BYTES: ${DIFFMAGIC_UPLOAD_MAX_REQUEST_BYTES:-104857600}
       DIFFMAGIC_UPLOAD_MAX_ARCHIVE_BYTES: ${DIFFMAGIC_UPLOAD_MAX_ARCHIVE_BYTES:-52428800}

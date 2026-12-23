@@ -202,6 +202,7 @@ cmd_run() {
     --after "$after" \
     --output-root "$RUN_FILES" \
     --cache-root "${DIFFMAGIC_REPO_CACHE:-/cache/repos}" \
+    --materializer "${DIFFMAGIC_MATERIALIZER:-auto}" \
     >"$materialization"
   end_step
   if [[ -n "${DIFFMAGIC_RUN_FAIL_AFTER_MATERIALIZE:-}" ]]; then

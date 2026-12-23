@@ -41,6 +41,8 @@ sudo docker build --network=host -f docker/Dockerfile -t diffmagic:local .
 
 Fully qualify base images if your registry config requires it (`docker.io/library/eclipse-temurin:…` — already set in `docker/Dockerfile`).
 
+`misc/files/<repo>/` is a local overlay: each file there, in the upstream repo's own layout, replaces the pinned upstream file in the image (for example `misc/files/diffmagic/diffmagicmaven/src/main/java/Main.java` and `misc/files/difftastic_for_diffmagic/diffmagic.sh`). `misc/files/pom.xml` is copied to `diffmagicmaven/pom.xml` the same way. `--build-arg OVERLAY=off` builds the pristine pins. The overlay is applied after the instrumentation patches, so use `--build-arg INSTRUMENTATION=off` when building overlaid code.
+
 ## Commands
 
 | Command | Purpose |
@@ -101,10 +103,12 @@ Environment (see [API.md](API.md) for full list):
 | `DIFFMAGIC_RUN_TIMEOUT_SEC` | `7200` | Max seconds per queued run |
 | `DIFFMAGIC_MAX_RUNS` / `DIFFMAGIC_MAX_DATA_BYTES` / `DIFFMAGIC_MAX_RUN_AGE_SEC` | `0` | Retention bounds; zero disables that bound |
 | `DIFFMAGIC_MAX_REPO_BYTES` | `0` | Clone cache size cap for `run` / queue |
+| `DIFFMAGIC_MATERIALIZER` | `auto` | `auto`: GitHub API tree walk with `GITHUB_TOKEN`/`GH_TOKEN`, else the `.diff` + raw-download mode (no clone); falls back to git on failure. `api`, `diff` or `git` forces one |
+| `DIFFMAGIC_MATERIALIZE_WORKERS` | `16` | Concurrent blob downloads (1-64) |
 | `DIFFMAGIC_REPO_CACHE` | `/cache/repos` | Git clone cache |
 | `DIFFMAGIC_GITHUB_FETCH` | `1` | Per-file GitHub fallback when the cache cannot serve a source file (`0` = cache only) |
 | `DIFFMAGIC_UPLOAD_*` | documented defaults in [API.md](API.md) | Request, archive, file, tree, entry-count, ratio, TTL and active-session bounds |
-| `GITHUB_TOKEN` / `GH_TOKEN` | (unset) | Optional token for the fallback (private repos, higher rate limit) |
+| `GITHUB_TOKEN` / `GH_TOKEN` | (unset) | Optional token for API/diff materialization (private repos, higher rate limit) and the fallback |
 | `PUID` / `PGID` | ownership of `/data`, else `10001` | User after privilege drop |
 
 Compose forwards these settings from the invoking shell or its interpolation `.env` file.

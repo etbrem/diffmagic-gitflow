@@ -289,6 +289,8 @@ opens this payload from the report header ("Pipeline" button).
 | `DIFFMAGIC_MAX_DATA_BYTES` | `0` | Retention: max `/data` size |
 | `DIFFMAGIC_MAX_RUN_AGE_SEC` | `0` | Retention: delete runs older than this |
 | `DIFFMAGIC_MAX_REPO_BYTES` | `0` | Max `.git` size per cached repo (`0` = unlimited) |
+| `DIFFMAGIC_MATERIALIZER` | `auto` | `auto`: API changed-files with a GitHub token, else `.diff` + raw downloads; falls back to git. `api`/`diff`/`git` force one |
+| `DIFFMAGIC_MATERIALIZE_WORKERS` | `16` | Concurrent blob downloads (1-64) |
 | `DIFFMAGIC_REPO_CACHE` | `/cache/repos` | Git clone cache |
 | `DIFFMAGIC_STRUCTURED_LOGS` | `1` | JSON lines on stderr for access/events |
 
