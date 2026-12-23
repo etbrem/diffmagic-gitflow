@@ -77,6 +77,10 @@ RUN set -eux; \
     repo=/build/Diffmagic/diffmagic; \
     cd "$repo/diffmagicmaven"; \
     /build/maven/bin/mvn -B -q package dependency:build-classpath -Dmdep.outputFile=cp.txt; \
+    mkdir -p /build/diffmagic-lib; \
+    tr ':' '\n' < cp.txt | while IFS= read -r jar; do \
+      [ -z "$jar" ] || install -m 0644 "$jar" /build/diffmagic-lib/; \
+    done; \
     rm -rf /root/.m2/repository; \
     rm -rf "$repo/.git"
 RUN set -eux; \
@@ -85,7 +89,9 @@ RUN set -eux; \
     mkdir -p "$out/difftastic_for_diffmagic/target/release" "$out/diffmagic/diffmagicmaven"; \
     install -m 0755 "$src/difftastic_for_diffmagic/target/release/difft" "$out/difftastic_for_diffmagic/target/release/difft"; \
     install -m 0755 "$src/difftastic_for_diffmagic/diffmagic.sh" "$out/difftastic_for_diffmagic/diffmagic.sh"; \
-    cp -a "$src/diffmagic/diffmagicmaven/target" "$src/diffmagic/diffmagicmaven/pom.xml" "$src/diffmagic/diffmagicmaven/cp.txt" "$out/diffmagic/diffmagicmaven/"; \
+    cp -a "$src/diffmagic/diffmagicmaven/target" "$src/diffmagic/diffmagicmaven/pom.xml" "$out/diffmagic/diffmagicmaven/"; \
+    install -m 0644 "$src/diffmagic/diffmagicmaven/target/diffmagicmaven-0.0.1-SNAPSHOT.jar" "$out/diffmagic/diffmagicmaven/diffmagicmaven.jar"; \
+    cp -a /build/diffmagic-lib "$out/diffmagic/diffmagicmaven/lib"; \
     install -m 0644 "$src/diffmagic/novel_components.py" "$out/diffmagic/novel_components.py"; \
     install -m 0644 "$src/diffmagic/precompute_diffs.py" "$out/diffmagic/precompute_diffs.py"
 
@@ -123,6 +129,20 @@ RUN chmod +x /usr/local/bin/diffmagic /opt/diffmagic/scripts/*.sh /opt/diffmagic
       /opt/diffmagic/Diffmagic/difftastic_for_diffmagic/Files \
     && chmod 0777 /opt/diffmagic/Diffmagic /mnt/c/Users/Bitroix/Desktop/Technion/Diff \
     && chown -R root:root /opt/diffmagic
+
+# AppCDS archive for the Java analyzer: one training run here lets every
+# pipeline run skip most class loading (the archive is optional at runtime).
+RUN set -eux; \
+    work=/tmp/appcds; \
+    maven_dir=/opt/diffmagic/Diffmagic/diffmagic/diffmagicmaven; \
+    mkdir -p "$work/in/lhs" "$work/in/rhs"; \
+    printf 'class A { int f() { return 1; } }\n' > "$work/in/lhs/A.java"; \
+    printf 'class A { int f() { return 2; } }\n' > "$work/in/rhs/A.java"; \
+    PYTHONPATH=/opt/diffmagic/Diffmagic/runtime/python-site-packages \
+      java -XX:ArchiveClassesAtExit="$maven_dir/app.jsa" \
+        -cp "$maven_dir/diffmagicmaven.jar:$maven_dir/lib/*" \
+        Main "$work/in" /opt/diffmagic/Diffmagic; \
+    rm -rf "$work"
 WORKDIR /opt/diffmagic
 USER root
 ENV JAVA_HOME=/opt/java/openjdk \
