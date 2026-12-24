@@ -436,13 +436,18 @@ class ApiService:
             block["timings_available"] = False
         return block
 
-    def get_pipeline(self, run_id: str, tail_bytes: int = PIPELINE_LOG_TAIL_BYTES) -> dict:
-        """Step timings and logs for one run (local serve viewer "Pipeline" panel)."""
+    def get_pipeline(self, run_id: str, tail_bytes: int = 0) -> dict:
+        """Step timings and logs for one run (local serve viewer "Pipeline" panel).
+
+        ``tail_bytes`` 0 (the default) returns the complete log files, so the
+        viewer shows every line; a positive value keeps only that many trailing
+        bytes (MCP callers still ask for a bounded tail).
+        """
         self._authorize_run_id(run_id)
         status = self._run_status_payload(run_id)
         if status is None:
             raise ApiError(404, "Unknown run id")
-        tail = max(1024, min(int(tail_bytes or PIPELINE_LOG_TAIL_BYTES), 4_194_304))
+        tail = max(1024, min(int(tail_bytes), 4_194_304)) if tail_bytes else 0
         run_dir = self.data_root / run_id
 
         timings = self._load_timings(run_id)
@@ -533,12 +538,12 @@ class ApiService:
         try:
             size = path.stat().st_size
             with path.open("rb") as handle:
-                if size > tail_bytes:
+                if tail_bytes > 0 and size > tail_bytes:
                     handle.seek(size - tail_bytes)
-                data = handle.read(tail_bytes)
+                data = handle.read(tail_bytes if tail_bytes > 0 else -1)
         except OSError:
             return None
-        truncated = size > tail_bytes
+        truncated = tail_bytes > 0 and size > tail_bytes
         text = data.decode("utf-8", errors="replace")
         if truncated:
             newline = text.find("\n")
