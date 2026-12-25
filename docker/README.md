@@ -25,6 +25,10 @@ Image tags are published by `.github/workflows/publish-image.yml` on `main` push
 
 `serve` installs SIGTERM/SIGINT handlers, so `docker stop` / `compose down` exit 0 in about a second instead of waiting out the grace period for a SIGKILL.
 
+## Uninstall
+
+From the checkout, run `./uninstall.sh` to stop its Compose project when available, remove the named Diffmagic container and known Diffmagic images, then empty the contents of the configured data/cache bind-mount directories while keeping both directories. Pass `--keep-data` to retain runs and cached repositories; it skips every filesystem change to either path. The script accepts the same `DIFFMAGIC_REPO`, `DIFFMAGIC_NAME`, `DIFFMAGIC_IMAGE`, `DIFFMAGIC_DATA_DIR` and `DIFFMAGIC_CACHE_DIR` overrides, plus matching `--repo`, `--name`, `--image`, `--data` and `--cache` flags. `--prune-build` explicitly opts into global build-cache pruning. See `./uninstall.sh --help` for all options.
+
 ## Build
 
 From the repository root:

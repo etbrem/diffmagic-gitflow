@@ -98,6 +98,8 @@ Env:
 
 ## Cursor (`mcp.json`)
 
+Ready-to-adapt stdio and streamable HTTP examples are in [`mcp.json.example`](../mcp.json.example). Replace its example local paths and key placeholders before use.
+
 **Stdio:**
 
 ```json
