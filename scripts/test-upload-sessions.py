@@ -142,7 +142,7 @@ exit 0
     stub_bin.joinpath("java").write_text('#!/bin/sh\necho "openjdk stub"\n', encoding="utf-8")
     stub_bin.joinpath("java").chmod(0o755)
     shutil.copy2(
-        ROOT / "misc" / "files" / "pom.xml",
+        ROOT / "misc" / "files" / "diffmagic" / "diffmagicmaven" / "pom.xml",
         diffmagic_root / "diffmagic" / "diffmagicmaven" / "pom.xml",
     )
     path = os.environ.get("PATH", "/usr/bin:/bin")
