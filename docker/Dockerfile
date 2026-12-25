@@ -6,7 +6,7 @@ ARG RUST_VERSION=1.75.0
 ARG NETWORKX_VERSION=2.8.8
 ARG MCP_VERSION=1.30.0
 
-FROM docker.io/library/eclipse-temurin:21-jdk-jammy AS builder
+FROM docker.io/library/eclipse-temurin:21-jdk-noble AS builder
 ARG DIFFTASTIC_SHA JAVA_SHA MAVEN_VERSION RUST_VERSION NETWORKX_VERSION
 # Instrumentation overlay (LIN-12): always off; --build-arg INSTRUMENTATION=on
 # would re-enable it (requires OVERLAY=off or matching patches).
@@ -29,7 +29,9 @@ RUN set -eux; \
   checksum="$(grep -Eo '[[:xdigit:]]{128}' /tmp/maven.tgz.sha512 | head -n 1)"; \
   printf '%s  %s\n' "$checksum" /tmp/maven.tgz | sha512sum --check -; \
   tar -xzf /tmp/maven.tgz --strip-components=1 -C /build/maven
-RUN python3 -m pip install --disable-pip-version-check --no-compile --no-warn-script-location \
+# Noble marks the system Python externally managed; this explicit override permits
+# these pinned installs (the builder still writes NetworkX into its isolated target).
+RUN python3 -m pip install --break-system-packages --disable-pip-version-check --no-compile --no-warn-script-location \
     --target /build/python-site "networkx==${NETWORKX_VERSION}"
 RUN set -eux; \
     repo=/build/Diffmagic/difftastic_for_diffmagic; \
@@ -95,7 +97,7 @@ RUN set -eux; \
     install -m 0644 "$src/diffmagic/novel_components.py" "$out/diffmagic/novel_components.py"; \
     install -m 0644 "$src/diffmagic/precompute_diffs.py" "$out/diffmagic/precompute_diffs.py"
 
-FROM docker.io/library/eclipse-temurin:21-jre-jammy AS runtime
+FROM docker.io/library/eclipse-temurin:21-jre-noble AS runtime
 ARG DIFFTASTIC_SHA JAVA_SHA MAVEN_VERSION RUST_VERSION NETWORKX_VERSION MCP_VERSION
 LABEL org.opencontainers.image.title="diffmagic" \
       org.opencontainers.image.description="Diffmagic CLI and local viewer host (public repos only)" \
@@ -108,7 +110,7 @@ ENV DEBIAN_FRONTEND=noninteractive
 RUN apt-get update && apt-get install -y --no-install-recommends \
     git python3 python-is-python3 python3-pip diffutils zip bash ca-certificates gosu \
     && rm -rf /var/lib/apt/lists/*
-RUN python3 -m pip install --disable-pip-version-check --no-cache-dir "mcp==${MCP_VERSION}" \
+RUN python3 -m pip install --break-system-packages --disable-pip-version-check --no-cache-dir "mcp==${MCP_VERSION}" \
     && rm -rf /root/.cache/pip
 RUN useradd --create-home --uid 10001 diffmagic || true
 COPY --from=builder /build/maven /opt/diffmagic/Diffmagic/runtime/apache-maven-3.8.7
