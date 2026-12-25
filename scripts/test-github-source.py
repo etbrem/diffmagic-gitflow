@@ -35,7 +35,7 @@ def _contents_json(content: bytes, *, encoding: str = "base64", kind: str = "fil
 def _fake_get(responses: dict[str, bytes | None]):
     calls: list[str] = []
 
-    def get(url: str, accept: str) -> bytes | None:
+    def get(url: str, accept: str, *, public_only: bool = False) -> bytes | None:
         calls.append(url)
         for prefix, value in responses.items():
             if url.startswith(prefix):
@@ -154,16 +154,41 @@ def test_operator_switch_disables_the_fallback() -> None:
             os.environ["DIFFMAGIC_GITHUB_FETCH"] = previous
 
 
-def test_token_header() -> None:
-    previous = {name: os.environ.pop(name, None) for name in ("GITHUB_TOKEN", "GH_TOKEN")}
+def test_multi_mode_ignores_github_pat_env() -> None:
+    previous = {name: os.environ.pop(name, None) for name in ("GITHUB_PAT", "GH_TOKEN", "DIFFMAGIC_AUTH_MODE")}
     try:
+        os.environ["DIFFMAGIC_AUTH_MODE"] = "multi"
+        os.environ["GITHUB_PAT"] = "pat-secret"
+        assert github_source._token() is None
+        assert "Authorization" not in github_source._headers("application/vnd.github.v3+json")
+    finally:
+        for name, value in previous.items():
+            os.environ.pop(name, None)
+            if value is not None:
+                os.environ[name] = value
+
+
+def test_public_only_rejects_untrusted_hosts_without_network() -> None:
+    assert not github_source._trusted_github_url("https://evil.example/steal")
+    assert github_source._trusted_github_url("https://api.github.com/repos/x")
+    assert github_source._trusted_github_url("https://raw.githubusercontent.com/x/y/z")
+
+
+def test_token_header() -> None:
+    previous = {name: os.environ.pop(name, None) for name in ("GITHUB_TOKEN", "GH_TOKEN", "DIFFMAGIC_AUTH_MODE")}
+    try:
+        os.environ["DIFFMAGIC_AUTH_MODE"] = "operator"
         assert "Authorization" not in github_source._headers("application/vnd.github.v3+json")
         os.environ["GITHUB_TOKEN"] = " tok "
         headers = github_source._headers("application/vnd.github.v3+json")
         assert headers["Authorization"] == "Bearer tok", headers
+        assert "Authorization" not in github_source._headers("x", public_only=True)
         os.environ.pop("GITHUB_TOKEN")
         os.environ["GH_TOKEN"] = "alt"
         assert github_source._headers("x")["Authorization"] == "Bearer alt"
+        os.environ["DIFFMAGIC_AUTH_MODE"] = "multi"
+        assert github_source._token() is None
+        assert "Authorization" not in github_source._headers("x")
     finally:
         for name, value in previous.items():
             os.environ.pop(name, None)
@@ -179,6 +204,8 @@ def main() -> None:
     test_miss_is_none_and_memoized()
     test_directory_and_unsafe_inputs_never_hit_the_network()
     test_operator_switch_disables_the_fallback()
+    test_multi_mode_ignores_github_pat_env()
+    test_public_only_rejects_untrusted_hosts_without_network()
     test_token_header()
     print("github source fallback tests passed")
 

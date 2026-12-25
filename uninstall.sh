@@ -1,51 +1,55 @@
 #!/usr/bin/env bash
-# Uninstall Diffmagic: tear down containers/images and reset local bind mounts for a clean reinstall.
-#
-#   ./uninstall.sh
-#   ./uninstall.sh --repo /path/to/diffmagic-gitflow
-#   ./uninstall.sh --keep-data
-#
-# Works with Docker or Podman (same env vars as install.sh).
+# Remove the named Diffmagic container and known image refs, then empty its bind mounts.
 set -euo pipefail
 
-SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
-REPO="${DIFFMAGIC_REPO:-$SCRIPT_DIR/diffmagic-gitflow}"
+SCRIPT_DIR="$(cd -- "$(dirname -- "$0")" && pwd -P)"
+REPO="${DIFFMAGIC_REPO:-$SCRIPT_DIR}"
+NAME="${DIFFMAGIC_NAME:-diffmagic}"
 DEFAULT_IMAGE="diffmagic:local"
 GHCR_IMAGE="${DIFFMAGIC_GHCR_IMAGE:-ghcr.io/etbrem/diffmagic-gitflow:latest}"
-IMAGE="${DIFFMAGIC_IMAGE:-}"
-NAME="${DIFFMAGIC_NAME:-diffmagic}"
-DATA_DIR=""
-CACHE_DIR=""
+CONFIGURED_IMAGE="${DIFFMAGIC_IMAGE:-}"
+IMAGE_OVERRIDE=""
+DATA_DIR="${DIFFMAGIC_DATA_DIR-}"
+CACHE_DIR="${DIFFMAGIC_CACHE_DIR-}"
+DATA_SET=0
+CACHE_SET=0
+[[ ${DIFFMAGIC_DATA_DIR+x} ]] && DATA_SET=1
+[[ ${DIFFMAGIC_CACHE_DIR+x} ]] && CACHE_SET=1
 KEEP_DATA=0
 PRUNE_BUILD=0
 
 usage() {
-  cat <<'EOF'
+  cat <<'HELP'
 Usage: ./uninstall.sh [options]
 
-Removes Diffmagic containers and images, optionally wipes ./data and ./cache.
+Removes the named Diffmagic container and known image refs. By default, empties
+(contents only; directories are kept) the resolved data and cache directories.
 
 Options:
-  --repo DIR        diffmagic-gitflow checkout (default: ./diffmagic-gitflow next to this script)
-  --name NAME       Container name (default diffmagic, env DIFFMAGIC_NAME)
-  --image REF       Also remove this image ref (default: diffmagic:local + GHCR latest)
-  --keep-data       Do not empty data/cache bind mounts
-  --prune-build     Run buildx/builder prune -f after image removal
+  --repo DIR        Diffmagic checkout (default: directory containing this script)
+  --name NAME       Container name (default: diffmagic, env DIFFMAGIC_NAME)
+  --image REF       Also remove this image ref (env DIFFMAGIC_IMAGE is included)
+  --data DIR        Data directory (default: --repo/data, env DIFFMAGIC_DATA_DIR)
+  --cache DIR       Cache directory (default: --repo/cache, env DIFFMAGIC_CACHE_DIR)
+  --keep-data       Make no filesystem changes to either data/cache path
+  --prune-build     Also prune the engine's build cache (global operation)
   -h, --help        Show this help
 
-Environment: DIFFMAGIC_REPO, DIFFMAGIC_NAME, DIFFMAGIC_IMAGE, DIFFMAGIC_GHCR_IMAGE,
-DIFFMAGIC_DATA_DIR, DIFFMAGIC_CACHE_DIR (data paths; default under --repo).
-EOF
+Environment: DIFFMAGIC_REPO, DIFFMAGIC_NAME, DIFFMAGIC_IMAGE,
+DIFFMAGIC_GHCR_IMAGE, DIFFMAGIC_DATA_DIR, DIFFMAGIC_CACHE_DIR.
+HELP
 }
 
-die() { echo "uninstall.sh: $*" >&2; exit 1; }
-say() { echo "==> $*"; }
+die() { printf 'uninstall.sh: %s\n' "$*" >&2; exit 1; }
+say() { printf '==> %s\n' "$*"; }
 
-while [ "$#" -gt 0 ]; do
+while (($#)); do
   case "$1" in
-    --repo) [ "$#" -ge 2 ] || die "--repo needs a value"; REPO="$2"; shift 2 ;;
-    --name) [ "$#" -ge 2 ] || die "--name needs a value"; NAME="$2"; shift 2 ;;
-    --image) [ "$#" -ge 2 ] || die "--image needs a value"; IMAGE="$2"; shift 2 ;;
+    --repo) (($# >= 2)) || die "--repo needs a value"; REPO="$2"; shift 2 ;;
+    --name) (($# >= 2)) || die "--name needs a value"; NAME="$2"; shift 2 ;;
+    --image) (($# >= 2)) || die "--image needs a value"; IMAGE_OVERRIDE="$2"; shift 2 ;;
+    --data) (($# >= 2)) || die "--data needs a value"; DATA_DIR="$2"; DATA_SET=1; shift 2 ;;
+    --cache) (($# >= 2)) || die "--cache needs a value"; CACHE_DIR="$2"; CACHE_SET=1; shift 2 ;;
     --keep-data) KEEP_DATA=1; shift ;;
     --prune-build) PRUNE_BUILD=1; shift ;;
     -h|--help) usage; exit 0 ;;
@@ -53,121 +57,93 @@ while [ "$#" -gt 0 ]; do
   esac
 done
 
-REPO="$(cd "$REPO" && pwd)"
-DATA_DIR="${DIFFMAGIC_DATA_DIR:-$REPO/data}"
-CACHE_DIR="${DIFFMAGIC_CACHE_DIR:-$REPO/cache}"
+((DATA_SET)) || DATA_DIR="$REPO/data"
+((CACHE_SET)) || CACHE_DIR="$REPO/cache"
 
+reject_controls() {
+  [[ -n "$2" ]] || die "$1 path is empty"
+  [[ "$2" != *[[:cntrl:]]* ]] || die "$1 path contains a control character"
+  [[ "$2" != "." ]] || die "$1 path must not be ."
+}
+reject_controls repo "$REPO"
+reject_controls data "$DATA_DIR"
+reject_controls cache "$CACHE_DIR"
+[[ -n "$NAME" && "$NAME" != *[[:cntrl:]]* ]] || die "container name is empty or contains a control character"
+[[ "$NAME" =~ ^[a-zA-Z0-9][a-zA-Z0-9_.-]*$ ]] || die "invalid container name: $NAME"
+
+REPO="$(realpath -e -- "$REPO" 2>/dev/null)" || die "cannot resolve repo path: $REPO"
+[[ -d "$REPO" ]] || die "repo path is not a directory: $REPO"
+DATA_DIR="$(realpath -m -- "$DATA_DIR" 2>/dev/null)" || die "cannot resolve data path"
+CACHE_DIR="$(realpath -m -- "$CACHE_DIR" 2>/dev/null)" || die "cannot resolve cache path"
+for pair in "data:$DATA_DIR" "cache:$CACHE_DIR"; do
+  kind="${pair%%:*}"; path="${pair#*:}"
+  [[ "$path" != "/" && "$path" != "$REPO" && "$path" != "$(dirname -- "$REPO")" ]] || die "unsafe $kind path: $path (refusing root, repo, or repo parent)"
+done
+[[ "$DATA_DIR" != "$CACHE_DIR" ]] || die "data and cache paths resolve to the same directory"
+for path in "$DATA_DIR" "$CACHE_DIR"; do
+  [[ ! -e "$path" || -d "$path" ]] || die "data/cache path is not a directory: $path"
+done
+
+if [[ -n "$IMAGE_OVERRIDE" ]]; then
+  [[ "$IMAGE_OVERRIDE" != *[[:cntrl:]]* ]] || die "image ref contains a control character"
+fi
+[[ "$CONFIGURED_IMAGE" != *[[:cntrl:]]* ]] || die "configured image ref contains a control character"
+
+# All paths and names are validated before runtime detection or engine commands.
 if command -v docker >/dev/null 2>&1; then
   ENGINE=docker
-  if ! docker info >/dev/null 2>&1; then
-    if sudo -n docker info >/dev/null 2>&1; then
-      sudo="sudo"; say "docker needs root here; using sudo"
-    else
-      die "cannot talk to the docker daemon (add \$USER to the docker group, or run with sudo)"
-    fi
-  else
-    sudo=""
-  fi
 elif command -v podman >/dev/null 2>&1; then
   ENGINE=podman
-  sudo=""
 else
-  die "no container runtime found: install Docker or Podman to remove containers/images"
+  die "no container runtime found: install Docker or Podman to remove the named container and known images"
 fi
-run_engine() { $sudo "$ENGINE" "$@"; }
+run_engine() { "$ENGINE" "$@"; }
+run_engine info >/dev/null 2>&1 || die "$ENGINE is installed but its runtime is unavailable; start it or check your access"
 
-compose_down() {
-  local compose_cmd=()
-  if [ "$ENGINE" = docker ] && docker compose version >/dev/null 2>&1; then
-    compose_cmd=(docker compose)
-  elif [ "$ENGINE" = podman ] && podman compose version >/dev/null 2>&1; then
-    compose_cmd=(podman compose)
-  else
-    return 0
+say "repo $REPO; runtime $ENGINE; data $DATA_DIR; cache $CACHE_DIR"
+if [[ -f "$REPO/docker-compose.yml" ]]; then
+  if [[ "$ENGINE" == docker ]] && docker compose version >/dev/null 2>&1; then
+    say "stopping Compose project from $REPO/docker-compose.yml"
+    docker compose -f "$REPO/docker-compose.yml" down --remove-orphans || die "Docker Compose down failed for $REPO"
+  elif [[ "$ENGINE" == podman ]] && podman compose version >/dev/null 2>&1; then
+    say "stopping Compose project from $REPO/docker-compose.yml"
+    podman compose -f "$REPO/docker-compose.yml" down --remove-orphans || die "Podman Compose down failed for $REPO"
   fi
-  if [ -f "$REPO/docker-compose.yml" ]; then
-    say "compose down ($REPO/docker-compose.yml)"
-    $sudo "${compose_cmd[@]}" -f "$REPO/docker-compose.yml" down -v --remove-orphans 2>/dev/null || true
-  fi
-}
+fi
 
-remove_named_container() {
-  if run_engine container inspect "$NAME" >/dev/null 2>&1; then
-    say "removing container $NAME"
-    run_engine rm -f "$NAME" >/dev/null
-  fi
-}
+if run_engine container inspect "$NAME" >/dev/null 2>&1; then
+  say "removing container $NAME"
+  run_engine rm -f "$NAME" >/dev/null || die "$ENGINE failed to remove container $NAME"
+fi
 
-remove_diffmagic_containers() {
-  local ids
-  ids="$(run_engine ps -aq --filter "name=diffmagic" 2>/dev/null || true)"
-  if [ -n "$ids" ]; then
-    say "removing containers matching name=diffmagic"
-    # shellcheck disable=SC2086
-    run_engine rm -f $ids >/dev/null 2>&1 || true
-  fi
-}
-
-remove_image_ref() {
+remove_image() {
   local ref="$1"
-  [ -n "$ref" ] || return 0
+  [[ -n "$ref" ]] || return 0
   if run_engine image inspect "$ref" >/dev/null 2>&1; then
     say "removing image $ref"
-    run_engine rmi -f "$ref" >/dev/null 2>&1 || true
+    run_engine rmi "$ref" >/dev/null || die "$ENGINE failed to remove image $ref"
   fi
 }
+remove_image "$DEFAULT_IMAGE"
+remove_image "$CONFIGURED_IMAGE"
+remove_image "$GHCR_IMAGE"
+remove_image "$IMAGE_OVERRIDE"
 
-remove_diffmagic_images() {
-  local refs line
-  refs="$DEFAULT_IMAGE $GHCR_IMAGE"
-  if [ -n "$IMAGE" ]; then
-    refs="$refs $IMAGE"
-  fi
-  for ref in $refs; do
-    remove_image_ref "$ref"
-  done
-  # Any remaining image whose repository name mentions diffmagic.
-  while IFS= read -r line; do
-    [ -n "$line" ] || continue
-    remove_image_ref "$line"
-  done < <(run_engine images --format '{{.Repository}}:{{.Tag}}' 2>/dev/null | grep -i diffmagic || true)
-}
-
-reset_bind_mounts() {
-  [ "$KEEP_DATA" = 1 ] && { say "keeping data at $DATA_DIR and $CACHE_DIR (--keep-data)"; return 0; }
-  mkdir -p "$DATA_DIR" "$CACHE_DIR"
-  local uid gid
-  uid="$(id -u)"
-  gid="$(id -g)"
-  say "emptying bind mounts: $DATA_DIR, $CACHE_DIR"
-  if run_engine run --rm -u root \
-    -v "$DATA_DIR:/data" -v "$CACHE_DIR:/cache" \
-    alpine:3.20 sh -c 'rm -rf /data/* /data/.[!.]* /data/..?* /cache/* 2>/dev/null; chown -R '"$uid:$gid"' /data /cache' \
-    >/dev/null 2>&1; then
-    run_engine rmi -f alpine:3.20 >/dev/null 2>&1 || true
-    return 0
-  fi
-  # Fallback when offline or alpine pull fails: best-effort as current user.
-  rm -rf "$DATA_DIR"/* "$CACHE_DIR"/* 2>/dev/null || true
-  find "$DATA_DIR" -mindepth 1 -maxdepth 1 -name '.*' -exec rm -rf {} + 2>/dev/null || true
-  chown -R "$uid:$gid" "$DATA_DIR" "$CACHE_DIR" 2>/dev/null || \
-    say "could not chown $DATA_DIR / $CACHE_DIR (may still be owned by container user; re-run or use docker)"
-}
-
-say "repo $REPO, runtime $ENGINE"
-compose_down
-remove_named_container
-remove_diffmagic_containers
-remove_diffmagic_images
-
-if [ "$PRUNE_BUILD" = 1 ]; then
-  say "pruning build cache"
-  if [ "$ENGINE" = docker ]; then
-    docker buildx prune -f >/dev/null 2>&1 || docker builder prune -f >/dev/null 2>&1 || true
+if ((PRUNE_BUILD)); then
+  say "pruning build cache (global operation)"
+  if [[ "$ENGINE" == docker ]]; then
+    run_engine buildx prune -f || run_engine builder prune -f || die "Docker build cache prune failed"
   else
-    podman builder prune -f >/dev/null 2>&1 || true
+    run_engine builder prune -f || die "Podman build cache prune failed"
   fi
 fi
 
-reset_bind_mounts
-say "Diffmagic docker state removed; run $REPO/install.sh for a fresh install"
+if ((KEEP_DATA)); then
+  say "keeping data and cache paths (--keep-data)"
+else
+  say "emptying contents of data/cache directories; preserving both directories"
+  mkdir -p -- "$DATA_DIR" "$CACHE_DIR" || die "cannot create data/cache directories"
+  find "$DATA_DIR" -mindepth 1 -maxdepth 1 -exec rm -rf -- {} + || die "failed to empty data directory: $DATA_DIR"
+  find "$CACHE_DIR" -mindepth 1 -maxdepth 1 -exec rm -rf -- {} + || die "failed to empty cache directory: $CACHE_DIR"
+fi
+say "Diffmagic container and known image cleanup complete"

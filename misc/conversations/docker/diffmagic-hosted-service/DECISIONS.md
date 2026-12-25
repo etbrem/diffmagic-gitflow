@@ -47,10 +47,10 @@ Runs, artifacts, source, results, viewer links and MCP tools/resources enforce t
 
 Public repository cache may be shared. Private cache must be partitioned by installation/repository or user/repository. Always authorize before returning private cached content. A cache hit never bypasses access checks.
 
-## D-010 — Preserve serialized execution
-**Status:** PROPOSED.
+## D-010 — Preserve serialized execution initially
+**Status:** ACCEPTED DIRECTION (2026-12-18).
 
-Keep the existing serialized queue unless evidence requires otherwise. Queue records carry principal, run, repository and non-secret authorization references. Resolve fresh credentials at execution time; never serialize bearer tokens or private keys.
+Multi-user identity, per-run isolation and queueing do not require multiple pipeline processes. Keep at most one active pipeline process initially unless source audit and measured workload evidence establish a safe, valuable reason to increase concurrency. Do not build a distributed worker system as a prerequisite.
 
 ## D-011 — Preserve deployment compatibility
 **Status:** PROPOSED.
@@ -61,3 +61,18 @@ Keep explicit local/public and single-operator modes. Add multi-user mode as ano
 **Status:** ACCEPTED SECURITY REQUIREMENT.
 
 If user session, App installation, repository selection or required permission is missing, expired, revoked or ambiguous, private operations fail closed. Never fall back to anonymous access or a global token for a request identified as private.
+
+## D-013 — This workstream serves the pipeline; it does not own Diffmagic
+**Status:** ACCEPTED (I B, 2026-12-18).
+
+The user's responsibility is the service that hosts and exposes the existing Diffmagic pipeline. Semantic engine reliability, Java/JDT/Difftastic behavior, pipeline algorithm changes, report schema/projection and report/viewer UX are owned by other contributors and are out of scope here. Treat the pipeline invocation and artifact contract as dependencies; coordinate external blockers rather than taking ownership of them.
+
+## D-014 — No engine/report phases in the serving roadmap
+**Status:** ACCEPTED (I B, 2026-12-18).
+
+The roadmap begins with source audit and productionization of execution serving, followed by multi-user identity/access, developer interfaces and hosting/release operations. The previously suggested engine-reliability and report-product phases are explicitly skipped in this workstream.
+
+## D-015 — One shared service layer for all interfaces
+**Status:** PROPOSED.
+
+Web, REST and MCP should call the same service/job layer and share authentication, authorization, quota and lifecycle behavior. Avoid separate execution implementations per interface.

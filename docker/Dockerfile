@@ -8,7 +8,13 @@ ARG MCP_VERSION=1.30.0
 
 FROM docker.io/library/eclipse-temurin:21-jdk-jammy AS builder
 ARG DIFFTASTIC_SHA JAVA_SHA MAVEN_VERSION RUST_VERSION NETWORKX_VERSION
-COPY misc/files/pom.xml /src/pom.xml
+# Instrumentation overlay (LIN-12): always off; --build-arg INSTRUMENTATION=on
+# would re-enable it (requires OVERLAY=off or matching patches).
+ARG INSTRUMENTATION=off
+# Local overlay: misc/files/<repo>/ mirrors the upstream layout and replaces
+# those files after the pinned checkout. OVERLAY=off builds the pristine pin.
+ARG OVERLAY=on
+COPY instrumentation /build/instrumentation
 ENV DEBIAN_FRONTEND=noninteractive
 RUN apt-get update && apt-get install -y --no-install-recommends \
     build-essential pkg-config libssl-dev curl ca-certificates git python3 python3-pip \
@@ -32,39 +38,60 @@ RUN set -eux; \
     git -C "$repo" remote add origin https://github.com/peleghila/difftastic_for_diffmagic.git; \
     git -C "$repo" fetch --depth=1 origin "${DIFFTASTIC_SHA}"; \
     git -C "$repo" checkout --detach FETCH_HEAD; \
-    test "$(git -C "$repo" rev-parse HEAD)" = "${DIFFTASTIC_SHA}"; \
-    cargo build --manifest-path "$repo/Cargo.toml" --release; \
-    rm -rf "$repo/target/debug" "$repo/.git"
+    test "$(git -C "$repo" rev-parse HEAD)" = "${DIFFTASTIC_SHA}"
 RUN set -eux; \
     repo=/build/Diffmagic/diffmagic; \
     mkdir -p "$repo"; \
     git -C "$repo" init; \
     git -C "$repo" remote add origin https://github.com/Bitroix1/diffmagic.git; \
-    git -C "$repo" sparse-checkout init --cone; \
-    git -C "$repo" sparse-checkout set diffmagicmaven; \
     git -C "$repo" fetch --depth=1 origin "${JAVA_SHA}"; \
     git -C "$repo" checkout --detach FETCH_HEAD; \
-    test "$(git -C "$repo" rev-parse HEAD)" = "${JAVA_SHA}"; \
-    cp /src/pom.xml "$repo/diffmagicmaven/pom.xml"; \
+    test "$(git -C "$repo" rev-parse HEAD)" = "${JAVA_SHA}"
+# Fail-closed overlay: pins, sha256 and clean apply are all checked here; with
+# INSTRUMENTATION=off it applies nothing and the build stays pristine.
+RUN INSTRUMENTATION="${INSTRUMENTATION}" bash /build/instrumentation/scripts/apply-patches.sh \
+      --manifest /build/instrumentation/manifest.json \
+      --patches-root /build/instrumentation/patches \
+      --require-ready \
+      --tree java=/build/Diffmagic/diffmagic \
+      --tree difftastic=/build/Diffmagic/difftastic_for_diffmagic
+COPY misc/files/diffmagic /build/overlay/diffmagic
+COPY misc/files/difftastic_for_diffmagic /build/overlay/difftastic_for_diffmagic
+# Local overlay last, so misc/files always wins over the pinned revisions.
+# It also wins over instrumentation patches that touch the same files: build
+# with INSTRUMENTATION=off when you want instrumented code of an overlaid tree.
+RUN set -eux; \
+    if [ "${OVERLAY}" = on ]; then \
+      if [ "${INSTRUMENTATION}" != off ]; then \
+        echo "WARNING: OVERLAY=on replaces instrumented files; use INSTRUMENTATION=off" >&2; \
+      fi; \
+      cp -a /build/overlay/diffmagic/. /build/Diffmagic/diffmagic/; \
+      cp -a /build/overlay/difftastic_for_diffmagic/. /build/Diffmagic/difftastic_for_diffmagic/; \
+      chmod +x /build/Diffmagic/difftastic_for_diffmagic/diffmagic.sh; \
+    fi
+RUN set -eux; \
+    repo=/build/Diffmagic/difftastic_for_diffmagic; \
+    cargo build --manifest-path "$repo/Cargo.toml" --release; \
+    rm -rf "$repo/target/debug" "$repo/.git"
+RUN set -eux; \
+    repo=/build/Diffmagic/diffmagic; \
     cd "$repo/diffmagicmaven"; \
     /build/maven/bin/mvn -B -q package dependency:build-classpath -Dmdep.outputFile=cp.txt; \
+    mkdir -p /build/diffmagic-lib; \
+    tr ':' '\n' < cp.txt | while IFS= read -r jar; do \
+      [ -z "$jar" ] || install -m 0644 "$jar" /build/diffmagic-lib/; \
+    done; \
     rm -rf /root/.m2/repository; \
     rm -rf "$repo/.git"
-RUN set -eux; \
-    curl -fsSL "https://raw.githubusercontent.com/peleghila/difftastic_for_diffmagic/${DIFFTASTIC_SHA}/diffmagic.sh" \
-      -o /build/Diffmagic/difftastic_for_diffmagic/diffmagic.sh; \
-    curl -fsSL "https://raw.githubusercontent.com/Bitroix1/diffmagic/${JAVA_SHA}/novel_components.py" \
-      -o /build/Diffmagic/diffmagic/novel_components.py; \
-    curl -fsSL "https://raw.githubusercontent.com/Bitroix1/diffmagic/${JAVA_SHA}/precompute_diffs.py" \
-      -o /build/Diffmagic/diffmagic/precompute_diffs.py; \
-    chmod +x /build/Diffmagic/difftastic_for_diffmagic/diffmagic.sh
 RUN set -eux; \
     src=/build/Diffmagic; \
     out=/build/install/Diffmagic; \
     mkdir -p "$out/difftastic_for_diffmagic/target/release" "$out/diffmagic/diffmagicmaven"; \
     install -m 0755 "$src/difftastic_for_diffmagic/target/release/difft" "$out/difftastic_for_diffmagic/target/release/difft"; \
     install -m 0755 "$src/difftastic_for_diffmagic/diffmagic.sh" "$out/difftastic_for_diffmagic/diffmagic.sh"; \
-    cp -a "$src/diffmagic/diffmagicmaven/target" "$src/diffmagic/diffmagicmaven/pom.xml" "$src/diffmagic/diffmagicmaven/cp.txt" "$out/diffmagic/diffmagicmaven/"; \
+    cp -a "$src/diffmagic/diffmagicmaven/target" "$src/diffmagic/diffmagicmaven/pom.xml" "$out/diffmagic/diffmagicmaven/"; \
+    install -m 0644 "$src/diffmagic/diffmagicmaven/target/diffmagicmaven-0.0.1-SNAPSHOT.jar" "$out/diffmagic/diffmagicmaven/diffmagicmaven.jar"; \
+    cp -a /build/diffmagic-lib "$out/diffmagic/diffmagicmaven/lib"; \
     install -m 0644 "$src/diffmagic/novel_components.py" "$out/diffmagic/novel_components.py"; \
     install -m 0644 "$src/diffmagic/precompute_diffs.py" "$out/diffmagic/precompute_diffs.py"
 
@@ -87,7 +114,6 @@ RUN useradd --create-home --uid 10001 diffmagic || true
 COPY --from=builder /build/maven /opt/diffmagic/Diffmagic/runtime/apache-maven-3.8.7
 COPY --from=builder /build/python-site /opt/diffmagic/Diffmagic/runtime/python-site-packages
 COPY --from=builder /build/install/Diffmagic /opt/diffmagic/Diffmagic
-COPY misc/files/pom.xml /opt/diffmagic/pom.xml
 COPY scripts /opt/diffmagic/scripts
 ARG APP_CACHE_BUST=0
 COPY app /opt/diffmagic/app
@@ -95,7 +121,6 @@ COPY docker/entrypoint.sh /usr/local/bin/diffmagic
 COPY docker/*.py /opt/diffmagic/docker/
 RUN chmod +x /usr/local/bin/diffmagic /opt/diffmagic/scripts/*.sh /opt/diffmagic/scripts/materialize-public-git.py \
     && ln -sfn difftastic_for_diffmagic /opt/diffmagic/Diffmagic/difftastic \
-    && install -D -m 0644 /opt/diffmagic/pom.xml /opt/diffmagic/Diffmagic/diffmagic/diffmagicmaven/pom.xml \
     && mkdir -p /data /cache/repos /opt/diffmagic/workspace /opt/diffmagic/var/home \
     /mnt/c/Users/Bitroix/Desktop/Technion/Diff \
     /opt/diffmagic/Diffmagic/difftastic_for_diffmagic/Files \
@@ -104,6 +129,20 @@ RUN chmod +x /usr/local/bin/diffmagic /opt/diffmagic/scripts/*.sh /opt/diffmagic
       /opt/diffmagic/Diffmagic/difftastic_for_diffmagic/Files \
     && chmod 0777 /opt/diffmagic/Diffmagic /mnt/c/Users/Bitroix/Desktop/Technion/Diff \
     && chown -R root:root /opt/diffmagic
+
+# AppCDS archive for the Java analyzer: one training run here lets every
+# pipeline run skip most class loading (the archive is optional at runtime).
+RUN set -eux; \
+    work=/tmp/appcds; \
+    maven_dir=/opt/diffmagic/Diffmagic/diffmagic/diffmagicmaven; \
+    mkdir -p "$work/in/lhs" "$work/in/rhs"; \
+    printf 'class A { int f() { return 1; } }\n' > "$work/in/lhs/A.java"; \
+    printf 'class A { int f() { return 2; } }\n' > "$work/in/rhs/A.java"; \
+    PYTHONPATH=/opt/diffmagic/Diffmagic/runtime/python-site-packages \
+      java -XX:ArchiveClassesAtExit="$maven_dir/app.jsa" \
+        -cp "$maven_dir/diffmagicmaven.jar:$maven_dir/lib/*" \
+        Main "$work/in" /opt/diffmagic/Diffmagic; \
+    rm -rf "$work"
 WORKDIR /opt/diffmagic
 USER root
 ENV JAVA_HOME=/opt/java/openjdk \

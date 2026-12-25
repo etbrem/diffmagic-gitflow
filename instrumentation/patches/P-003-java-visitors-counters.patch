@@ -1,0 +1,148 @@
+diff --git a/diffmagicmaven/src/main/java/EdgeAdder.java b/diffmagicmaven/src/main/java/EdgeAdder.java
+index 4e70bab..50596f8 100644
+--- a/diffmagicmaven/src/main/java/EdgeAdder.java
++++ b/diffmagicmaven/src/main/java/EdgeAdder.java
+@@ -12,6 +12,10 @@ public class EdgeAdder {
+     private AST fakeNodesAST = AST.newAST(AST.getJLSLatest(), false);
+     // missing nodes are mapped by recovered binding key -> id -> simplename
+     private Map<String,Map<String,SimpleName>> missingNodes = new HashMap<>();
++
++    // ---- LIN-12 instrumentation counters (aggregate only, no per-edge records) ----
++    private long instSimpleNames = 0;
++    private long instNameResolutionEdges = 0;
+     
+     public EdgeAdder(List<CompilationUnit> compilationUnits) {
+         this.compilationUnits = compilationUnits;
+@@ -32,6 +36,32 @@ public class EdgeAdder {
+     public List<Main.Edge> getNameResEdges() {
+         return nameResEdges;
+     }
++
++    // ---- LIN-12 instrumentation (counter snapshot, no per-node records) ----
++
++    /** Number of edges collected so far (cheap, no list copy). */
++    public int edgeCount() {
++        return nameResEdges.size();
++    }
++
++    /** Number of SimpleName visits in addEdgesForCompilationUnit so far. */
++    public long simpleNameVisits() {
++        return instSimpleNames;
++    }
++
++    /** Number of name-resolution edges added by addNameResolutionEdge so far. */
++    public long nameResolutionEdges() {
++        return instNameResolutionEdges;
++    }
++
++    /** Number of recovered/missing binding nodes (fake nodes) so far. */
++    public int missingNodeCount() {
++        int n = 0;
++        for (Map<String, SimpleName> m : missingNodes.values()) {
++            n += m.size();
++        }
++        return n;
++    }
+     
+     private SimpleName makeFakeNode(String bindingName, String identifierName) {
+     	SimpleName s = (SimpleName) fakeNodesAST.createInstance(ASTNode.SIMPLE_NAME);
+@@ -46,6 +76,7 @@ public class EdgeAdder {
+         compilationUnit.accept(new ASTVisitor() {
+             @Override
+             public boolean visit(SimpleName node) {
++                instSimpleNames++;
+                 IBinding binding = node.resolveBinding();
+                 if (binding != null && !binding.getClass().getSimpleName().equals("RecoveredTypeBinding") && findDeclaringNodeForBinding(binding) != null) {
+                     System.out.println("Processing SimpleName: '" + node.getIdentifier() + "' at position " + node.getStartPosition());
+@@ -341,6 +372,7 @@ public class EdgeAdder {
+         }
+         
+         if (declaringNode != null) {
++            instNameResolutionEdges++;
+             String simpleNameBaseNode = "NameRes::BaseNode:" + declaringNode.getClass().getSimpleName() + "@" + declaringNode.getStartPosition();
+             int idNumBaseNode = declaringNode.hashCode();
+         	nameResEdges.add(new Main.Edge(usageId, simpleNameBaseNode, usageIdNum, idNumBaseNode));
+diff --git a/diffmagicmaven/src/main/java/SyntaxVisitor.java b/diffmagicmaven/src/main/java/SyntaxVisitor.java
+index de0d527..4dcf5bc 100644
+--- a/diffmagicmaven/src/main/java/SyntaxVisitor.java
++++ b/diffmagicmaven/src/main/java/SyntaxVisitor.java
+@@ -14,17 +14,50 @@ public class SyntaxVisitor extends ASTVisitor {
+     // Map to cache content IDs so the same content gets the same ID
+     private static Map<String, Integer> contentIdCache = new HashMap<>();
+     private static int nextContentId = 1;
++
++    // ---- LIN-12 instrumentation counters (aggregate only, no per-node records) ----
++    private static long instNodes = 0;
++    private static long instAtoms = 0;
++    private static long instLists = 0;
++    private static long instContentIdHits = 0;
++    private static long instContentIdMisses = 0;
++    private static long instVisitorRuns = 0;
++
++    /** Aggregate visitor counters for LIN-12.  Counters only: nothing per node. */
++    public static Map<String, Long> counters() {
++        Map<String, Long> m = new java.util.LinkedHashMap<>();
++        m.put("nodes", instNodes);
++        m.put("atoms", instAtoms);
++        m.put("lists", instLists);
++        m.put("content_id_hits", instContentIdHits);
++        m.put("content_id_misses", instContentIdMisses);
++        m.put("visitor_runs", instVisitorRuns);
++        m.put("content_ids", (long) nextContentId - 1);
++        return m;
++    }
++
++    /** Reset the counters before a measured stage. */
++    public static void resetCounters() {
++        instNodes = 0;
++        instAtoms = 0;
++        instLists = 0;
++        instContentIdHits = 0;
++        instContentIdMisses = 0;
++        instVisitorRuns = 0;
++    }
+     
+     // Constructor with only cu and source
+     SyntaxVisitor(CompilationUnit cu, char[] source) {
+         this.cu = cu;
+         this.source = source;
++        instVisitorRuns++;
+     }
+     
+     // Constructor that accepts a content ID cache
+     SyntaxVisitor(CompilationUnit cu, char[] source, Map<String, Integer> externalContentIdCache) {
+         this.cu = cu;
+         this.source = source;
++        instVisitorRuns++;
+         
+         // Use the provided content ID cache
+         if (externalContentIdCache != null) {
+@@ -57,8 +90,10 @@ public class SyntaxVisitor extends ASTVisitor {
+     // Get or create a content ID for a specific content
+     private int getContentId(String content) {
+         if (contentIdCache.containsKey(content)) {
++            instContentIdHits++;
+             return contentIdCache.get(content);
+         } else {
++            instContentIdMisses++;
+             int id = nextContentId++;
+             contentIdCache.put(content, id);
+             return id;
+@@ -67,6 +102,8 @@ public class SyntaxVisitor extends ASTVisitor {
+     
+     // Create an Atom element for the syntax tree
+     private void createAtom(Map<String, Object> nodeMap, String content, String position) {
++        instAtoms++;
++        instNodes++;
+         nodeMap.put("node_kind", "atom");
+         nodeMap.put("content_id", getContentId(content));
+         nodeMap.put("content", content);
+@@ -75,6 +112,8 @@ public class SyntaxVisitor extends ASTVisitor {
+     
+     // Create a List element for the syntax tree
+     private void createList(Map<String, Object> nodeMap, String openContent, String openPosition, String closeContent, String closePosition) {
++        instLists++;
++        instNodes++;
+         nodeMap.put("node_kind", "list");
+         nodeMap.put("content_id", getContentId(openContent));
+         nodeMap.put("open_content", openContent);

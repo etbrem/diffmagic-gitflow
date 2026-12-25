@@ -2,6 +2,16 @@
 
 **Status:** Design proposal. Verify against current source before implementation.
 
+## 0. Serving-platform boundary
+
+This architecture describes the service around the existing Diffmagic pipeline, not the pipeline's internals. The service owns admission, repository access, job lifecycle, execution isolation, identity/authorization, API/MCP exposure, persistence and operations.
+
+The following are external dependencies and explicitly out of scope: semantic algorithm changes; Java/JDT/Difftastic correctness; analysis regression fixes; report schema/projection; report visualization and rich viewer UX. Consume the current pipeline invocation and artifact contract. Do not change them as part of service work unless a narrowly scoped adapter is required and agreed with the pipeline owners.
+
+The first implementation target may remain a single-host service with a serialized worker. Multiple users and queued jobs do not require concurrent pipeline processes. Introduce concurrency only after source-level constraints and resource measurements demonstrate safety and value. Do not make Kubernetes, distributed workers or a multi-host scheduler prerequisites.
+
+All flows below are target design proposals unless separately verified in source and tests. The current implementation must be audited before treating any proposed component or guarantee as present.
+
 ## 1. Product model
 
 | Capability | Anonymous visitor | Signed-in GitHub user |

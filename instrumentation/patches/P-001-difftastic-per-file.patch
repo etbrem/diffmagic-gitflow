@@ -1,0 +1,114 @@
+diff --git a/diffmagic.sh b/diffmagic.sh
+index 7fec62c..b274a21 100644
+--- a/diffmagic.sh
++++ b/diffmagic.sh
+@@ -3,28 +3,103 @@
+ # Get the directory where this script is located
+ BASE_PATH="$(cd "$(dirname "$0")" && pwd)"
+ 
++# ---------------------------------------------------------------------------
++# LIN-12 instrumentation (fail-open: timing never changes the diff output and
++# never fails this script). One JSON object per line, see
++# instrumentation/events.schema.json in the diffmagic-gitflow repository.
++# ---------------------------------------------------------------------------
++if [ -n "${DIFFMAGIC_TIMINGS_DETAIL:-}" ]; then
++  INST_SINK=$DIFFMAGIC_TIMINGS_DETAIL
++elif [ -n "${DIFFMAGIC_TIMINGS_FILE:-}" ]; then
++  INST_SINK="$(dirname "$DIFFMAGIC_TIMINGS_FILE")/timings_detail.jsonl"
++else
++  INST_SINK=""
++fi
++INST_MODE=${DIFFMAGIC_INSTRUMENTATION:-1}
++case "$INST_MODE" in
++  0|off) INST_SINK="" ;;
++esac
++INST_SEQ=0
++INST_FILES=0
++INST_TOTAL_US=0
++
++# Set INST_NOW_US (wall clock, microseconds). No fork when bash >= 5.
++inst_now_us() {
++  local t=${EPOCHREALTIME:-}
++  if [ -n "$t" ]; then
++    t=${t/,/.}
++    local sec=${t%.*} us=${t#*.}
++    while [ ${#us} -lt 6 ]; do us="${us}0"; done
++    INST_NOW_US=$(( 10#$sec * 1000000 + 10#${us:0:6} ))
++  else
++    INST_NOW_US=$(( $(date +%s%N 2>/dev/null || echo 0) / 1000 ))
++  fi
++}
++
++# JSON-escape one value without forking.
++inst_json() {
++  local s=$1
++  s=${s//\\/\\\\}
++  s=${s//\"/\\\"}
++  printf '"%s"' "$s"
++}
++
++# inst_emit NAME SCOPE_JSON DUR_NS ATTRS_JSON  (ATTRS_JSON empty or starts with a comma)
++inst_emit() {
++  [ -n "$INST_SINK" ] || return 0
++  INST_SEQ=$((INST_SEQ + 1))
++  {
++    printf '{"v":1,"seq":%d,"ts_ms":%d,"dur_ns":%d,"lang":"shell","name":%s,"status":"%s","scope":%s%s}\n' \
++      "$INST_SEQ" "$(( INST_NOW_US / 1000 ))" "$3" "$(inst_json "$1")" "ok" "$2" "$4"
++  } >> "$INST_SINK" 2>/dev/null || true
++}
++
+ echo "▶ Running diffmagic(target/release/difft) - Processing files individually"
+ 
+ # Clear or create result file
+ > "$BASE_PATH/Files/result.txt"
++if [ -n "$INST_SINK" ]; then
++  inst_now_us
++  inst_emit "result.reset" '{"kind":"run"}' 0 ""
++fi
+ 
+ # Find all Java files in lhs directory and process them one by one (sorted for consistent ordering)
+-find "$BASE_PATH/Files/lhs" -name "*.java" -type f | sort | while read -r lhs_file; do
++while read -r lhs_file; do
+     # Get the relative path from lhs directory
+-    rel_path="${lhs_file#$BASE_PATH/Files/lhs/}"
++    rel_path="${lhs_file#"$BASE_PATH"/Files/lhs/}"
+     rhs_file="$BASE_PATH/Files/rhs/$rel_path"
+-    
++
+     # Check if corresponding rhs file exists
+     if [ -f "$rhs_file" ]; then
+         echo "Processing: $rel_path"
++        inst_now_us
++        inst_t0_us=$INST_NOW_US
+         "$BASE_PATH/target/release/difft" --width 200 "$lhs_file" "$rhs_file" >> "$BASE_PATH/Files/result.txt" 2>&1
++        inst_rc=$?
++        inst_now_us
++        inst_dur_us=$(( INST_NOW_US - inst_t0_us ))
++        [ "$inst_dur_us" -gt 0 ] || inst_dur_us=0
++        INST_FILES=$(( INST_FILES + 1 ))
++        INST_TOTAL_US=$(( INST_TOTAL_US + inst_dur_us ))
++        if [ -n "$INST_SINK" ] && [ "$INST_MODE" != summary ]; then
++          inst_emit "file.diff" \
++            "{\"kind\":\"file\",\"path\":$(inst_json "$rel_path")}" \
++            $(( inst_dur_us * 1000 )) \
++            ",\"attrs\":{\"exit_code\":$inst_rc,\"clock\":\"wall\"}"
++        fi
+         echo -e "\n==========================================\n" >> "$BASE_PATH/Files/result.txt"
+     fi
+-done
++done < <(find "$BASE_PATH/Files/lhs" -name "*.java" -type f | sort)
++
++if [ -n "$INST_SINK" ]; then
++  inst_now_us
++  inst_emit "file.diff" '{"kind":"run"}' $(( INST_TOTAL_US * 1000 )) \
++    ",\"attrs\":{\"files\":$INST_FILES,\"mode\":$(inst_json "$INST_MODE"),\"clock\":\"wall\",\"summary\":$([ "$INST_MODE" = summary ] && echo true || echo false)}"
++fi
+ 
+ echo "✅ Saved to $BASE_PATH/Files/result.txt"
+ 
+ # echo
+ # echo "▶ Running expected(bin/release/difft)"
+ # "$BASE_PATH/bin/release/difft" --width 200 "$BASE_PATH/Files/lhs" "$BASE_PATH/Files/rhs" > "$BASE_PATH/Files/expected.txt"
+-# echo "✅ Saved to $BASE_PATH/Files/expected.txt"
+\ No newline at end of file
++# echo "✅ Saved to $BASE_PATH/Files/expected.txt"
