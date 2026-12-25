@@ -490,6 +490,8 @@ h3 { font-size: 13px; margin-bottom: 8px; }
 .runs-table-header { display: flex; align-items: center; justify-content: space-between; }
 .runs-table { width: 100%; border-collapse: collapse; font-size: 13px; }
 .runs-table th, .runs-table td { text-align: left; padding: 8px; border-bottom: 1px solid var(--dm-border); }
+.runs-table td.runs-row-action { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; }
+.runs-delete-action { color: var(--dm-danger, #b3261e); }
 .run-status { font-size: 11px; padding: 2px 8px; border-radius: 999px; text-transform: lowercase; border: 1px solid var(--dm-border); }
 .run-status-done { color: var(--dm-success); }
 .viewer-toast {

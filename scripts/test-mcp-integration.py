@@ -37,6 +37,7 @@ async def run_integration(data: Path) -> None:
                 "list_components",
                 "get_component",
                 "get_source",
+                "delete_run",
                 "list_files",
                 "get_coverage",
             ):
@@ -103,6 +104,15 @@ async def run_integration(data: Path) -> None:
                 "list_components", {"run_id": "fixture-run", "format": "text"}
             )
             assert "cmp-000001" in text_listing.content[0].text
+
+            deleted = await session.call_tool("delete_run", {"run_id": "fixture-run"})
+            deleted_payload = json.loads(deleted.content[0].text) if deleted.content else {}
+            assert deleted_payload.get("deleted") == "fixture-run", deleted_payload
+            assert deleted_payload.get("freed_bytes", 0) > 0, deleted_payload
+            assert not (data / "fixture-run").exists()
+            after = await session.call_tool("list_runs", {"limit": 5})
+            after_payload = json.loads(after.content[0].text) if after.content else {}
+            assert all(r.get("id") != "fixture-run" for r in after_payload.get("runs", []))
 
 
 def main() -> None:

@@ -38,6 +38,7 @@ EXPECTED_MCP_TOOLS = frozenset(
         "list_components",
         "get_component",
         "get_source",
+        "delete_run",
         "list_files",
         "get_coverage",
     }

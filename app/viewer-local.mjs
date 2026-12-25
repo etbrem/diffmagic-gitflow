@@ -317,6 +317,32 @@ export function startLocalViewer(options = {}) {
     return `${left || '?'}…${right || '?'}`;
   }
 
+  function formatFreed(bytes) {
+    const value = Number(bytes) || 0;
+    if (value >= 1024 * 1024) return `${(value / (1024 * 1024)).toFixed(1)} MB`;
+    if (value >= 1024) return `${(value / 1024).toFixed(0)} KB`;
+    return `${value} B`;
+  }
+
+  async function deleteRun(run) {
+    const label = run.artifact_name || run.id;
+    if (typeof confirm !== 'function') {
+      setMessage('Run deletion needs browser confirmation.', 'error');
+      return;
+    }
+    if (!confirm(`Delete run ${label} (${run.id}) and its artifacts? This cannot be undone.`)) {
+      return;
+    }
+    setMessage(`Deleting ${label}…`, 'info');
+    try {
+      const result = await client.deleteRun(run.id);
+      await refreshRuns();
+      setMessage(`Deleted ${run.id} (${formatFreed(result?.freed_bytes)} freed).`, 'success');
+    } catch (error) {
+      handleError(error);
+    }
+  }
+
   async function refreshRuns() {
     refreshButton.disabled = true;
     runsBody.replaceChildren();
@@ -363,8 +389,16 @@ export function startLocalViewer(options = {}) {
         artifactCell.dataset.label = 'Artifact';
         artifactCell.textContent = run.artifact_name || '—';
         const actionCell = el('td', 'runs-row-action');
-        actionCell.dataset.label = 'Open';
+        actionCell.dataset.label = 'Actions';
         actionCell.append(openBtn);
+        if (run.status === 'done' || run.status === 'failed') {
+          const deleteBtn = button('Delete', 'button secondary runs-delete-action', () => {
+            deleteRun(run).catch(handleError);
+          });
+          deleteBtn.type = 'button';
+          deleteBtn.setAttribute('aria-label', `Delete run ${run.id}`);
+          actionCell.append(deleteBtn);
+        }
         row.append(repoCell, rangeCell, statusCell, idCell, artifactCell, actionCell);
         runsBody.append(row);
       }

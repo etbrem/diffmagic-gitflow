@@ -46,6 +46,7 @@ This is public-repository admission only; it does not enable private-repository 
 | Endpoint | Default | Override |
 |---|---|---|
 | `POST /api/runs` | Mode-specific (see above) | always when key set in `local`/`operator` |
+| `DELETE /api/runs/{id}` | Same write authorization and run ownership policy as other mutations | operator key in `operator`; owning principal or operator in `multi` |
 | `GET /api/*` | Mode-specific | `DIFFMAGIC_GET_REQUIRES_API_KEY=1` in `operator` |
 | `GET /healthz` | Public | no auth |
 
@@ -174,6 +175,21 @@ paths:
   /api/runs/{id}:
     get:
       summary: Job or completed run status
+    delete:
+      summary: Delete one finished run (artifacts, job record, dedupe entry)
+      description: |
+        Removes the run directory, its artifact ZIP, the `.jobs` record/log and any dedupe
+        entry pointing at it, then returns `{"deleted": "<id>", "freed_bytes": N}`.
+        A run that is `queued`, `resolving` or `running` returns `409`; an unknown id
+        returns `404`. Deletion is permanent.
+      security:
+        - bearerAuth: []
+      responses:
+        "200": { description: Run deleted }
+        "400": { description: Invalid run id }
+        "401": { description: Missing or invalid write credential }
+        "404": { description: Unknown run id or run not visible to this principal }
+        "409": { description: Run is queued, resolving or running }
   /api/runs/{id}/pipeline:
     get:
       summary: Step timings and captured logs for one run (?tail=BYTES)

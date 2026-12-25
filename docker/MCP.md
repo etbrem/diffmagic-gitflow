@@ -19,6 +19,7 @@ Thin [Model Context Protocol](https://modelcontextprotocol.io/) layer over the s
 | `list_files` | Paginated changed-file inventory with status and changed/covered/unassigned line counts |
 | `get_coverage` | Coverage aggregates plus bounded Add/Delete excerpts; defaults to unassigned lines only, with unknown line numbers kept explicit |
 | `get_source` | Numbered source lines for a path at the run's pinned revision: `path`, `start_line`, `end_line`, `side` (`before`/`after`) |
+| `delete_run(run_id)` | Delete one finished run (artifacts, job record, dedupe entry) → `{"deleted", "freed_bytes"}`; `400` for an invalid id, `401` for missing/invalid write credentials, `404` for an unknown or inaccessible id, `409` while queued/resolving/running |
 
 ### Semantic tools (agent path)
 
