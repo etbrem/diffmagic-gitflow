@@ -41,4 +41,4 @@ Build a deterministic semantic-report projection over existing pipeline outputs 
 
 ## Status
 
-Design and source inspection only. No implementation changes have been made in this workspace. See [PROGRESS.md](PROGRESS.md), [DESIGN.md](DESIGN.md), [PAPER_REVIEW.md](PAPER_REVIEW.md), and [EVIDENCE.md](EVIDENCE.md).
+Semantic MCP tools and projection schema **0.2.0** are on `main` (baseline `3dfcd89f`). PR #32 now carries the token-efficiency implementation and tests: compact component views, member pagination, text formats, file inventory, path/query filters, and unassigned coverage excerpts. CI and corpus byte measurements remain explicit verification gates; see [PROGRESS.md](PROGRESS.md), [EVIDENCE.md](EVIDENCE.md), [MCP_TOKEN_AUDIT.md](MCP_TOKEN_AUDIT.md), and [MCP_IMPROVEMENT_ROADMAP.md](MCP_IMPROVEMENT_ROADMAP.md).
