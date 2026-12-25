@@ -38,6 +38,8 @@ EXPECTED_MCP_TOOLS = frozenset(
         "list_components",
         "get_component",
         "get_source",
+        "list_files",
+        "get_coverage",
     }
 )
 EXPECTED_MCP_RESOURCE_PREFIXES = (

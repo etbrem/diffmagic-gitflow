@@ -37,6 +37,8 @@ async def run_integration(data: Path) -> None:
                 "list_components",
                 "get_component",
                 "get_source",
+                "list_files",
+                "get_coverage",
             ):
                 assert expected in names, names
             result = await session.call_tool("get_run", {"run_id": "fixture-run"})
@@ -62,6 +64,45 @@ async def run_integration(data: Path) -> None:
             ranged_payload = json.loads(ranged.content[0].text) if ranged.content else {}
             assert ranged_payload.get("content") == "45678", ranged_payload
             assert ranged_payload.get("truncated") is True, ranged_payload
+
+            briefing = await session.call_tool("get_briefing", {"run_id": "fixture-run"})
+            briefing_payload = json.loads(briefing.content[0].text)
+            assert "ranking" not in briefing_payload and "terminology" not in briefing_payload
+
+            listed_components = await session.call_tool(
+                "list_components", {"run_id": "fixture-run", "format": "json"}
+            )
+            component_payload = json.loads(listed_components.content[0].text)
+            assert component_payload["total"] == 1, component_payload
+
+            compact = await session.call_tool(
+                "get_component", {"run_id": "fixture-run", "ref": "cmp-000001"}
+            )
+            compact_payload = json.loads(compact.content[0].text)
+            assert compact_payload["member_count"] == 1, compact_payload
+            assert "items" not in compact_payload["nodes"], compact_payload
+            assert "raw_position" not in compact_payload["members"][0]["from"], compact_payload
+
+            summary = await session.call_tool(
+                "get_component",
+                {"run_id": "fixture-run", "ref": "cmp-000001", "detail": "summary"},
+            )
+            summary_payload = json.loads(summary.content[0].text)
+            assert "members" not in summary_payload, summary_payload
+
+            files_result = await session.call_tool("list_files", {"run_id": "fixture-run"})
+            files_payload = json.loads(files_result.content[0].text)
+            assert files_payload["total"] == 1, files_payload
+
+            coverage_result = await session.call_tool("get_coverage", {"run_id": "fixture-run"})
+            coverage_payload = json.loads(coverage_result.content[0].text)
+            assert coverage_payload["total"] == 1, coverage_payload
+            assert coverage_payload["lines"][0]["coverage"] == "unassigned", coverage_payload
+
+            text_listing = await session.call_tool(
+                "list_components", {"run_id": "fixture-run", "format": "text"}
+            )
+            assert "cmp-000001" in text_listing.content[0].text
 
 
 def main() -> None:
@@ -96,6 +137,34 @@ def main() -> None:
         ):
             (art / "outputs" / name).write_text("{}", encoding="utf-8")
         (art / "outputs" / "log.txt").write_text("0123456789", encoding="utf-8")
+        (art / "outputs" / "diff_components.json").write_text(
+            json.dumps({"diff_components": [{
+                "component_id": 1,
+                "component_name": "Method added in A",
+                "component_kind": "add",
+                "changes": [{
+                    "kind": "Addition",
+                    "edge_label": "NameRes:SimpleName:added@1",
+                    "from": {"file": "A.java", "position": "2:0-5", "type": "SimpleName", "content": "added"},
+                    "to": {"file": "A.java", "position": "2:0-5", "type": "SimpleName", "content": "added"},
+                }],
+            }]}),
+            encoding="utf-8",
+        )
+        (art / "outputs" / "diff_nodes.json").write_text(
+            json.dumps({"diff_components": [{"component_id": 1, "nodes": [{
+                "kind": "Addition", "file": "A.java", "position": "2:0-5",
+                "type": "SimpleName", "content": "added", "reachable_by": 1,
+            }]}]}),
+            encoding="utf-8",
+        )
+        (art / "outputs" / "precomputed_diffs.json").write_text(
+            json.dumps({"Modified+src/A.java": {"hunks": [{"lines": [
+                {"type": "Add", "newLineNumber": 2, "oldLineNumber": None, "text": "+added"},
+                {"type": "Add", "newLineNumber": 9, "oldLineNumber": None, "text": "+misc"},
+            ]}]}}),
+            encoding="utf-8",
+        )
         (art / "timings.json").write_text(
             json.dumps(
                 {
