@@ -29,3 +29,4 @@ This is the current focus. The GitHub App / OAuth / gh-pages viewer / reusable-g
 - [DESIGN.md](DESIGN.md) — investigation findings, reference code, proposed design, phases, open questions.
 - Playbook: [../../../playbooks/conversations.md](../../../playbooks/conversations.md).
 - Earlier POC workspace (kept): [../../engineering/diffmagic-gitflow/README.md](../../engineering/diffmagic-gitflow/README.md).
+- Future hosted multi-user service design: [../diffmagic-hosted-service/README.md](../diffmagic-hosted-service/README.md). This design preserves anonymous public-repository use while adding optional authenticated private-repository access.

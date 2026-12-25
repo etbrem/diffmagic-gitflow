@@ -1,0 +1,377 @@
+diff --git a/src/main.rs b/src/main.rs
+index 30dd7fa..17e7df2 100644
+--- a/src/main.rs
++++ b/src/main.rs
+@@ -83,6 +83,7 @@ use crate::syntax::StringKind;
+ static GLOBAL: MiMalloc = MiMalloc;
+ 
+ use std::path::Path;
++use std::time::Instant;
+ use std::{env, thread};
+ use std::collections::HashMap;
+ 
+@@ -105,6 +106,126 @@ use crate::{
+ 
+ extern crate pretty_env_logger;
+ 
++// ---- Diffmagic instrumentation (LIN-12 P-004) ----------------------------
++// Fail-open timing events for the per-file difft process. Events go to a
++// JSONL sink (never stdout) and every failure is ignored, so a broken sink
++// cannot change diff output. Durations are monotonic (`Instant`).
++mod dm_inst {
++    use std::io::Write;
++    use std::path::PathBuf;
++    use std::sync::atomic::{AtomicU64, Ordering};
++    use std::sync::OnceLock;
++    use std::time::{Instant, SystemTime, UNIX_EPOCH};
++
++    static MODE: OnceLock<u8> = OnceLock::new();
++    static SINK: OnceLock<Option<PathBuf>> = OnceLock::new();
++    static SEQ: AtomicU64 = AtomicU64::new(0);
++
++    fn mode() -> u8 {
++        *MODE.get_or_init(|| match std::env::var("DIFFMAGIC_INSTRUMENTATION") {
++            Ok(v) => match v.as_str() {
++                "0" | "off" | "false" | "no" => 0,
++                "summary" => 2,
++                "detail" => 3,
++                _ => 1,
++            },
++            Err(_) => 1,
++        })
++    }
++
++    /// Every P-004 event is per-file, so `summary` mode emits none.
++    pub fn on() -> bool {
++        matches!(mode(), 1 | 3)
++    }
++
++    fn sink() -> Option<&'static PathBuf> {
++        SINK
++            .get_or_init(|| {
++                if let Ok(p) = std::env::var("DIFFMAGIC_TIMINGS_DETAIL") {
++                    if !p.is_empty() {
++                        return Some(PathBuf::from(p));
++                    }
++                }
++                if let Ok(p) = std::env::var("DIFFMAGIC_TIMINGS_FILE") {
++                    if !p.is_empty() {
++                        let pb = PathBuf::from(&p);
++                        let dir = match pb.parent() {
++                            Some(d) if !d.as_os_str().is_empty() => d.to_path_buf(),
++                            _ => PathBuf::from("."),
++                        };
++                        return Some(dir.join("timings_detail.jsonl"));
++                    }
++                }
++                None
++            })
++            .as_ref()
++    }
++
++    fn q(s: &str) -> String {
++        let mut out = String::with_capacity(s.len() + 2);
++        out.push('"');
++        for c in s.chars() {
++            match c {
++                '"' => out.push_str("\\\""),
++                '\\' => out.push_str("\\\\"),
++                '\n' => out.push_str("\\n"),
++                '\r' => out.push_str("\\r"),
++                '\t' => out.push_str("\\t"),
++                c if (c as u32) < 0x20 => out.push_str(&format!("\\u{:04x}", c as u32)),
++                c => out.push(c),
++            }
++        }
++        out.push('"');
++        out
++    }
++
++    /// Append one v1 event. Never panics; returns whether a line was written.
++    pub fn emit(name: &str, status: &str, scope: &str, dur_ns: u64, attrs: &str) -> bool {
++        if !on() {
++            return false;
++        }
++        let Some(path) = sink() else {
++            return false;
++        };
++        let seq = SEQ.fetch_add(1, Ordering::Relaxed) + 1;
++        let ts_ms = SystemTime::now()
++            .duration_since(UNIX_EPOCH)
++            .map(|d| d.as_millis() as u64)
++            .unwrap_or(0);
++        let mut line = format!(
++            "{{\"v\":1,\"seq\":{},\"ts_ms\":{},\"dur_ns\":{},\"lang\":\"rust\",\"name\":{},\"status\":{},\"scope\":{}",
++            seq,
++            ts_ms,
++            dur_ns,
++            q(name),
++            q(status),
++            scope
++        );
++        if !attrs.is_empty() {
++            line.push_str(",\"attrs\":{");
++            line.push_str(attrs);
++            line.push('}');
++        }
++        line.push_str("}\n");
++        if let Ok(mut f) = std::fs::OpenOptions::new()
++            .create(true)
++            .append(true)
++            .open(path)
++        {
++            let _ = f.write_all(line.as_bytes());
++        }
++        true
++    }
++
++    pub fn ns(t: &Instant) -> u64 {
++        t.elapsed().as_nanos() as u64
++    }
++
++    pub fn file_scope(path: &str) -> String {
++        format!("{{\"kind\":\"file\",\"path\":{}}}", q(path))
++    }
++}
++
+ /// Terminate the process if we get SIGPIPE.
+ #[cfg(unix)]
+ fn reset_sigpipe() {
+@@ -789,6 +910,52 @@ fn diff_file_content(
+     display_options: &DisplayOptions,
+     diff_options: &DiffOptions,
+     overrides: &[(LanguageOverride, Vec<glob::Pattern>)],
++) -> DiffResult {
++    if !dm_inst::on() {
++        return diff_file_content_inner(
++            display_path,
++            extra_info,
++            _lhs_path,
++            rhs_path,
++            lhs_src,
++            rhs_src,
++            display_options,
++            diff_options,
++            overrides,
++        );
++    }
++    let t_process = Instant::now();
++    let res = diff_file_content_inner(
++        display_path,
++        extra_info,
++        _lhs_path,
++        rhs_path,
++        lhs_src,
++        rhs_src,
++        display_options,
++        diff_options,
++        overrides,
++    );
++    dm_inst::emit(
++        "difft.process",
++        "ok",
++        &dm_inst::file_scope(display_path),
++        dm_inst::ns(&t_process),
++        "",
++    );
++    res
++}
++
++fn diff_file_content_inner(
++    display_path: &str,
++    extra_info: Option<String>,
++    _lhs_path: &FileArgument,
++    rhs_path: &FileArgument,
++    lhs_src: &str,
++    rhs_src: &str,
++    display_options: &DisplayOptions,
++    diff_options: &DiffOptions,
++    overrides: &[(LanguageOverride, Vec<glob::Pattern>)],
+ ) -> DiffResult {
+     let guess_src = match rhs_path {
+         FileArgument::DevNull => &lhs_src,
+@@ -833,8 +1000,17 @@ fn diff_file_content(
+         }
+         Some((language, lang_config)) => {
+             let arena = Arena::new();
++            let t_tsp_tree = Instant::now();
+             match tsp::to_tree_with_limit(diff_options, &lang_config, lhs_src, rhs_src) {
+                 Ok((lhs_tree, rhs_tree)) => {
++                    dm_inst::emit(
++                        "tsp.parse",
++                        "ok",
++                        &dm_inst::file_scope(display_path),
++                        dm_inst::ns(&t_tsp_tree),
++                        "\"phase\":\"trees\"",
++                    );
++                    let t_tsp_syntax = Instant::now();
+                     match tsp::to_syntax_with_limit(
+                         lhs_src,
+                         rhs_src,
+@@ -845,8 +1021,23 @@ fn diff_file_content(
+                         diff_options,
+                     ) {
+                         Ok((_lhs, _rhs)) => {
++                            dm_inst::emit(
++                                "tsp.parse",
++                                "ok",
++                                &dm_inst::file_scope(display_path),
++                                dm_inst::ns(&t_tsp_syntax),
++                                "\"phase\":\"syntax\"",
++                            );
++                            let t_json_read = Instant::now();
+                             let lhs_json = std::fs::read_to_string("/mnt/c/Users/Bitroix/Desktop/Technion/Diff/difftastic/Files/lhs.json").unwrap();
+                             let rhs_json = std::fs::read_to_string("/mnt/c/Users/Bitroix/Desktop/Technion/Diff/difftastic/Files/rhs.json").unwrap();
++                            dm_inst::emit(
++                                "json.read",
++                                "ok",
++                                &dm_inst::file_scope(display_path),
++                                dm_inst::ns(&t_json_read),
++                                &format!("\"lhs_bytes\":{},\"rhs_bytes\":{}", lhs_json.len(), rhs_json.len()),
++                            );
+                             
+                             let lhs_path_str = _lhs_path.to_string();
+                             let rhs_path_str = rhs_path.to_string();
+@@ -862,15 +1053,31 @@ fn diff_file_content(
+                             };
+ 
+                             // To create the expected version comment out this chunk
++                            let t_json_parse = Instant::now();
+                             let lhs_parsed = parse_from_json(&lhs_json, &lhs_filename, &arena).unwrap();
+                             let lhs = vec![lhs_parsed];
+                             let rhs_parsed = parse_from_json(&rhs_json, &rhs_filename, &arena).unwrap();
+                             let rhs = vec![rhs_parsed];
+                             init_all_info(&lhs, &rhs);
++                            dm_inst::emit(
++                                "json.parse",
++                                "ok",
++                                &dm_inst::file_scope(display_path),
++                                dm_inst::ns(&t_json_parse),
++                                "",
++                            );
+                             
+                             // Build ID mappings from JSON
++                            let t_json_rebuild = Instant::now();
+                             let lhs_id_mapping = build_id_mapping_from_json(&lhs_json, &lhs_filename);
+                             let rhs_id_mapping = build_id_mapping_from_json(&rhs_json, &rhs_filename);
++                            dm_inst::emit(
++                                "json.rebuild",
++                                "ok",
++                                &dm_inst::file_scope(display_path),
++                                dm_inst::ns(&t_json_rebuild),
++                                &format!("\"lhs_ids\":{},\"rhs_ids\":{}", lhs_id_mapping.len(), rhs_id_mapping.len()),
++                            );
+                             
+                             if diff_options.check_only {
+                                 let has_syntactic_changes = lhs != rhs;
+@@ -889,13 +1096,23 @@ fn diff_file_content(
+                             }
+ 
+                             let mut change_map = ChangeMap::default();
++                            let t_unchanged = Instant::now();
+                             let possibly_changed = if env::var("DFT_DBG_KEEP_UNCHANGED").is_ok() {
+                                 vec![(lhs.clone(), rhs.clone())]
+                             } else {
+                                 unchanged::mark_unchanged(&lhs, &rhs, &mut change_map)
+                             };
++                            dm_inst::emit(
++                                "match.unchanged",
++                                "ok",
++                                &dm_inst::file_scope(display_path),
++                                dm_inst::ns(&t_unchanged),
++                                &format!("\"sections\":{}", possibly_changed.len()),
++                            );
+ 
+                             let mut exceeded_graph_limit = false;
++                            let n_sections = possibly_changed.len();
++                            let t_dijkstra = Instant::now();
+ 
+                             for (lhs_section_nodes, rhs_section_nodes) in possibly_changed {
+                                 init_next_prev(&lhs_section_nodes);
+@@ -915,6 +1132,17 @@ fn diff_file_content(
+                                 }
+                             }
+ 
++                            dm_inst::emit(
++                                "match.dijkstra",
++                                "ok",
++                                &dm_inst::file_scope(display_path),
++                                dm_inst::ns(&t_dijkstra),
++                                &format!(
++                                    "\"sections\":{},\"exceeded_graph_limit\":{}",
++                                    n_sections, exceeded_graph_limit
++                                ),
++                            );
++
+                             if exceeded_graph_limit {
+                                 let lhs_positions = line_parser::change_positions(lhs_src, rhs_src);
+                                 let rhs_positions = line_parser::change_positions(rhs_src, lhs_src);
+@@ -926,13 +1154,40 @@ fn diff_file_content(
+                                     rhs_positions,
+                                 )
+                             } else {
++                                let t_sliders = Instant::now();
+                                 fix_all_sliders(language, &lhs, &mut change_map);
+                                 fix_all_sliders(language, &rhs, &mut change_map);
++                                dm_inst::emit(
++                                    "match.sliders",
++                                    "ok",
++                                    &dm_inst::file_scope(display_path),
++                                    dm_inst::ns(&t_sliders),
++                                    "",
++                                );
+ 
++                                let t_positions = Instant::now();
+                                 let mut lhs_positions = syntax::change_positions(&lhs, &change_map);
+                                 let mut rhs_positions = syntax::change_positions(&rhs, &change_map);
++                                dm_inst::emit(
++                                    "output.positions",
++                                    "ok",
++                                    &dm_inst::file_scope(display_path),
++                                    dm_inst::ns(&t_positions),
++                                    &format!(
++                                        "\"lhs_positions\":{},\"rhs_positions\":{}",
++                                        lhs_positions.len(), rhs_positions.len()
++                                    ),
++                                );
++                                let t_print = Instant::now();
+                                 println!("------------------{}------------------\n", lhs_filename);
+                                 print_change_map(&lhs, &rhs, &change_map, &lhs_id_mapping, &rhs_id_mapping);
++                                dm_inst::emit(
++                                    "output.print",
++                                    "ok",
++                                    &dm_inst::file_scope(display_path),
++                                    dm_inst::ns(&t_print),
++                                    "",
++                                );
+ 
+                                 if diff_options.ignore_comments {
+                                     let lhs_comments =
+@@ -952,6 +1207,13 @@ fn diff_file_content(
+                             }
+                         }
+                         Err(tsp::ExceededParseErrorLimit(error_count)) => {
++                            dm_inst::emit(
++                                "tsp.parse",
++                                "failed",
++                                &dm_inst::file_scope(display_path),
++                                dm_inst::ns(&t_tsp_syntax),
++                                "\"phase\":\"syntax\"",
++                            );
+                             let file_format = FileFormat::TextFallback {
+                                 reason: format!(
+                                     "{} {} parse error{}, exceeded DFT_PARSE_ERROR_LIMIT",
+@@ -978,6 +1240,13 @@ fn diff_file_content(
+                     }
+                 }
+                 Err(tsp::ExceededByteLimit(num_bytes)) => {
++                    dm_inst::emit(
++                        "tsp.parse",
++                        "failed",
++                        &dm_inst::file_scope(display_path),
++                        dm_inst::ns(&t_tsp_tree),
++                        "\"phase\":\"trees\"",
++                    );
+                     let file_format = FileFormat::TextFallback {
+                         reason: format!(
+                             "{} exceeded DFT_BYTE_LIMIT",

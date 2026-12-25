@@ -17,6 +17,8 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "docker"))
 
 from api_service import ApiError, ApiService  # noqa: E402
+from access_policy import RequestContext  # noqa: E402
+from principal_token import mint_principal_token  # noqa: E402
 from run_queue import RunJob, RunQueue  # noqa: E402
 from server_config import ServerConfig  # noqa: E402
 
@@ -174,6 +176,54 @@ def test_refuses_active_and_rejects_bad_ids() -> None:
             assert exc.code == 404, exc.code
 
 
+def test_delete_respects_multi_principal_ownership() -> None:
+    owner = "33333333-3333-4333-8333-333333333333"
+    other = "44444444-4444-4444-8444-444444444444"
+    with tempfile.TemporaryDirectory() as temp:
+        data = Path(temp)
+        _write_run(data, "run-owned")
+        jobs = data / ".jobs"
+        jobs.mkdir(exist_ok=True)
+        (jobs / "run-owned.json").write_text(
+            json.dumps({"id": "run-owned", "principal_id": owner, "principal_kind": "anonymous"}),
+            encoding="utf-8",
+        )
+        secret = "s" * 48
+        config = _cfg(data, auth_mode="multi", session_secret=secret)
+        service = ApiService(data, config, queue=_queue(data))
+        other_token, _ = mint_principal_token(secret, other, ttl_sec=3600)
+        with service.principal_scope(RequestContext(bearer=other_token)):
+            try:
+                service.delete_run("run-owned")
+                raise AssertionError("expected 404 for a run owned by another principal")
+            except ApiError as exc:
+                assert exc.code == 404, exc.code
+        owner_token, _ = mint_principal_token(secret, owner, ttl_sec=3600)
+        with service.principal_scope(RequestContext(bearer=owner_token)):
+            result = service.delete_run("run-owned")
+        assert result["deleted"] == "run-owned", result
+
+
+def test_delete_refuses_symlink_outside_data_root() -> None:
+    with tempfile.TemporaryDirectory() as temp:
+        base = Path(temp)
+        data = base / "runs"
+        outside = base / "outside"
+        data.mkdir()
+        outside.mkdir()
+        (outside / "manifest.json").write_text(
+            json.dumps({"artifact_name": "outside"}), encoding="utf-8"
+        )
+        (data / "run-link").symlink_to(outside, target_is_directory=True)
+        service = ApiService(data, _cfg(data), queue=_queue(data))
+        try:
+            service.delete_run("run-link")
+            raise AssertionError("expected path containment rejection")
+        except ApiError as exc:
+            assert exc.code == 400, exc.code
+        assert (outside / "manifest.json").is_file()
+
+
 def _free_port() -> int:
     with socket.socket() as sock:
         sock.bind(("127.0.0.1", 0))
@@ -235,6 +285,8 @@ def main() -> None:
     test_delete_run_dir()
     test_delete_zip_run()
     test_refuses_active_and_rejects_bad_ids()
+    test_delete_respects_multi_principal_ownership()
+    test_delete_refuses_symlink_outside_data_root()
     test_serve_delete_route()
     print("run delete tests passed")
 

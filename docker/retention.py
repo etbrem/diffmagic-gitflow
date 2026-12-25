@@ -28,7 +28,7 @@ def list_run_dirs(data_root: Path) -> list[tuple[float, Path]]:
         return []
     items: list[tuple[float, Path]] = []
     for entry in data_root.iterdir():
-        if entry.name == ".jobs" or not entry.is_dir():
+        if entry.name in (".jobs", ".uploads") or not entry.is_dir():
             continue
         try:
             mtime = entry.stat().st_mtime

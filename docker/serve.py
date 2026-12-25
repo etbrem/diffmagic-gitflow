@@ -16,15 +16,17 @@ from urllib.parse import parse_qs, unquote, urlparse
 DOCKER_DIR = Path(__file__).resolve().parent
 if str(DOCKER_DIR) not in sys.path:
     sys.path.insert(0, str(DOCKER_DIR))
+from http_credentials import build_request_context, combine_cookie_header_fields  # noqa: E402
 from api_service import ApiError, ApiService  # noqa: E402
 from mcp_http_proxy import forward_mcp_request  # noqa: E402
 from mcp_server import start_streamable_http_thread  # noqa: E402
 from rate_limit import TokenBucketLimiter  # noqa: E402
-from repo_git import safe_repo_relative_path, validate_sha_label  # noqa: E402
+from repo_git import safe_repo_relative_path  # noqa: E402
 from request_log import log_event  # noqa: E402
-from run_discovery import artifact_zip_path, resolve_run, validate_run_id  # noqa: E402
+from run_discovery import validate_run_id  # noqa: E402
 from run_queue import RunQueue  # noqa: E402
 from server_config import ServerConfig  # noqa: E402
+from upload_sessions import UPLOAD_ID_RE  # noqa: E402
 
 # Re-export for scripts/test-serve-discovery.py compatibility
 from run_discovery import RunRef, discover_runs, load_manifest  # noqa: E402, F401
@@ -54,25 +56,42 @@ class Handler(BaseHTTPRequestHandler):
         forwarded = self.headers.get("X-Forwarded-For", "").split(",")[0].strip()
         return forwarded or (self.client_address[0] if self.client_address else "unknown")
 
-    def _bearer(self) -> str | None:
-        auth = self.headers.get("Authorization", "")
-        if auth.startswith("Bearer "):
-            return auth[7:].strip()
-        return None
+    def _request_context(self):
+        return build_request_context(
+            client_ip=self._client_ip(),
+            authorization_header=self.headers.get("Authorization"),
+            cookie_header=combine_cookie_header_fields(self.headers),
+            principal_cookie_name=self.server_config.principal_cookie_name,
+        )
+
+    def _cookie_secure(self) -> bool:
+        if os.environ.get("DIFFMAGIC_HTTPS", "").strip().lower() in ("1", "true", "yes"):
+            return True
+        forwarded = self.headers.get("X-Forwarded-Proto", "").split(",")[0].strip().lower()
+        return forwarded == "https"
+
+    def _principal_set_cookie(self, token: str, max_age: int) -> str:
+        flags = ["HttpOnly", "Path=/", "SameSite=Lax"]
+        if self._cookie_secure():
+            flags.append("Secure")
+        return f"{self.server_config.principal_cookie_name}={token}; " + "; ".join(flags) + f"; Max-Age={max_age}"
+
+    def _json_response(self, status: int, payload: object, extra_headers: list[tuple[str, str]] | None = None) -> None:
+        body = json.dumps(payload, indent=2).encode("utf-8")
+        self.send_response(status)
+        self.send_header("Content-Type", "application/json; charset=utf-8")
+        self.send_header("Content-Length", str(len(body)))
+        if extra_headers:
+            for key, value in extra_headers:
+                self.send_header(key, value)
+        self.end_headers()
+        self.wfile.write(body)
 
     def _read_body(self) -> bytes:
         length = int(self.headers.get("Content-Length", "0"))
         if length <= 0:
             return b""
         return self.rfile.read(length)
-
-    def _json_response(self, status: int, payload: object) -> None:
-        body = json.dumps(payload, indent=2).encode("utf-8")
-        self.send_response(status)
-        self.send_header("Content-Type", "application/json; charset=utf-8")
-        self.send_header("Content-Length", str(len(body)))
-        self.end_headers()
-        self.wfile.write(body)
 
     def _redirect(self, location: str, query: str = "") -> None:
         target = location
@@ -96,11 +115,6 @@ class Handler(BaseHTTPRequestHandler):
         if self.mcp_upstream_port is None:
             self.send_error(404)
             return
-        if self.server_config.api_key:
-            token = self._bearer()
-            if not token or token != self.server_config.api_key:
-                self._json_response(401, {"error": "Unauthorized"})
-                return
         body = self._read_body() if method in ("POST", "PUT", "PATCH") else None
         headers = list(self.headers.items())
         try:
@@ -123,35 +137,143 @@ class Handler(BaseHTTPRequestHandler):
         self.end_headers()
         self.wfile.write(data)
 
+    def _parse_upload_route(
+        self, path: str, method: str
+    ) -> tuple[str, str | None, str | None, str | None] | None:
+        """Route /api/uploads[/...] for one HTTP method."""
+        if path == "/api/uploads":
+            return ("create", None, None, None) if method == "POST" else None
+        prefix = "/api/uploads/"
+        if not path.startswith(prefix):
+            return None
+        rest = path[len(prefix):]
+        parts = rest.split("/")
+        upload_id = parts[0]
+        if not UPLOAD_ID_RE.match(upload_id):
+            raise ApiError(400, "Invalid upload id")
+        if method == "GET" and len(parts) == 1:
+            return ("state", upload_id, None, None)
+        if method == "POST" and len(parts) == 2 and parts[1] == "finalize":
+            return ("finalize", upload_id, None, None)
+        if method == "PUT" and len(parts) >= 3 and parts[1] in ("lhs", "rhs"):
+            side = parts[1]
+            if parts[2] == "archive" and len(parts) == 3:
+                return ("archive", upload_id, side, None)
+            if parts[2] == "files" and len(parts) >= 4:
+                # URL-decoded exactly once; the store validates it as a safe path.
+                return ("file", upload_id, side, unquote("/".join(parts[3:])))
+        return None
+
+    def _upload_json_body(self) -> dict:
+        length = int(self.headers.get("Content-Length", "0"))
+        if length <= 0 or length > 65_536:
+            raise ApiError(400, "Request body must be 1–65536 bytes of JSON")
+        try:
+            payload = json.loads(self._read_body().decode("utf-8"))
+        except (UnicodeDecodeError, json.JSONDecodeError) as exc:
+            raise ApiError(400, f"invalid JSON body: {exc}") from exc
+        if not isinstance(payload, dict):
+            raise ApiError(400, "JSON body must be an object")
+        return payload
+
+    def _handle_upload_post(self, route: tuple[str, str | None, str | None, str | None]) -> None:
+        kind, upload_id, _side, _rel = route
+        if kind == "create":
+            with self.api.principal_scope(self._request_context(), allow_mint=True):
+                payload = self._upload_json_body()
+                result = self.api.create_upload(payload, client_key=self._client_ip())
+                extra: list[tuple[str, str]] = []
+                token = result.get("principal_token")
+                exp = result.get("principal_expires_at")
+                if token and exp:
+                    max_age = max(0, int(exp) - int(__import__("time").time()))
+                    extra.append(("Set-Cookie", self._principal_set_cookie(token, max_age)))
+                self._json_response(201, result, extra_headers=extra or None)
+            return
+        if kind == "finalize":
+            with self.api.principal_scope(self._request_context(), allow_mint=False):
+                result = self.api.finalize_upload(upload_id or "", client_key=self._client_ip())
+                self._json_response(202, result)
+            return
+        self.send_error(404)
+
+    def do_PUT(self) -> None:  # noqa: N802
+        parsed = urlparse(self.path)
+        try:
+            route = self._parse_upload_route(parsed.path, "PUT")
+            if route is None:
+                self.send_error(404)
+                return
+            kind, upload_id, side, rel = route
+            length_header = self.headers.get("Content-Length")
+            if length_header is None:
+                self.close_connection = True
+                raise ApiError(411, "Content-Length is required")
+            try:
+                length = int(length_header)
+            except ValueError:
+                self.close_connection = True
+                raise ApiError(400, "Invalid Content-Length") from None
+            if length <= 0:
+                raise ApiError(400, "Request body is required")
+            with self.api.principal_scope(self._request_context(), allow_mint=False):
+                if kind == "archive":
+                    result = self.api.put_upload_archive(upload_id or "", side or "", self.rfile, length)
+                elif kind == "file":
+                    result = self.api.put_upload_file(
+                        upload_id or "", side or "", rel or "", self.rfile, length
+                    )
+                else:
+                    self.send_error(404)
+                    return
+            self._json_response(200, result)
+        except ApiError as exc:
+            # An unread request body would desynchronize a keep-alive connection.
+            self.close_connection = True
+            self._handle_api_error(exc)
+
     def do_POST(self) -> None:  # noqa: N802
         parsed = urlparse(self.path)
         if self._mcp_path(parsed.path):
             self._proxy_mcp("POST")
             return
+        try:
+            route = self._parse_upload_route(parsed.path, "POST")
+        except ApiError as exc:
+            self._handle_api_error(exc)
+            return
+        if route is not None:
+            try:
+                self._handle_upload_post(route)
+            except ApiError as exc:
+                self._handle_api_error(exc)
+            return
         if parsed.path != "/api/runs":
             self.send_error(404)
             return
         try:
-            self.api.check_auth(self._bearer(), for_write=True)
-        except ApiError as exc:
-            self._handle_api_error(exc)
-            return
-        try:
-            length = int(self.headers.get("Content-Length", "0"))
-            if length <= 0 or length > 65_536:
-                raise ApiError(400, "Request body must be 1–65536 bytes of JSON")
-            payload = json.loads(self._read_body().decode("utf-8"))
-            if not isinstance(payload, dict):
-                raise ApiError(400, "JSON body must be an object")
-            result = self.api.start_run(
-                payload.get("repo_url") or payload.get("repository") or "",
-                payload.get("before") or "",
-                payload.get("after") or "",
-                commit=payload.get("commit") or "",
-                client_key=self._client_ip(),
-            )
-            status = int(result.pop("_http_status", 202))
-            self._json_response(status, result)
+            with self.api.principal_scope(self._request_context(), allow_mint=True):
+                length = int(self.headers.get("Content-Length", "0"))
+                if length <= 0 or length > 65_536:
+                    raise ApiError(400, "Request body must be 1–65536 bytes of JSON")
+                payload = json.loads(self._read_body().decode("utf-8"))
+                if not isinstance(payload, dict):
+                    raise ApiError(400, "JSON body must be an object")
+                result = self.api.start_run(
+                    payload.get("repo_url") or payload.get("repository") or "",
+                    payload.get("before") or "",
+                    payload.get("after") or "",
+                    commit=payload.get("commit") or "",
+                    client_key=self._client_ip(),
+                )
+                status = int(result.pop("_http_status", 202))
+                extra: list[tuple[str, str]] = []
+                token = result.get("principal_token")
+                exp = result.get("principal_expires_at")
+                if token and exp:
+                    max_age = max(0, int(exp) - int(__import__("time").time()))
+                    extra.append(("Set-Cookie", self._principal_set_cookie(token, max_age)))
+                self._json_response(status, result, extra_headers=extra or None)
         except ApiError as exc:
             self._handle_api_error(exc)
         except json.JSONDecodeError as exc:
@@ -165,14 +287,10 @@ class Handler(BaseHTTPRequestHandler):
         if not parsed.path.startswith("/api/runs/"):
             self.send_error(404)
             return
-        try:
-            self.api.check_auth(self._bearer(), for_write=True)
-        except ApiError as exc:
-            self._handle_api_error(exc)
-            return
         run_id = unquote(parsed.path[len("/api/runs/") :].rstrip("/"))
         try:
-            self._json_response(200, self.api.delete_run(run_id))
+            with self.api.principal_scope(self._request_context(), allow_mint=True):
+                self._json_response(200, self.api.delete_run(run_id))
         except ApiError as exc:
             self._handle_api_error(exc)
 
@@ -187,12 +305,53 @@ class Handler(BaseHTTPRequestHandler):
             return
         if path.startswith("/api/"):
             try:
-                self.api.check_auth(self._bearer(), for_write=False)
+                with self.api.principal_scope(self._request_context(), allow_mint=False):
+                    self._handle_api_get(path, parsed)
             except ApiError as exc:
                 self._handle_api_error(exc)
-                return
+            return
+        if path in ("/", "/index.html"):
+            self._redirect("/viewer.html", parsed.query)
+            return
+        if path == "/auth" or path.startswith("/auth/"):
+            self._redirect("/viewer.html", parsed.query)
+            return
+        rel = path.lstrip("/") or "viewer.html"
+        if ".." in rel.split("/"):
+            self.send_error(400)
+            return
+        file_path = (self.app_root / rel).resolve()
+        if not str(file_path).startswith(str(self.app_root.resolve())):
+            self.send_error(403)
+            return
+        if file_path.is_dir():
+            file_path = file_path / "index.html"
+        if not file_path.is_file():
+            self.send_error(404)
+            return
+        content = file_path.read_bytes()
+        mime, _ = mimetypes.guess_type(str(file_path))
+        self.send_response(200)
+        self.send_header("Content-Type", mime or "application/octet-stream")
+        self.send_header("Content-Length", str(len(content)))
+        self.end_headers()
+        self.wfile.write(content)
+
+    def _handle_api_get(self, path: str, parsed) -> None:  # noqa: ANN001
         if path == "/api/config":
             self._json_response(200, self.api.config_payload())
+            return
+        try:
+            upload_route = self._parse_upload_route(path, "GET")
+        except ApiError as exc:
+            self._handle_api_error(exc)
+            return
+        if upload_route is not None:
+            _kind, upload_id, _side, _rel = upload_route
+            try:
+                self._json_response(200, self.api.get_upload(upload_id or ""))
+            except ApiError as exc:
+                self._handle_api_error(exc)
             return
         if path == "/api/runs":
             self._json_response(200, self.api.list_runs(limit=500))
@@ -224,15 +383,11 @@ class Handler(BaseHTTPRequestHandler):
             if not validate_run_id(run_id):
                 self.send_error(400)
                 return
-            ref = resolve_run(run_id, self.data_root)
-            if ref is None:
-                self.send_error(404)
+            try:
+                data = self.api.artifact_zip_bytes(run_id)
+            except ApiError as exc:
+                self._handle_api_error(exc)
                 return
-            artifact = artifact_zip_path(self.data_root, ref)
-            if artifact is None or not artifact.is_file():
-                self.send_error(404)
-                return
-            data = artifact.read_bytes()
             self.send_response(200)
             self.send_header("Content-Type", "application/zip")
             self.send_header("Content-Length", str(len(data)))
@@ -266,21 +421,11 @@ class Handler(BaseHTTPRequestHandler):
             if not rev:
                 self.send_error(400)
                 return
-            ref = resolve_run(run_id, self.data_root)
-            if ref is None or ref.manifest_path is None:
-                self.send_error(404)
+            try:
+                content, origin = self.api.fetch_run_source_at_revision(run_id, rel_path, rev)
+            except ApiError as exc:
+                self._handle_api_error(exc)
                 return
-            manifest = load_manifest(ref.manifest_path)
-            repository = manifest.get("input_references", {}).get("source_repository") if manifest else None
-            if not repository:
-                self.send_error(404)
-                return
-            rev = validate_sha_label("ref", rev)
-            found = self.api.read_source(repository, rev, rel_path)
-            if found is None:
-                self.send_error(404)
-                return
-            content, origin = found
             self.send_response(200)
             self.send_header("Content-Type", "text/plain; charset=utf-8")
             self.send_header("X-Diffmagic-Source", origin)
@@ -288,32 +433,7 @@ class Handler(BaseHTTPRequestHandler):
             self.end_headers()
             self.wfile.write(content)
             return
-        if path in ("/", "/index.html"):
-            self._redirect("/viewer.html", parsed.query)
-            return
-        if path == "/auth" or path.startswith("/auth/"):
-            self._redirect("/viewer.html", parsed.query)
-            return
-        rel = path.lstrip("/") or "viewer.html"
-        if ".." in rel.split("/"):
-            self.send_error(400)
-            return
-        file_path = (self.app_root / rel).resolve()
-        if not str(file_path).startswith(str(self.app_root.resolve())):
-            self.send_error(403)
-            return
-        if file_path.is_dir():
-            file_path = file_path / "index.html"
-        if not file_path.is_file():
-            self.send_error(404)
-            return
-        content = file_path.read_bytes()
-        mime, _ = mimetypes.guess_type(str(file_path))
-        self.send_response(200)
-        self.send_header("Content-Type", mime or "application/octet-stream")
-        self.send_header("Content-Length", str(len(content)))
-        self.end_headers()
-        self.wfile.write(content)
+        self.send_error(404)
 
 
 def _env_bool(name: str, default: bool) -> bool:
@@ -331,6 +451,7 @@ def main() -> None:
     parser.add_argument("--app", type=Path, required=True)
     args = parser.parse_args()
     config = ServerConfig.from_environ()
+    config.validate_startup()
     data_root = args.data.resolve()
     rate_limiter = (
         TokenBucketLimiter(rate_per_min=config.rate_limit_per_min, burst=config.rate_limit_burst)

@@ -73,10 +73,29 @@ class MaterializeTests(unittest.TestCase):
             for suffix, value in responses.items():
                 if path.endswith(suffix):
                     return value
-            raise AssertionError(path)
+            raise m.MaterializeError(path)
         with patch.object(m, "api_json", side_effect=api):
             entries = m.walk_tree("org/repo", "c" * 40, "src", None)
         self.assertEqual({path for path, _ in entries}, {"Main.java", "nested/Main.java"})
+
+    def test_walk_tree_uses_one_recursive_request_when_available(self):
+        calls = []
+        def api(path, _token):
+            calls.append(path)
+            if "/commits/" in path:
+                return {"commit": {"tree": {"sha": "root"}}}
+            if path.endswith("/git/trees/root?recursive=1"):
+                return {"tree": [
+                    {"path": "src/Main.java", "type": "blob", "mode": "100644", "sha": "a"},
+                    {"path": "src/nested/X.java", "type": "blob", "mode": "100755", "sha": "b"},
+                    {"path": "src/link", "type": "blob", "mode": "120000", "sha": "l"},
+                ]}
+            raise m.MaterializeError(path)
+        with patch.object(m, "api_json", side_effect=api):
+            entries = m.walk_tree("org/repo", "c" * 40, "", None)
+        self.assertEqual({path for path, _ in entries}, {"src/Main.java", "src/nested/X.java"})
+        self.assertEqual([c.rsplit("/repos/org/repo", 1)[-1] for c in calls],
+                         ["/commits/" + "c" * 40, "/git/trees/root?recursive=1"])
 
     def test_network_api_failures_are_reported(self):
         import urllib.error
@@ -99,7 +118,7 @@ class MaterializeTests(unittest.TestCase):
             for suffix, value in responses.items():
                 if path.endswith(suffix):
                     return value
-            raise AssertionError(path)
+            raise m.MaterializeError(path)
         with patch.object(m, "api_json", side_effect=api):
             regular, skipped = m.regular_blob_paths("org/repo", "a" * 40,
                 ["safe.java", "link.java", "module", "nested/new.java"], None)
@@ -234,6 +253,92 @@ class MaterializeTests(unittest.TestCase):
                 import shutil
                 shutil.rmtree(dest); dest.mkdir()
                 self.assertEqual(list(dest.iterdir()), [])
+
+    PATCH = """diff --git a/src/Main.java b/src/Main.java
+index 0000000..0000000 100644
+--- a/src/Main.java
++++ b/src/Main.java
+@@ -1 +1 @@
+-old
++new
+diff --git a/old.java b/new.java
+similarity index 90%
+rename from old.java
+rename to new.java
+index 0000000..0000000 100644
+--- a/old.java
++++ b/new.java
+@@ -1 +1 @@
+-old
++new
+diff --git a/added.java b/added.java
+new file mode 100644
+index 0000000..0000000
+--- /dev/null
++++ b/added.java
+@@ -0,0 +1 @@
++added
+diff --git a/deleted.java b/deleted.java
+deleted file mode 100644
+index 0000000..0000000
+--- a/deleted.java
++++ /dev/null
+@@ -1 +0,0 @@
+-deleted
+diff --git a/link b/link
+index 0000000..0000000 120000
+--- a/link
++++ b/link
+@@ -1 +1 @@
+-old
++new
+"""
+
+    def test_patch_parser_handles_renames_adds_deletes_and_symlinks(self):
+        entries = m.parse_commit_diff(self.PATCH)
+        self.assertEqual(len(entries), 5)
+        self.assertEqual((entries[0]["old_path"], entries[0]["new_path"]), ("src/Main.java", "src/Main.java"))
+        self.assertEqual((entries[1]["status"], entries[1]["old_path"], entries[1]["new_path"]), ("R", "old.java", "new.java"))
+        self.assertEqual((entries[2]["status"], entries[2]["old_path"], entries[2]["new_path"]), ("A", None, "added.java"))
+        self.assertEqual((entries[3]["status"], entries[3]["old_path"], entries[3]["new_path"]), ("D", "deleted.java", None))
+        self.assertEqual(entries[4]["new_mode"], "120000")
+
+    def test_patch_materializer_maps_both_sides_and_skips_symlinks(self):
+        before, after = "a" * 40, "b" * 40
+        def raw(_repository, revision, path, _token):
+            return f"{revision[:1]}:{path}".encode()
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            left, right = root / "lhs", root / "rhs"
+            left.mkdir(); right.mkdir()
+            with patch.object(m, "request", return_value=self.PATCH.encode()), patch.object(m, "fetch_raw", side_effect=raw):
+                stats = m.materialize_diff_pair("org/repo", before, after, left, right, None)
+            self.assertEqual((stats["lhs_files"], stats["rhs_files"]), (3, 3))
+            self.assertEqual((left / "src/Main.java").read_text(), f"a:src/Main.java")
+            self.assertEqual((left / "old.java").read_text(), "a:old.java")
+            self.assertEqual((right / "new.java").read_text(), "b:new.java")
+            self.assertEqual((right / "added.java").read_text(), "b:added.java")
+            self.assertFalse((left / "link").exists())
+            self.assertFalse((right / "link").exists())
+            self.assertEqual(stats["skipped_non_regular"], 2)
+
+    def test_patch_materializer_rejects_blob_mismatch(self):
+        text = """diff --git a/Main.java b/Main.java
+index deadbee..cafebab 100644
+--- a/Main.java
++++ b/Main.java
+@@ -1 +1 @@
+-old
++new
+"""
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            left, right = root / "lhs", root / "rhs"
+            left.mkdir(); right.mkdir()
+            with patch.object(m, "request", return_value=text.encode()), \
+                    patch.object(m, "fetch_raw", return_value=b"content"):
+                with self.assertRaises(m.MaterializeError):
+                    m.materialize_diff_pair("org/repo", "a" * 40, "b" * 40, left, right, None)
 
 if __name__ == "__main__":
     unittest.main()

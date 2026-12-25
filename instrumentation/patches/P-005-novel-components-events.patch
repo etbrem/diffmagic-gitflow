@@ -1,0 +1,147 @@
+diff --git a/novel_components.py b/novel_components.py
+index 8deee33..b861fe1 100644
+--- a/novel_components.py
++++ b/novel_components.py
+@@ -4,6 +4,72 @@ from functools import reduce
+ from typing import Dict, Set, List
+ import networkx as nx
+ 
++# ---------------------------------------------------------------------------
++# LIN-12 instrumentation: aggregate phase events for this Python stage.
++# Fail-open: timings never change the output and never raise.  One JSON
++# object per line; schema: instrumentation/events.schema.json.
++# ---------------------------------------------------------------------------
++import time as _dm_time
++import os as _dm_os
++
++_DM_LANG = "python"
++_DM_SEQ = 0
++
++
++def _dm_mode():
++    return (_dm_os.environ.get("DIFFMAGIC_INSTRUMENTATION") or "1").strip()
++
++
++def _dm_sink():
++    """Return the detail JSONL path, or "" when instrumentation is off."""
++    if _dm_mode() in ("0", "off"):
++        return ""
++    path = _dm_os.environ.get("DIFFMAGIC_TIMINGS_DETAIL", "")
++    if not path:
++        ledger = _dm_os.environ.get("DIFFMAGIC_TIMINGS_FILE", "")
++        if ledger:
++            path = _dm_os.path.join(
++                _dm_os.path.dirname(_dm_os.path.abspath(ledger)), "timings_detail.jsonl"
++            )
++    return path
++
++
++def _dm_detail():
++    """True when per-file records are wanted (mode 1/detail, not summary)."""
++    return bool(_dm_sink()) and _dm_mode() != "summary"
++
++
++def _dm_emit(name, scope_kind, t0_ns, status="ok", **attrs):
++    """Append one timing event; never raises, never changes the diff."""
++    global _DM_SEQ
++    sink = _dm_sink()
++    if not sink:
++        return
++    try:
++        _DM_SEQ += 1
++        attrs["clock"] = "monotonic"
++        record = {
++            "v": 1,
++            "seq": _DM_SEQ,
++            "ts_ms": int(_dm_time.time() * 1000),
++            "dur_ns": max(0, _dm_time.perf_counter_ns() - int(t0_ns)),
++            "lang": _DM_LANG,
++            "name": name,
++            "status": status,
++            "scope": scope_kind,
++            "attrs": attrs,
++        }
++        line = json.dumps(record, ensure_ascii=False, separators=(",", ":"))
++        with open(sink, "a", encoding="utf-8") as fh:
++            fh.write(line + "\n")
++    except Exception:
++        pass
++
++
++def _dm_now():
++    return _dm_time.perf_counter_ns()
++
++
+ 
+ def parse_diff_file_novels(diff_path: str) -> Set[int]:
+     """
+@@ -966,28 +1032,45 @@ def create_diff_components(
+ 
+ if __name__ == "__main__":
+     import os
+-    base_path = os.path.join(os.path.dirname(__file__), "..", "difftastic", "Files")
+-    lhs_json_path = os.path.join(base_path, "lhs.json")
+-    rhs_json_path = os.path.join(base_path, "rhs.json")
+-    diff_path = os.path.join(base_path, "result.txt")
+-    diff_components_path = os.path.join(base_path, "diff_components.json")
+-    diff_nodes_path = os.path.join(base_path, "diff_nodes.json")
++    base_path = _dm_os.path.join(_dm_os.path.dirname(__file__), "..", "difftastic", "Files")
++    lhs_json_path = _dm_os.path.join(base_path, "lhs.json")
++    rhs_json_path = _dm_os.path.join(base_path, "rhs.json")
++    diff_path = _dm_os.path.join(base_path, "result.txt")
++    diff_components_path = _dm_os.path.join(base_path, "diff_components.json")
++    diff_nodes_path = _dm_os.path.join(base_path, "diff_nodes.json")
+     
+     # Process LHS and RHS
++    _dm_t0 = _dm_now()
+     lhs_results = filter_novel_edges(lhs_json_path, diff_path)
++    _dm_emit("components.build", {"kind": "stage", "name": "lhs-components"}, _dm_t0,
++             side="lhs", components=len(lhs_results[0]))
++
++    _dm_t0 = _dm_now()
+     rhs_results = filter_novel_edges(rhs_json_path, diff_path)
++    _dm_emit("components.build", {"kind": "stage", "name": "rhs-components"}, _dm_t0,
++             side="rhs", components=len(rhs_results[0]))
+ 
++    _dm_t0 = _dm_now()
+     novels = parse_diff_file_novels(diff_path)
++    _dm_emit("result.parse", {"kind": "stage", "name": "novels"}, _dm_t0,
++             kind="novel", count=len(novels))
+ 
++    _dm_t0 = _dm_now()
+     pairs = parse_diff_file_unchangeds(diff_path)
++    _dm_emit("result.parse", {"kind": "stage", "name": "unchangeds"}, _dm_t0,
++             kind="unchanged", count=len(pairs))
+ 
+-
+-
+-
++    _dm_t0 = _dm_now()
+     with open(lhs_json_path, 'r') as f:
+         lhs_tree = json.load(f)['syntax']
++    _dm_emit("json.load", {"kind": "stage", "name": "lhs.json"}, _dm_t0,
++             side="lhs", bytes=os.path.getsize(lhs_json_path))
++
++    _dm_t0 = _dm_now()
+     with open(rhs_json_path, 'r') as f:
+         rhs_tree = json.load(f)['syntax']
++    _dm_emit("json.load", {"kind": "stage", "name": "rhs.json"}, _dm_t0,
++             side="rhs", bytes=os.path.getsize(rhs_json_path))
+ 
+     def find_id(tree: dict, id: int) -> (dict | None, dict | None):
+         def find_id_internal(tree: dict, parent: dict) -> (dict | None, dict | None):
+@@ -1065,7 +1148,14 @@ if __name__ == "__main__":
+     unmatched_sinks.update(filter(lambda s: s not in [c[0] for c in unify_comps], rhs_all_sinks))
+ 
+     # Create diff_components.json with merged components based on unify_comps
++    _dm_t0 = _dm_now()
+     create_diff_components(lhs_results, rhs_results, unify_comps, lhs_tree, rhs_tree, diff_components_path)
++    _dm_emit("components.report", {"kind": "stage", "name": "diff_components"}, _dm_t0,
++             components=len(lhs_results[0]) + len(rhs_results[0]),
++             unified_pairs=len(unify_comps))
+ 
+     # Create diff_nodes.json with node reachability counts per merged component
++    _dm_t0 = _dm_now()
+     create_diff_nodes(lhs_results, rhs_results, unify_comps, diff_nodes_path)
++    _dm_emit("components.report", {"kind": "stage", "name": "diff_nodes"}, _dm_t0,
++             components=len(lhs_results[0]) + len(rhs_results[0]))

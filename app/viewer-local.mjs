@@ -326,7 +326,11 @@ export function startLocalViewer(options = {}) {
 
   async function deleteRun(run) {
     const label = run.artifact_name || run.id;
-    if (typeof confirm === 'function' && !confirm(`Delete run ${label} (${run.id}) and its artifacts? This cannot be undone.`)) {
+    if (typeof confirm !== 'function') {
+      setMessage('Run deletion needs browser confirmation.', 'error');
+      return;
+    }
+    if (!confirm(`Delete run ${label} (${run.id}) and its artifacts? This cannot be undone.`)) {
       return;
     }
     setMessage(`Deleting ${label}…`, 'info');
@@ -361,7 +365,7 @@ export function startLocalViewer(options = {}) {
       }
       for (const run of runs) {
         const row = el('tr', 'runs-row');
-        const repo = run.source_repository || '—';
+        const repo = run.source_repository || run.source_id || (run.source_kind === 'upload' ? 'upload' : '—');
         const rangeText = formatRunRange(run);
         const openRun = () => loadRun(run).catch(handleError);
         const repoCell = el('td', '');
@@ -387,7 +391,7 @@ export function startLocalViewer(options = {}) {
         const actionCell = el('td', 'runs-row-action');
         actionCell.dataset.label = 'Actions';
         actionCell.append(openBtn);
-        if ((run.status || 'done') === 'done' || run.status === 'failed') {
+        if (run.status === 'done' || run.status === 'failed') {
           const deleteBtn = button('Delete', 'button secondary runs-delete-action', () => {
             deleteRun(run).catch(handleError);
           });

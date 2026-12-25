@@ -24,6 +24,9 @@ def _env_int(name: str, default: int, *, minimum: int = 0) -> int:
     return max(minimum, value)
 
 
+_DEFAULT_PRINCIPAL_TTL_SEC = 30 * 24 * 3600
+
+
 @dataclass(frozen=True)
 class ServerConfig:
     api_key: str | None
@@ -40,11 +43,35 @@ class ServerConfig:
     repo_cache: str
     structured_logs: bool
     github_fetch: bool = True
+    auth_mode: str = ""
+    session_secret: str | None = None
+    principal_ttl_sec: int = _DEFAULT_PRINCIPAL_TTL_SEC
+    principal_cookie_name: str = "diffmagic_principal"
+    mcp_stdio_allow: bool = True
+    max_parallel_runs: int = 4
 
     @classmethod
     def from_environ(cls) -> ServerConfig:
         api_key_raw = os.environ.get("DIFFMAGIC_API_KEY", "").strip()
         api_key = api_key_raw or None
+        auth_mode_raw = os.environ.get("DIFFMAGIC_AUTH_MODE")
+        auth_mode = ""
+        if auth_mode_raw is not None and str(auth_mode_raw).strip():
+            auth_mode = str(auth_mode_raw).strip().lower()
+            if auth_mode not in ("local", "operator", "multi"):
+                raise SystemExit(
+                    f"Unsupported DIFFMAGIC_AUTH_MODE={auth_mode_raw!r} "
+                    "(expected local, operator, or multi)"
+                )
+        session_secret = os.environ.get("DIFFMAGIC_SESSION_SECRET", "").strip() or None
+        principal_ttl = _env_int(
+            "DIFFMAGIC_PRINCIPAL_TTL_SEC", _DEFAULT_PRINCIPAL_TTL_SEC, minimum=3600
+        )
+        if not auth_mode:
+            auth_mode = "operator" if api_key else "local"
+        elif auth_mode == "multi" and not session_secret:
+            pass  # validate_startup raises
+        mcp_stdio_default = auth_mode == "local"
         return cls(
             api_key=api_key,
             get_requires_api_key=_env_bool("DIFFMAGIC_GET_REQUIRES_API_KEY", False),
@@ -60,7 +87,22 @@ class ServerConfig:
             repo_cache=os.environ.get("DIFFMAGIC_REPO_CACHE", "/cache/repos"),
             structured_logs=_env_bool("DIFFMAGIC_STRUCTURED_LOGS", True),
             github_fetch=_env_bool("DIFFMAGIC_GITHUB_FETCH", True),
+            auth_mode=auth_mode,
+            session_secret=session_secret,
+            principal_ttl_sec=principal_ttl,
+            principal_cookie_name=os.environ.get(
+                "DIFFMAGIC_PRINCIPAL_COOKIE_NAME", "diffmagic_principal"
+            ),
+            mcp_stdio_allow=_env_bool("DIFFMAGIC_MCP_STDIO_ALLOW", mcp_stdio_default),
+            max_parallel_runs=_env_int("DIFFMAGIC_MAX_PARALLEL_RUNS", 4, minimum=1),
         )
+
+    def validate_startup(self) -> None:
+        if self.auth_mode == "multi" and not self.session_secret:
+            raise SystemExit(
+                "DIFFMAGIC_AUTH_MODE=multi requires DIFFMAGIC_SESSION_SECRET "
+                "(rotating the secret invalidates all outstanding principal tokens)"
+            )
 
     def auth_required_for_get(self) -> bool:
         if not self.api_key:
