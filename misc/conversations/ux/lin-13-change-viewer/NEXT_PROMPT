@@ -1,0 +1,9 @@
+Continue LIN-13 from this workspace.
+
+Bootstrap: README.md, PROGRESS.md, PLAN.md, NEXT_PROMPT. Read RESEARCH.md, DECISIONS.md and PORT_PLAN.md for background.
+
+State: the selective port is implemented on `work/lin-13-p3` and proposed as PR #47 (open, Docker CI green, not merged). Phases 0-3, 5 and 6 are complete; Phase 4 is deferred because no verified parity gap remains. 28 `app/test-viewer-*.mjs` files pass; `test-java-discovery` has only the accepted pre-existing `generic-staging-listing` failure (E-010). Remaining limits: Playwright is not installed, only `Modified+` artifacts were exercised, and wrapped split rows may differ in pixel height.
+
+Next task: the user's merge/review decision on PR #47. Do not merge or force-push without an explicit instruction. After it merges, close LIN-13 (its acceptance criteria are met) and, if requested, reopen Phase 4 only for a concrete demonstrated parity gap.
+
+Preserve manifest/checksum validation, the schema-v2 report contract, current REST/upload/queue/MCP boundaries, GitHub OAuth mode, mobile layout, deep links and All/Miscellaneous behavior. Do not hide unassigned changed lines. Record exact commands, commit SHAs, fixture cases and results in EVIDENCE.md; update PROGRESS.md. Run the viewer, artifact, Docker and browser/mobile regression checks before requesting independent review.

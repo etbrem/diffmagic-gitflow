@@ -731,6 +731,8 @@ class Projection:
         stats = refs.get("statistics") if isinstance(refs.get("statistics"), dict) else {}
         return {
             "run_id": self.run_id,
+            "source_kind": refs.get("source_kind") or "repository",
+            "source_id": refs.get("source_id"),
             "repository": refs.get("source_repository"),
             "before": refs.get("before_sha"),
             "after": refs.get("after_sha"),

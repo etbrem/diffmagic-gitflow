@@ -1,0 +1,25 @@
+# Continue: Independent A2 security review gate (LIN-22)
+
+**Repository:** `etbrem/diffmagic-gitflow`  
+**Branch:** `cursor/lin-22-phase-a2-public-repository-admission-and-credential-isolation`  
+**A2 base:** `eca239034d6e2e79d1bccf14de1b60c977f1cba9`  
+**Evidence:** E-012 (executable validation); E-011 (initial implementation)
+
+## State
+
+- A1 owner-accepted; unmerged.
+- A2 implementation + E-012 remediation on branch; **17 test suites VERIFIED** per E-012 (mocked HTTP + real `git` subprocess tests).
+- **Not owner-accepted.** No PR per current workflow.
+
+## Next gate
+
+Independent cumulative security review of the full A2 diff (not only E-012 delta). Confirm no ambient credential, proxy, hook, config-injection, or redirect path remains in:
+
+- `docker/git_security.py`, `repo_git.py`, `run_queue.py`, `api_service.py`, `github_source.py`, `repo_admission.py`
+- `scripts/materialize-public-git.py`
+
+Re-run E-012 command list after any fixes. Update EVIDENCE.md.
+
+## Out of scope
+
+A3, OAuth/GitHub App, private repos, PR/merge/deploy, Docker rebuild unless needed to reproduce a finding.

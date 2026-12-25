@@ -1,0 +1,31 @@
+{
+  "mcpServers": {
+    "diffmagic-stdio": {
+      "command": "docker",
+      "args": [
+        "run",
+        "-i",
+        "--rm",
+        "--network=host",
+        "-v",
+        "/absolute/path/to/diffmagic/data:/data",
+        "-v",
+        "/absolute/path/to/diffmagic/cache:/cache/repos",
+        "diffmagic:local",
+        "mcp",
+        "--data",
+        "/data"
+      ],
+      "env": {
+        "DIFFMAGIC_API_KEY": "replace-with-your-local-key"
+      }
+    },
+    "diffmagic-http": {
+      "type": "streamable-http",
+      "url": "http://127.0.0.1:8080/mcp",
+      "headers": {
+        "Authorization": "Bearer replace-with-your-local-key"
+      }
+    }
+  }
+}

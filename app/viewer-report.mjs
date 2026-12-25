@@ -1,6 +1,6 @@
 import { el, button } from './viewer-dom.mjs';
 import { fetchSourceFile } from './viewer-artifact.mjs';
-import { fileChangeCounts, renderFileDiff } from './viewer-diff-render.mjs';
+import { fileChangeCounts, isRenderableDiffLine, renderFileDiff } from './viewer-diff-render.mjs';
 import { ensureHighlight, highlightCode, languageForPath } from './viewer-highlight.mjs';
 import { componentKindIcon, icon } from './viewer-icons.mjs';
 import { createPipelineDrawer } from './viewer-pipeline.mjs';
@@ -19,6 +19,19 @@ import {
   isNarrowViewport,
   narrowViewportDefaultPanels
 } from './viewer-layout.mjs';
+import {
+  buildDiagnosticsIndex,
+  buildOwnershipIndex,
+  classifyDiffLine
+} from './viewer-semantics.mjs';
+import {
+  CONTEXT_STEP,
+  MAX_CONTEXT_LINES,
+  contextGap,
+  contextLines,
+  contextToggleId,
+  detectTextSide
+} from './viewer-context.mjs';
 
 export {
   MOBILE_LAYOUT_MAX_PX,
@@ -166,10 +179,19 @@ function pushUrlState(state, runId) {
 export function createReportRenderer({ reportEl, getContext, sourceCache, client, siteNav }) {
   let selected = 'all';
   let selectedFile = '';
+  let selectedNodeIndex = null;
   let viewMode = 'unified';
   let filterQuery = '';
+  /** Raw filter text as typed; filterQuery is its normalized form. */
+  let filterText = '';
+  /** The filter input is reused across repaints so typing keeps focus. */
+  let filterInput = null;
   let jumpLine = null;
   let collapsedFiles = new Set();
+  /** Revealed context per `${file}\0${hunkIndex}\0${direction}`; cleared on selection change. */
+  let expandedContext = new Map();
+  let contextSelectionKey = null;
+  let pendingContextFocus = null;
   let componentSourceSequence = 0;
   let hljs = null;
   let keyboardAttached = false;
@@ -254,6 +276,104 @@ export function createReportRenderer({ reportEl, getContext, sourceCache, client
     pendingJumpScroll = true;
   }
 
+  function contextKey(path, hunkIndex, direction) {
+    return `${path}\0${hunkIndex}\0${direction}`;
+  }
+
+  /** Drop revealed context when the selection changes, and for files no longer in the report. */
+  function syncContextState(data) {
+    const selectionKey = `${selected}\0${selectedFile}\0${selectedNodeIndex}`;
+    if (selectionKey !== contextSelectionKey) {
+      contextSelectionKey = selectionKey;
+      expandedContext = new Map();
+    }
+    const known = new Set((data.files || []).map(file => file.path));
+    for (const key of [...expandedContext.keys()]) {
+      if (!known.has(key.slice(0, key.indexOf('\0')))) expandedContext.delete(key);
+    }
+  }
+
+  /**
+   * Context expansion for one file: only offered when the artifact's file text
+   * is proven to belong to one side of the diff (viewer-context.mjs).
+   */
+  function contextController(file, fileIndex) {
+    const side = detectTextSide(file);
+    if (!side) return null;
+    const stateFor = (hunkIndex, direction) => {
+      const gap = contextGap(file, hunkIndex, side, direction);
+      const available = gap ? gap.to - gap.from + 1 : 0;
+      const requested = expandedContext.get(contextKey(file.path, hunkIndex, direction)) || 0;
+      const expanded = Math.min(requested, available, MAX_CONTEXT_LINES);
+      return {
+        available,
+        expanded,
+        canShowMore: expanded < Math.min(available, MAX_CONTEXT_LINES),
+        lines: expanded > 0 ? contextLines(file, hunkIndex, side, direction, expanded) : []
+      };
+    };
+    return {
+      side,
+      forHunk(hunkIndex) {
+        return { above: stateFor(hunkIndex, 'above'), below: stateFor(hunkIndex, 'below') };
+      },
+      onToggle(hunkIndex, direction, action) {
+        const key = contextKey(file.path, hunkIndex, direction);
+        const next = action === 'hide'
+          ? 0
+          : Math.min((expandedContext.get(key) || 0) + CONTEXT_STEP, MAX_CONTEXT_LINES);
+        if (next > 0) expandedContext.set(key, next);
+        else expandedContext.delete(key);
+        const state = stateFor(hunkIndex, direction);
+        // Repainting replaces the control; keep keyboard focus on its successor.
+        pendingContextFocus = {
+          fileIndex,
+          hunkIndex,
+          direction,
+          action: state.expanded > 0 && !state.canShowMore ? 'hide' : 'more'
+        };
+        paintReport();
+      }
+    };
+  }
+
+  /** One input element for the lifetime of the renderer: repainting moves it
+   *  into the new sidebar instead of replacing it, so the caret survives. */
+  function filterInputElement() {
+    if (filterInput) return filterInput;
+    filterInput = el('input', 'report-search', '');
+    filterInput.type = 'search';
+    filterInput.placeholder = 'Filter components…';
+    filterInput.addEventListener('input', () => {
+      filterText = filterInput.value;
+      filterQuery = filterText.trim().toLowerCase();
+      paintReport();
+    });
+    return filterInput;
+  }
+
+  /** Snapshot focus + caret before a repaint replaces the sidebar subtree. */
+  function captureFilterFocus() {
+    if (!filterInput || typeof document === 'undefined' || document.activeElement !== filterInput) return null;
+    return { start: filterInput.selectionStart, end: filterInput.selectionEnd };
+  }
+
+  function restoreFilterFocus(snapshot) {
+    if (!snapshot || !filterInput || !filterInput.isConnected) return;
+    filterInput.focus?.({ preventScroll: true });
+    if (snapshot.start != null && snapshot.end != null && filterInput.setSelectionRange) {
+      filterInput.setSelectionRange(snapshot.start, snapshot.end);
+    }
+  }
+
+  function restoreContextFocus() {
+    if (!pendingContextFocus) return;
+    const { fileIndex, hunkIndex, direction, action } = pendingContextFocus;
+    pendingContextFocus = null;
+    const target = reportEl.querySelector?.(`#${contextToggleId(fileIndex, hunkIndex, direction, action)}`);
+    target?.focus?.({ preventScroll: true });
+  }
+
   function scrollToPendingJumpTarget() {
     if (!pendingJumpScroll || jumpLine == null) return;
     pendingJumpScroll = false;
@@ -321,7 +441,10 @@ export function createReportRenderer({ reportEl, getContext, sourceCache, client
     const { name: fileName } = primaryFile ? splitFilePath(primaryFile) : { name: '' };
     const row = button('', `component-choice ${active ? 'active' : ''}`, () => {
       selected = component.ref;
-      selectedFile = primaryFile;
+      selectedNodeIndex = null;
+      // Do not set selectedFile: every file stays discoverable, and unrelated
+      // changed lines are dimmed by classification instead of being removed.
+      selectedFile = '';
       jumpLine = component.locations?.[0]?.startLine || null;
       if (jumpLine != null) markJumpScrollPending();
       if (typeof window !== 'undefined' && isNarrowViewport(window.innerWidth)) {
@@ -346,8 +469,10 @@ export function createReportRenderer({ reportEl, getContext, sourceCache, client
     const url = parseUrlState();
     selected = url.component || 'all';
     selectedFile = url.file || '';
+    selectedNodeIndex = null;
     viewMode = url.view;
     filterQuery = url.q;
+    filterText = url.q;
     jumpLine = Number.isFinite(url.line) ? url.line : null;
     if (url.panels) panels = { ...url.panels };
     else panels = readPanelPrefs();
@@ -372,20 +497,42 @@ export function createReportRenderer({ reportEl, getContext, sourceCache, client
     pushUrlState(currentState(), currentState().runId);
   }
 
+  function selectedNodeTarget(component) {
+    if (selectedNodeIndex == null) return null;
+    return component?.nodeTargets?.[selectedNodeIndex] || null;
+  }
+
+  function diagnosticSummary(diagnostics) {
+    const reasons = [...new Set((diagnostics || []).map(item => item.reason).filter(Boolean))];
+    const files = [...new Set((diagnostics || []).map(item => item.file).filter(Boolean))];
+    return `${reasons.length ? reasons.join(', ') : 'no mapped location'}${files.length ? ` in ${files.join(', ')}` : ''}`;
+  }
+
   async function renderComponentSource(component, sourcePanel) {
     const sequence = ++componentSourceSequence;
     const { current } = getContext();
     sourcePanel.replaceChildren();
-    const ranges = mergeRanges(component.locations || []);
+    const nodeTarget = selectedNodeTarget(component);
+    const ranges = mergeRanges(nodeTarget ? nodeTarget.locations || [] : component.locations || []);
     if (!ranges.length) {
-      sourcePanel.append(el('p', 'muted', 'No unambiguous source location was available for this component.'));
+      if (nodeTarget) {
+        sourcePanel.append(
+          el('p', 'muted', `No unambiguous source range for this node (${diagnosticSummary(nodeTarget.diagnostics)}).`)
+        );
+      } else {
+        sourcePanel.append(el('p', 'muted', 'No unambiguous source location was available for this component.'));
+      }
       return;
     }
     const beforeSha = current.report.manifest.input_references.before_sha;
     const afterSha = current.report.manifest.input_references.after_sha;
-  for (const range of ranges.slice(0, 20)) {
+    const uploadSource = current.report.manifest.input_references.source_kind === 'upload';
+    for (const range of ranges.slice(0, 20)) {
       if (sequence !== componentSourceSequence) return;
-      const sha = range.side === 'before' ? beforeSha : afterSha;
+      // Upload runs have no Git revisions: the REST source route uses the side name.
+      const sha = uploadSource
+        ? (range.side === 'before' ? 'lhs' : 'rhs')
+        : (range.side === 'before' ? beforeSha : afterSha);
       try {
         const source = await fetchSourceFile(client, current.repository, range.file, sha, sourceCache, {
           runId: current.localRunId
@@ -396,7 +543,7 @@ export function createReportRenderer({ reportEl, getContext, sourceCache, client
         } else {
           sourcePanel.append(
             makeCodeBlock(
-              range.side === 'before' ? 'Before' : 'After',
+              nodeTarget ? 'Node' : range.side === 'before' ? 'Before' : 'After',
               range.file,
               range.side,
               source,
@@ -411,6 +558,25 @@ export function createReportRenderer({ reportEl, getContext, sourceCache, client
         sourcePanel.append(el('p', 'muted', `Source context unavailable: ${error.message}`));
       }
     }
+  }
+
+  function miscClassificationSummary(data, ownership, diagnosticsIndex) {
+    let misc = 0;
+    let claimed = 0;
+    let unassigned = 0;
+    for (const file of data.files || []) {
+      for (const hunk of file.diff?.hunks || []) {
+        for (const line of hunk.lines || []) {
+          if (!isRenderableDiffLine(line)) continue;
+          if (line.type !== 'Add' && line.type !== 'Delete') continue;
+          const classification = classifyDiffLine(line, 'misc', ownership, file.path, diagnosticsIndex);
+          if (classification === 'misc') misc += 1;
+          else if (classification === 'other-component') claimed += 1;
+          else if (classification === 'unassigned') unassigned += 1;
+        }
+      }
+    }
+    return { misc, claimed, unassigned };
   }
 
   function analysisHealthBanner(data) {
@@ -434,15 +600,12 @@ export function createReportRenderer({ reportEl, getContext, sourceCache, client
     return null;
   }
 
-  function visibleFiles(data, component) {
-    let files = data.files || [];
-    if (selectedFile) files = files.filter(f => f.path === selectedFile);
-    else if (component?.locations?.length) {
-      const paths = new Set(component.locations.map(l => l.file));
-      const subset = files.filter(f => paths.has(f.path));
-      if (subset.length) files = subset;
-    }
-    return files;
+  function visibleFiles(data) {
+    const files = data.files || [];
+    // Only an explicit file filter narrows the diff. A selected component keeps
+    // every file rendered and dims unrelated lines, so changed lines stay
+    // discoverable (All remains the complete unfiltered diff).
+    return selectedFile ? files.filter(file => file.path === selectedFile) : files;
   }
 
   function attachKeyboard() {
@@ -457,6 +620,9 @@ export function createReportRenderer({ reportEl, getContext, sourceCache, client
         const next = componentRefs[Math.min(componentRefs.length - 1, idx + 1)];
         if (next != null) {
           selected = next;
+          selectedNodeIndex = null;
+          selectedFile = '';
+          jumpLine = null;
           paintReport();
         }
       }
@@ -466,6 +632,9 @@ export function createReportRenderer({ reportEl, getContext, sourceCache, client
         const next = componentRefs[Math.max(0, idx - 1)];
         if (next != null) {
           selected = next;
+          selectedNodeIndex = null;
+          selectedFile = '';
+          jumpLine = null;
           paintReport();
         }
       }
@@ -488,30 +657,50 @@ export function createReportRenderer({ reportEl, getContext, sourceCache, client
     const { current } = getContext();
     const data = current.report;
     const component = data.components.find(item => item.ref === selected);
+    if (!component) selectedNodeIndex = null;
+    else if (selectedNodeIndex != null && !component.nodeTargets?.[selectedNodeIndex]) selectedNodeIndex = null;
+    syncContextState(data);
+    // Reports built before the semantic projection still render: fall back to
+    // the component locations and an empty diagnostic index.
+    const ownership =
+      data.semantic?.ownership ||
+      buildOwnershipIndex((data.components || []).flatMap(item => item.locations || []));
+    const diagnosticsIndex = data.semantic?.diagnosticsIndex || buildDiagnosticsIndex([]);
+    const focusRange = component ? selectedNodeTarget(component)?.locations?.[0] || null : null;
     const leftCollapsed = focusOnDiff || panels.left;
     const rightCollapsed = focusOnDiff || (component ? panels.right : true);
-    const showFileFilter =
-      Boolean(selectedFile) && (selected === 'all' || selected === 'misc');
+    const showFileFilter = Boolean(selectedFile);
     const renderView = effectiveViewMode(leftCollapsed, rightCollapsed);
+    const filterFocus = captureFilterFocus();
     reportEl.replaceChildren();
     reportEl.classList.remove('hidden');
     reportEl.classList.add('report-app');
     attachKeyboard();
     attachResizeRepaint();
 
-    const repo = data.manifest.input_references.source_repository;
-    const beforeSha = data.manifest.input_references.before_sha;
-    const afterSha = data.manifest.input_references.after_sha;
+    const refs = data.manifest.input_references;
+    const uploadSource = refs.source_kind === 'upload';
+    const repo = refs.source_repository || (uploadSource ? (refs.source_id || 'upload') : 'local/artifact');
+    const beforeSha = refs.before_sha;
+    const afterSha = refs.after_sha;
     const range = el('div', 'report-range revision-line');
-    const beforeLink = el('a', '', shortSha(beforeSha));
-    beforeLink.href = `https://github.com/${repo}/commit/${beforeSha}`;
-    beforeLink.target = '_blank';
-    beforeLink.rel = 'noopener noreferrer';
-    const afterLink = el('a', '', shortSha(afterSha));
-    afterLink.href = `https://github.com/${repo}/commit/${afterSha}`;
-    afterLink.target = '_blank';
-    afterLink.rel = 'noopener noreferrer';
-    range.append(beforeLink, el('span', '', ' … '), afterLink);
+    if (uploadSource) {
+      range.append(
+        el('span', 'report-range-mode', 'Uploaded inputs'),
+        el('span', '', ' · LHS … RHS'),
+        el('span', 'muted', refs.source_id ? ` (${refs.source_id})` : '')
+      );
+    } else {
+      const beforeLink = el('a', '', shortSha(beforeSha));
+      beforeLink.href = `https://github.com/${repo}/commit/${beforeSha}`;
+      beforeLink.target = '_blank';
+      beforeLink.rel = 'noopener noreferrer';
+      const afterLink = el('a', '', shortSha(afterSha));
+      afterLink.href = `https://github.com/${repo}/commit/${afterSha}`;
+      afterLink.target = '_blank';
+      afterLink.rel = 'noopener noreferrer';
+      range.append(beforeLink, el('span', '', ' … '), afterLink);
+    }
     const chips = el('div', 'report-stat-chips');
     chips.append(
       statChip(data.manifest.input_references.statistics?.changed_paths ?? '—', 'files'),
@@ -557,14 +746,12 @@ export function createReportRenderer({ reportEl, getContext, sourceCache, client
     });
     const health = analysisHealthBanner(data);
 
-    const sidebarSearch = el('input', 'report-search', '');
-    sidebarSearch.type = 'search';
-    sidebarSearch.placeholder = 'Filter components…';
-    sidebarSearch.value = filterQuery;
-    sidebarSearch.addEventListener('input', () => {
-      filterQuery = sidebarSearch.value.trim().toLowerCase();
-      paintReport();
-    });
+    const sidebarSearch = filterInputElement();
+    // While the user types, the field keeps its raw text and caret; a repaint
+    // driven by the URL or a reset refreshes it from filterText instead.
+    if (typeof document === 'undefined' || document.activeElement !== sidebarSearch) {
+      if (sidebarSearch.value !== filterText) sidebarSearch.value = filterText;
+    }
 
     const narrowLayout =
       typeof window !== 'undefined' && isNarrowViewport(window.innerWidth);
@@ -604,6 +791,7 @@ export function createReportRenderer({ reportEl, getContext, sourceCache, client
       `component-choice ${selected === 'all' ? 'active' : ''}`,
       () => {
         selected = 'all';
+        selectedNodeIndex = null;
         selectedFile = '';
         jumpLine = null;
         paintReport();
@@ -641,6 +829,7 @@ export function createReportRenderer({ reportEl, getContext, sourceCache, client
         `component-choice ${selected === 'misc' ? 'active' : ''}`,
         () => {
           selected = 'misc';
+          selectedNodeIndex = null;
           selectedFile = '';
           jumpLine = null;
           paintReport();
@@ -655,9 +844,10 @@ export function createReportRenderer({ reportEl, getContext, sourceCache, client
       const { name, dir } = splitFilePath(file.path);
       const { add, del } = fileDiffStats(file);
       const fileBtn = button('', `component-choice file-tree-item ${
-        selectedFile === file.path && (selected === 'all' || selected === 'misc') ? 'active' : ''
+        selectedFile === file.path ? 'active' : ''
       }`, () => {
         selectedFile = file.path;
+        selectedNodeIndex = null;
         if (selected !== 'misc') selected = 'all';
         jumpLine = null;
         paintReport();
@@ -687,6 +877,14 @@ export function createReportRenderer({ reportEl, getContext, sourceCache, client
       );
     } else if (selected === 'misc') {
       center.append(el('h2', '', 'Miscellaneous / unassigned changes'));
+      const summary = miscClassificationSummary(data, ownership, diagnosticsIndex);
+      center.append(
+        el(
+          'p',
+          'muted misc-explanation',
+          `${summary.misc} changed line(s) are unassigned, ${summary.claimed} are claimed by a component, ${summary.unassigned} cannot be classified because a range could not be mapped.`
+        )
+      );
     } else {
       center.append(el('h2', '', 'All changes'));
     }
@@ -745,12 +943,13 @@ export function createReportRenderer({ reportEl, getContext, sourceCache, client
     }
 
     const diffPanel = el('div', 'diff-panel');
-    const filesToRender = visibleFiles(data, component);
+    const filesToRender = visibleFiles(data);
     if (!filesToRender.length) {
       diffPanel.append(el('p', 'muted', 'No diff files match the current selection.'));
     } else {
-      const ctx = { allComponentLines: data.allComponentLines, jumpLine };
+      const ctx = { ownership, diagnosticsIndex, jumpLine, focusRange };
       for (const file of filesToRender) {
+        const fileIndex = (data.files || []).indexOf(file);
         diffPanel.append(
           renderFileDiff(file, {
             mode,
@@ -758,6 +957,8 @@ export function createReportRenderer({ reportEl, getContext, sourceCache, client
             viewMode: renderView,
             hljs,
             wrapLines,
+            fileIndex: fileIndex < 0 ? 0 : fileIndex,
+            context: contextController(file, fileIndex < 0 ? 0 : fileIndex),
             expanded: !collapsedFiles.has(file.path),
             onToggleFile: path => {
               if (collapsedFiles.has(path)) collapsedFiles.delete(path);
@@ -785,23 +986,40 @@ export function createReportRenderer({ reportEl, getContext, sourceCache, client
     if (component) {
       const nodes = component.nodes || [];
       const nodeList = el('ul', 'node-list');
-      for (const node of nodes) {
-        const row = el('li', '');
-        row.append(`${node.kind}: ${node.type}`);
-        if (node.position) row.append(el('span', 'muted', ` · ${node.position}`));
-        if (node.file) {
-          const jump = button(node.file, 'button secondary linkish', () => {
-            selectedFile = node.file;
-            const parsed = node.position?.split(':');
-            jumpLine = parsed ? Number(parsed[0]) : null;
+      nodes.forEach((node, index) => {
+        const target = component.nodeTargets?.[index];
+        const active = selectedNodeIndex === index;
+        const row = el('li', `node-row ${active ? 'active' : ''}`);
+        const jump = button('', `node-jump ${active ? 'active' : ''}`, () => {
+          if (selectedNodeIndex === index) {
+            selectedNodeIndex = null;
+            selectedFile = '';
+            jumpLine = null;
+          } else {
+            selectedNodeIndex = index;
+            const location = target?.locations?.[0];
+            if (location) {
+              selectedFile = location.file;
+              jumpLine = location.startLine;
+            } else if (node.file) {
+              selectedFile = node.file;
+              const parsed = node.position?.split(':');
+              jumpLine = parsed ? Number(parsed[0]) : null;
+            }
             if (jumpLine != null) markJumpScrollPending();
-            paintReport();
-          });
-          jump.type = 'button';
-          row.append(document.createTextNode(' · '), jump);
+          }
+          paintReport();
+        });
+        jump.title = active ? 'Show component ranges' : 'Show this node range';
+        jump.append(el('span', 'node-kind', `${node.kind}: ${node.type}`));
+        if (node.position) jump.append(el('span', 'muted', ` · ${node.position}`));
+        if (node.file) jump.append(el('span', 'node-file', ` · ${node.file}`));
+        if (target && !target.locations?.length && target.diagnostics?.length) {
+          jump.append(el('span', 'node-diagnostic', ` · ${diagnosticSummary(target.diagnostics)}`));
         }
+        row.append(jump);
         nodeList.append(row);
-      }
+      });
       if (nodes.length) right.append(nodeList);
       else right.append(el('p', 'muted', 'No AST node metadata was included for this component.'));
       const sourcePanel = el('div', 'source-panel');
@@ -843,6 +1061,8 @@ export function createReportRenderer({ reportEl, getContext, sourceCache, client
     }
     workspaceWrap.append(workspace);
     reportEl.append(workspaceWrap, raw);
+    restoreContextFocus();
+    restoreFilterFocus(filterFocus);
     if (narrowLayout) reportEl.classList.add('report-app-mobile');
     else reportEl.classList.remove('report-app-mobile');
     setShellWide(true);
@@ -851,6 +1071,9 @@ export function createReportRenderer({ reportEl, getContext, sourceCache, client
       if (!narrowLayout) return;
       const drawer = !leftCollapsed ? sidebar : !rightCollapsed ? right : null;
       if (!drawer) return;
+      // Never steal focus from a control the user is already using (for
+      // example the component filter after a repaint).
+      if (drawer.contains?.(document.activeElement)) return;
       drawer.setAttribute('tabindex', '-1');
       drawer.focus({ preventScroll: true });
     };
@@ -880,9 +1103,15 @@ export function createReportRenderer({ reportEl, getContext, sourceCache, client
     resetSelection: () => {
       selected = 'all';
       selectedFile = '';
+      selectedNodeIndex = null;
       filterQuery = '';
+      filterText = '';
+      if (filterInput) filterInput.value = '';
       jumpLine = null;
       collapsedFiles = new Set();
+      expandedContext = new Map();
+      contextSelectionKey = null;
+      pendingContextFocus = null;
       panels = readPanelPrefs();
       focusOnDiff = false;
       panelSnapshot = null;

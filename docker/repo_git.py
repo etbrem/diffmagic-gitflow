@@ -6,7 +6,9 @@ import os
 import re
 import shutil
 import subprocess
+import tempfile
 from pathlib import Path, PurePosixPath
+from git_security import git_command, repo_cache_lock, sanitized_git_environment, sanitize_public_repository
 from typing import Any
 
 SHA_RE = re.compile(r"^[0-9a-fA-F]{40}$")
@@ -47,12 +49,21 @@ def repo_dir_for_slug(cache_root: Path, slug: str) -> Path:
     return cache_root / owner / repo
 
 
+def _git_mode_for_path(path: Path) -> str | None:
+    return "multi" if "multi-public" in path.parts else None
+
+
 def _run_git(repo_dir: Path, *args: str) -> str:
+    mode = _git_mode_for_path(repo_dir)
+    env = sanitized_git_environment(mode=mode)
+    if mode:
+        env["DIFFMAGIC_AUTH_MODE"] = mode
     result = subprocess.run(
-        ["git", "-C", str(repo_dir), *args],
+        git_command(["-C", str(repo_dir), *args], env=env),
         check=False,
         text=True,
         capture_output=True,
+        env=env,
     )
     if result.returncode != 0:
         detail = (result.stderr or result.stdout or "git failed").strip()
@@ -98,6 +109,11 @@ def remove_corrupt_repo_cache(repo_dir: Path) -> None:
 
 def ensure_repo_clone(cache_root: Path, slug: str) -> Path:
     """Blobless clone in cache (public GitHub). Reused by inference and materialization."""
+    with repo_cache_lock(cache_root, slug):
+        return _ensure_repo_clone_locked(cache_root, slug)
+
+
+def _ensure_repo_clone_locked(cache_root: Path, slug: str) -> Path:
     dest = repo_dir_for_slug(cache_root, slug)
     remove_corrupt_repo_cache(dest)
     url = _git_remote_url(slug)
@@ -105,12 +121,21 @@ def ensure_repo_clone(cache_root: Path, slug: str) -> Path:
     max_bytes = int(os.environ.get("DIFFMAGIC_MAX_REPO_BYTES", "0") or "0")
     if not (dest / ".git").is_dir():
         try:
-            subprocess.run(
-                ["git", "clone", "--filter=blob:none", url, str(dest)],
-                check=True,
-                capture_output=True,
-                text=True,
-            )
+            mode = _git_mode_for_path(cache_root)
+            env = sanitized_git_environment(mode=mode)
+            if mode:
+                env["DIFFMAGIC_AUTH_MODE"] = mode
+            with tempfile.TemporaryDirectory(prefix="diffmagic-empty-git-template-") as template_dir:
+                subprocess.run(
+                    git_command([
+                        "clone", "--filter=blob:none", f"--template={template_dir}",
+                        url, str(dest),
+                    ], env=env),
+                    check=True,
+                    capture_output=True,
+                    text=True,
+                    env=env,
+                )
         except subprocess.CalledProcessError as exc:
             remove_corrupt_repo_cache(dest)
             detail = (exc.stderr or exc.stdout or str(exc)).strip()
@@ -120,6 +145,9 @@ def ensure_repo_clone(cache_root: Path, slug: str) -> Path:
                 f"Repository cache exceeds DIFFMAGIC_MAX_REPO_BYTES={max_bytes} after clone"
             )
     try:
+        mode = _git_mode_for_path(cache_root)
+        if mode:
+            sanitize_public_repository(dest, url, mode=mode)
         _run_git(dest, "fetch", "--tags", "origin")
     except ValueError as exc:
         remove_corrupt_repo_cache(dest)
@@ -134,20 +162,30 @@ def _init_bare_remote_repo(dest: Path, slug: str) -> None:
     if dest.exists():
         remove_corrupt_repo_cache(dest)
     dest.mkdir(parents=True, exist_ok=True)
-    _run_git(dest, "init")
+    mode = _git_mode_for_path(dest)
+    if mode:
+        with tempfile.TemporaryDirectory(prefix="diffmagic-empty-git-template-") as template_dir:
+            _run_git(dest, "init", f"--template={template_dir}")
+    else:
+        _run_git(dest, "init")
     try:
         _run_git(dest, "remote", "add", "origin", _git_remote_url(slug))
     except ValueError:
         _run_git(dest, "remote", "set-url", "origin", _git_remote_url(slug))
 
 
-def shallow_fetch_commit(repo_dir: Path, rev: str, *, depth: int = 2) -> str:
+def shallow_fetch_commit(repo_dir: Path, rev: str, *, depth: int = 2, slug: str | None = None) -> str:
     """Fetch a single commit (and parents when depth>1). Returns full SHA."""
     rev = validate_sha_label("commit", rev)
+    mode = _git_mode_for_path(repo_dir)
+    if slug and mode:
+        sanitize_public_repository(repo_dir, _git_remote_url(slug), mode=mode)
     try:
+        env = sanitized_git_environment(mode=mode)
+        if mode:
+            env["DIFFMAGIC_AUTH_MODE"] = mode
         subprocess.run(
-            [
-                "git",
+            git_command([
                 "-C",
                 str(repo_dir),
                 "fetch",
@@ -156,10 +194,11 @@ def shallow_fetch_commit(repo_dir: Path, rev: str, *, depth: int = 2) -> str:
                 "--filter=blob:none",
                 "origin",
                 rev,
-            ],
+            ], env=env),
             check=True,
             capture_output=True,
             text=True,
+            env=env,
         )
     except subprocess.CalledProcessError as exc:
         detail = (exc.stderr or exc.stdout or str(exc)).strip()
@@ -172,10 +211,15 @@ def shallow_fetch_commit(repo_dir: Path, rev: str, *, depth: int = 2) -> str:
 
 def ensure_shallow_for_after_inference(cache_root: Path, slug: str, after_ref: str) -> Path:
     """Minimal cache entry: fetch only `after` and its parent (depth 2)."""
+    with repo_cache_lock(cache_root, slug):
+        return _ensure_shallow_for_after_inference_locked(cache_root, slug, after_ref)
+
+
+def _ensure_shallow_for_after_inference_locked(cache_root: Path, slug: str, after_ref: str) -> Path:
     dest = repo_dir_for_slug(cache_root, slug)
     if is_repo_cache_healthy(dest):
         try:
-            shallow_fetch_commit(dest, after_ref, depth=2)
+            shallow_fetch_commit(dest, after_ref, depth=2, slug=slug)
             return dest
         except ValueError:
             remove_corrupt_repo_cache(dest)

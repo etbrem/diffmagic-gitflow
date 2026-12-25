@@ -42,11 +42,14 @@ Options:
   --replace         Remove an existing container with the same name first
   --foreground      Run in the foreground instead of detached
   --no-serve        Build/pull the image only
+  --instrumentation MODE
+                    Build with the instrumentation overlay: on (default) or off
+                    (pristine pinned upstreams; no timings_detail.jsonl)
   -h, --help        Show this help
 
 Environment: DIFFMAGIC_IMAGE, DIFFMAGIC_PORT, DIFFMAGIC_BIND, DIFFMAGIC_DATA_DIR,
 DIFFMAGIC_CACHE_DIR, DIFFMAGIC_NAME, PUID, PGID, DIFFMAGIC_ALLOW_POST_RUNS,
-DIFFMAGIC_WAIT_SEC, DIFFMAGIC_GHCR_IMAGE.
+DIFFMAGIC_WAIT_SEC, DIFFMAGIC_GHCR_IMAGE, DIFFMAGIC_INSTRUMENTATION_BUILD.
 EOF
 }
 
@@ -65,6 +68,10 @@ while [ "$#" -gt 0 ]; do
     --replace) REPLACE=1; shift ;;
     --foreground) FOREGROUND=1; shift ;;
     --no-serve) NO_SERVE=1; shift ;;
+    --instrumentation)
+      [ "$#" -ge 2 ] || die "--instrumentation needs on or off"
+      case "$2" in on|off) INSTRUMENTATION_BUILD="$2" ;; *) die "--instrumentation expects on or off" ;; esac
+      shift 2 ;;
     -h|--help) usage; exit 0 ;;
     *) die "unknown option: $1 (try --help)" ;;
   esac
@@ -103,6 +110,8 @@ if [ "$ENGINE" = podman ]; then
   build_args+=(--network host)
 fi
 
+INSTRUMENTATION_BUILD="${INSTRUMENTATION_BUILD:-on}"
+
 NEED_BUILD=0
 if [ "$PULL" = 1 ]; then
   say "pulling $IMAGE"
@@ -118,8 +127,9 @@ fi
 
 if [ "$NEED_BUILD" = 1 ]; then
   [ -f "$ROOT/docker/Dockerfile" ] || die "docker/Dockerfile not found under $ROOT"
-  say "building $IMAGE (first build takes ~10-25 min)"
+  say "building $IMAGE with instrumentation=$INSTRUMENTATION_BUILD (first build takes ~10-25 min)"
   run_engine build ${build_args[@]+"${build_args[@]}"} \
+    --build-arg "INSTRUMENTATION=$INSTRUMENTATION_BUILD" \
     -f "$ROOT/docker/Dockerfile" -t "$IMAGE" "$ROOT"
 fi
 

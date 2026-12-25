@@ -21,9 +21,13 @@ docker pull ghcr.io/etbrem/diffmagic-gitflow:latest
 
 `install.sh` picks Docker or Podman, passes `--network host` to `podman build` automatically, waits for `/healthz`, and only passes `PUID`/`PGID` when you export them (otherwise the entrypoint adopts the owner of `/data`, else 10001). It skips `--restart` under rootless Podman, where restart policies need `systemctl --user enable podman-restart`.
 
-Image tags are published by `.github/workflows/publish-image.yml` on `main` pushes touching `docker/`, `app/`, `scripts/` or `misc/files/pom.xml`: `latest`, `main`, `sha-<full sha>`, and `vX.Y.Z` for git tags (`linux/amd64` only). If the pull gets `denied`/`unauthorized`, set the package visibility to public (Packages → diffmagic-gitflow → Package settings) — for a public repository the token-published package should already be public.
+Image tags are published by `.github/workflows/publish-image.yml` on `main` pushes touching `docker/`, `app/`, `scripts/` or `misc/files/diffmagic/diffmagicmaven/pom.xml`: `latest`, `main`, `sha-<full sha>`, and `vX.Y.Z` for git tags (`linux/amd64` only). If the pull gets `denied`/`unauthorized`, set the package visibility to public (Packages → diffmagic-gitflow → Package settings) — for a public repository the token-published package should already be public.
 
 `serve` installs SIGTERM/SIGINT handlers, so `docker stop` / `compose down` exit 0 in about a second instead of waiting out the grace period for a SIGKILL.
+
+## Uninstall
+
+From the checkout, run `./uninstall.sh` to stop its Compose project when available, remove the named Diffmagic container and known Diffmagic images, then empty the contents of the configured data/cache bind-mount directories while keeping both directories. Pass `--keep-data` to retain runs and cached repositories; it skips every filesystem change to either path. The script accepts the same `DIFFMAGIC_REPO`, `DIFFMAGIC_NAME`, `DIFFMAGIC_IMAGE`, `DIFFMAGIC_DATA_DIR` and `DIFFMAGIC_CACHE_DIR` overrides, plus matching `--repo`, `--name`, `--image`, `--data` and `--cache` flags. `--prune-build` explicitly opts into global build-cache pruning. See `./uninstall.sh --help` for all options.
 
 ## Build
 
@@ -41,12 +45,15 @@ sudo docker build --network=host -f docker/Dockerfile -t diffmagic:local .
 
 Fully qualify base images if your registry config requires it (`docker.io/library/eclipse-temurin:…` — already set in `docker/Dockerfile`).
 
+`misc/files/<repo>/` is a local overlay: each file there, in the upstream repo's own layout, replaces the pinned upstream file in the image (for example `misc/files/diffmagic/diffmagicmaven/src/main/java/Main.java` and `misc/files/difftastic_for_diffmagic/diffmagic.sh`). `misc/files/diffmagic/diffmagicmaven/pom.xml` replaces the pinned `diffmagicmaven/pom.xml` the same way. `--build-arg OVERLAY=off` builds the pristine pins. The overlay is applied after the instrumentation patches, so use `--build-arg INSTRUMENTATION=off` when building overlaid code.
+
 ## Commands
 
 | Command | Purpose |
 |---|---|
 | `diffmagic version` | Pinned tool SHAs and runtime versions |
 | `diffmagic run …` | Clone a public repo, diff two commits, write artifact dir + ZIP |
+| `diffmagic run-upload …` | Diff two local LHS/RHS source trees (`--lhs DIR --rhs DIR --out DIR [--prefix] [--source-id]`) |
 | `diffmagic serve` | HTTP server for `app/`, `/api/*`, and `/mcp` (streamable HTTP) |
 | `diffmagic mcp` | MCP server over stdio (tools + resources) |
 
@@ -89,15 +96,46 @@ Environment (see [API.md](API.md) for full list):
 
 | Variable | Default | Meaning |
 |---|---|---|
-| `DIFFMAGIC_API_KEY` | (unset) | When set, `POST /api/runs` requires `Authorization: Bearer …` |
-| `DIFFMAGIC_GET_REQUIRES_API_KEY` | `0` | Protect `GET /api/*` when key is set |
+| `DIFFMAGIC_AUTH_MODE` | inferred: `operator` with API key, otherwise `local` | Explicit `local`, `operator`, or `multi`; multi requires a session secret |
+| `DIFFMAGIC_API_KEY` | (unset) | Operator all-runs credential; protects POST, and GET only when configured below |
+| `DIFFMAGIC_SESSION_SECRET` | (unset) | Required in `multi`; rotating it invalidates outstanding principal tokens |
+| `DIFFMAGIC_GET_REQUIRES_API_KEY` | `0` | Protect `GET /api/*` in operator mode when key is set |
 | `DIFFMAGIC_ALLOW_POST_RUNS` | `1` | Set `0` for read-only serve |
-| `DIFFMAGIC_RATE_LIMIT_POST_PER_MIN` | `6` | Per-IP POST limit (`0` = off) |
+| `DIFFMAGIC_RATE_LIMIT_POST_PER_MIN` / `DIFFMAGIC_RATE_LIMIT_BURST` | `6` / `3` | Per-client POST token bucket |
 | `DIFFMAGIC_MAX_QUEUE_LENGTH` | `32` | Queued+running cap (`503` when full) |
+| `DIFFMAGIC_MAX_PARALLEL_RUNS` | `4` | Analysis runs executed concurrently (each with its own workspace/Files dir) |
 | `DIFFMAGIC_RUN_TIMEOUT_SEC` | `7200` | Max seconds per queued run |
+| `DIFFMAGIC_MAX_RUNS` / `DIFFMAGIC_MAX_DATA_BYTES` / `DIFFMAGIC_MAX_RUN_AGE_SEC` | `0` | Retention bounds; zero disables that bound |
 | `DIFFMAGIC_MAX_REPO_BYTES` | `0` | Clone cache size cap for `run` / queue |
+| `DIFFMAGIC_MATERIALIZER` | `auto` | `auto`: GitHub API tree walk with `GITHUB_TOKEN`/`GH_TOKEN`, else the `.diff` + raw-download mode (no clone); falls back to git on failure. `api`, `diff` or `git` forces one |
+| `DIFFMAGIC_MATERIALIZE_WORKERS` | `16` | Concurrent blob downloads (1-64) |
 | `DIFFMAGIC_REPO_CACHE` | `/cache/repos` | Git clone cache |
+| `DIFFMAGIC_GITHUB_FETCH` | `1` | Per-file GitHub fallback when the cache cannot serve a source file (`0` = cache only) |
+| `DIFFMAGIC_UPLOAD_*` | documented defaults in [API.md](API.md) | Request, archive, file, tree, entry-count, ratio, TTL and active-session bounds |
+| `GITHUB_TOKEN` / `GH_TOKEN` | (unset) | Optional token for API/diff materialization (private repos, higher rate limit) and the fallback |
 | `PUID` / `PGID` | ownership of `/data`, else `10001` | User after privilege drop |
+
+Compose forwards these settings from the invoking shell or its interpolation `.env` file.
+
+## Local source uploads
+
+For code that is not a public GitHub repository, `serve` accepts two uploaded source trees and runs the same diff pipeline over them. Each side (LHS/RHS) is either one ZIP archive or a set of individual files:
+
+```bash
+# create a session (multi mode also sets the principal cookie)
+curl -s -X POST http://127.0.0.1:8080/api/uploads \
+  -H 'Content-Type: application/json' \
+  -d '{"inputs":{"lhs":{"mode":"files"},"rhs":{"mode":"files"}}}'
+
+# upload one file per PUT, then finalize to enqueue the run
+curl -s -X PUT --data-binary @old/A.java \
+  http://127.0.0.1:8080/api/uploads/<id>/lhs/files/A.java
+curl -s -X PUT --data-binary @new/A.java \
+  http://127.0.0.1:8080/api/uploads/<id>/rhs/files/A.java
+curl -s -X POST http://127.0.0.1:8080/api/uploads/<id>/finalize
+```
+
+Archive mode uses `PUT …/<side>/archive` with a ZIP body instead. Uploaded runs join the same bounded run queue and are viewed like any other run; they skip GitHub admission, SHA resolution and dedupe, and their source files are read from the upload (`X-Diffmagic-Source: upload`). Upload ids are owner-checked, not credentials. Sessions expire after 2 hours by default; limits and the full route/status contract are in [API.md](API.md). The repository workflow (`POST /api/runs` with `{"repo_url","before","after"}`) is unchanged and separate.
 
 ## PUID / PGID and volumes
 
@@ -133,7 +171,7 @@ Prefer one artifact per subdirectory when using CLI `run --out /data/<name>` so 
 
 Read-only: `GET /api/config`, `GET /api/runs`, `GET /api/runs/{id}`, `GET /api/runs/{id}/pipeline`, artifact ZIP and source file routes.
 
-Write (optional): `POST /api/runs` with `{"repo_url","before","after"}` — single-job queue (one run at a time; difft uses a fixed filesystem path). Details in [API.md](API.md).
+Write (optional): `POST /api/runs` with `{"repo_url","before","after"}` — single-job queue (one run at a time; difft uses a fixed filesystem path). Local source trees use the staged `/api/uploads` routes instead (see above). Details in [API.md](API.md).
 
 ## Troubleshooting
 

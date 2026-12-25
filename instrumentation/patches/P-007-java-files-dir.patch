@@ -1,0 +1,142 @@
+diff --git a/diffmagicmaven/src/main/java/Main.java b/diffmagicmaven/src/main/java/Main.java
+index 97c8ce0..e3f0d1f 100644
+--- a/diffmagicmaven/src/main/java/Main.java
++++ b/diffmagicmaven/src/main/java/Main.java
+@@ -16,8 +16,18 @@ import java.util.Map;
+ import java.util.Random;
+ 
+ public class Main {
+-    // Base directory for input/output files
+-    private static final String BASE_DIR = ".." + File.separator + ".." + File.separator + "difftastic" + File.separator + "Files" + File.separator;
++    // Base directory for input/output files (LIN-19: per-run FILES_DIR override).
++    private static String filesBaseDir() {
++        String fromEnv = System.getenv("DIFFMAGIC_FILES_DIR");
++        if (fromEnv == null || fromEnv.isEmpty()) {
++            fromEnv = System.getenv("FILES_DIR");
++        }
++        if (fromEnv != null && !fromEnv.isEmpty()) {
++            String path = new File(fromEnv).getAbsolutePath();
++            return path.endsWith(File.separator) ? path : path + File.separator;
++        }
++        return ".." + File.separator + ".." + File.separator + "difftastic" + File.separator + "Files" + File.separator;
++    }
+     
+     // Custom PrintStream to capture output
+     private static StringBuilder logBuffer = new StringBuilder();
+@@ -250,11 +260,11 @@ public class Main {
+             setupLogging();
+             Inst.phase("setup", instSetupT0);
+             
+-            File base = new File(BASE_DIR);
++            File base = new File(filesBaseDir());
+             System.out.println("Base absolute path: " + base.getAbsolutePath());
+             // Two directories for LHS and RHS comparison
+-            String lhsSourceDir = BASE_DIR + "lhs";
+-            String rhsSourceDir = BASE_DIR + "rhs";
++            String lhsSourceDir = filesBaseDir() + "lhs";
++            String rhsSourceDir = filesBaseDir() + "rhs";
+ 
+             // Process LHS files
+             long instListT0 = Inst.begin();
+@@ -345,9 +355,9 @@ public class Main {
+             // Save LHS JSON to file
+             long instSerT0 = Inst.begin();
+             boolean instSerOk = true;
+-            try (FileWriter file = new FileWriter(BASE_DIR + "lhs.json")) {
++            try (FileWriter file = new FileWriter(filesBaseDir() + "lhs.json")) {
+                 gson.toJson(lhsOutput, file);
+-                System.out.println("\nLHS JSON saved to: " + BASE_DIR + "lhs.json");
++                System.out.println("\nLHS JSON saved to: " + filesBaseDir() + "lhs.json");
+             } catch (IOException e) {
+                 instSerOk = false;
+                 System.err.println("\nError saving LHS JSON to file: " + e.getMessage());
+@@ -359,9 +369,9 @@ public class Main {
+             // Save RHS JSON to file
+             instSerT0 = Inst.begin();
+             instSerOk = true;
+-            try (FileWriter file = new FileWriter(BASE_DIR + "rhs.json")) {
++            try (FileWriter file = new FileWriter(filesBaseDir() + "rhs.json")) {
+                 gson.toJson(rhsOutput, file);
+-                System.out.println("\nRHS JSON saved to: " + BASE_DIR + "rhs.json");
++                System.out.println("\nRHS JSON saved to: " + filesBaseDir() + "rhs.json");
+             } catch (IOException e) {
+                 instSerOk = false;
+                 System.err.println("\nError saving RHS JSON to file: " + e.getMessage());
+@@ -500,9 +510,9 @@ public class Main {
+         System.setErr(originalErr);
+         
+         // Save log to file
+-        try (FileWriter logFile = new FileWriter(BASE_DIR + "log.txt")) {
++        try (FileWriter logFile = new FileWriter(filesBaseDir() + "log.txt")) {
+             logFile.write(logBuffer.toString());
+-            System.out.println("\nLog saved to: " + BASE_DIR + "log.txt");
++            System.out.println("\nLog saved to: " + filesBaseDir() + "log.txt");
+         } catch (IOException e) {
+             System.err.println("\nError saving log to file: " + e.getMessage());
+         }
+@@ -552,7 +562,7 @@ public class Main {
+             int startUniqueId,
+             String side) throws Exception {
+         List<FileDetails> filesDetails = new ArrayList<>();
+-        String sideRoot = new File(BASE_DIR + side).getAbsolutePath() + File.separator;
++        String sideRoot = new File(filesBaseDir() + side).getAbsolutePath() + File.separator;
+         long instParseT0 = 0L;
+         long instEdgesT0 = 0L;
+         long instSyntaxT0 = 0L;
+diff --git a/novel_components.py b/novel_components.py
+index b861fe1..87b5009 100644
+--- a/novel_components.py
++++ b/novel_components.py
+@@ -70,6 +70,13 @@ def _dm_now():
+     return _dm_time.perf_counter_ns()
+ 
+ 
++def _dm_files_base():
++    for key in ("DIFFMAGIC_FILES_DIR", "FILES_DIR"):
++        val = _dm_os.environ.get(key, "").strip()
++        if val:
++            return val
++    return _dm_os.path.join(_dm_os.path.dirname(__file__), "..", "difftastic", "Files")
++
+ 
+ def parse_diff_file_novels(diff_path: str) -> Set[int]:
+     """
+@@ -1032,7 +1039,7 @@ def create_diff_components(
+ 
+ if __name__ == "__main__":
+     import os
+-    base_path = _dm_os.path.join(_dm_os.path.dirname(__file__), "..", "difftastic", "Files")
++    base_path = _dm_files_base()
+     lhs_json_path = _dm_os.path.join(base_path, "lhs.json")
+     rhs_json_path = _dm_os.path.join(base_path, "rhs.json")
+     diff_path = _dm_os.path.join(base_path, "result.txt")
+diff --git a/precompute_diffs.py b/precompute_diffs.py
+index f48ea7b..a8fbd8d 100644
+--- a/precompute_diffs.py
++++ b/precompute_diffs.py
+@@ -86,6 +86,14 @@ def _dm_now():
+     return _dm_time.perf_counter_ns()
+ 
+ 
++def _dm_files_base():
++    for key in ("DIFFMAGIC_FILES_DIR", "FILES_DIR"):
++        val = os.environ.get(key, "").strip()
++        if val:
++            return val
++    return os.path.join(os.path.dirname(__file__), "..", "difftastic", "Files")
++
++
+ # ---------------------------------------------------------------------------
+ # Line-level Myers diff (delegated to difflib.SequenceMatcher)
+ # ---------------------------------------------------------------------------
+@@ -394,9 +402,7 @@ def file_id(rel_path: str, status_kind: str) -> str:
+ # ---------------------------------------------------------------------------
+ 
+ def main() -> None:
+-    base_dir = os.path.abspath(
+-        os.path.join(os.path.dirname(__file__), "..", "difftastic", "Files")
+-    )
++    base_dir = os.path.abspath(_dm_files_base())
+     lhs_dir = os.path.join(base_dir, "lhs")
+     rhs_dir = os.path.join(base_dir, "rhs")
+ 

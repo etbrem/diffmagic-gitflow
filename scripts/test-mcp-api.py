@@ -30,6 +30,7 @@ def _cfg() -> ServerConfig:
         max_repo_bytes=0,
         repo_cache="/cache",
         structured_logs=False,
+        auth_mode="operator",
     )
 
 
@@ -101,14 +102,19 @@ def test_mcp_server_http_auth() -> None:
         )
         for fake, expected in cases:
             try:
-                mcp_server._authorize(fake, api)
+                with mcp_server._mcp_scope(fake, api):
+                    pass
                 raise AssertionError("expected 401")
             except ApiError as exc:
                 assert exc.code == expected
-        mcp_server._authorize(
+        with mcp_server._mcp_scope(
             _FakeMCP(SimpleNamespace(headers={"authorization": "Bearer secret"})), api
-        )
-        mcp_server._authorize(_FakeMCP(None), api)  # stdio
+        ):
+            pass
+        local_cfg = dataclasses.replace(_cfg(), api_key=None, auth_mode="local")
+        local_api = ApiService(Path(temp), local_cfg)
+        with mcp_server._mcp_scope(_FakeMCP(None), local_api):
+            pass
 
 
 def test_file_ranges_and_timing() -> None:
@@ -177,6 +183,28 @@ def test_file_ranges_and_timing() -> None:
 
         assert api.get_output_file(run_id, "timings.json")["bytes"] > 0
 
+        # timings_detail.jsonl lives in the run dir, next to the artifact, not inside it.
+        detail_rows = [
+            {"v": 1, "seq": 1, "ts_ms": 1797002785000, "dur_ns": 100, "lang": "java",
+             "name": "jdt.batch_parse", "status": "ok", "scope": {"kind": "run"}},
+            {"v": 1, "seq": 2, "ts_ms": 1797002785100, "dur_ns": 200, "lang": "rust",
+             "name": "difft.process", "status": "ok", "scope": {"kind": "run"}},
+            {"v": 1, "seq": 3, "ts_ms": 1797002785200, "dur_ns": 300, "lang": "java",
+             "name": "jdt.batch_parse", "status": "ok", "scope": {"kind": "run"}},
+        ]
+        detail = data / run_id / "timings_detail.jsonl"
+        detail.write_text(
+            "".join(json.dumps(row) + "\n" for row in detail_rows), encoding="utf-8"
+        )
+        detail_file = api.get_output_file(run_id, "timings_detail.jsonl", max_bytes=64)
+        assert detail_file["bytes"] == detail.stat().st_size, detail_file
+        assert detail_file["truncated"] is True
+        try:
+            api.get_output_file(run_id, "outputs/timings_detail.jsonl")
+            raise AssertionError("expected 400 for detail file under outputs/")
+        except ApiError as exc:
+            assert exc.code == 400
+
         run = api.get_run(run_id)
         assert run["duration_ms"] == 1500, run
         assert run["finished_at"] == "2026-12-11T16:46:26Z", run
@@ -185,6 +213,11 @@ def test_file_ranges_and_timing() -> None:
         pipeline = api.get_pipeline(run_id)
         assert pipeline["timings_available"] is True
         assert pipeline["total_ms"] == 1500
+        detail_summary = pipeline["timings_detail"]
+        assert detail_summary["available"] is True, detail_summary
+        assert detail_summary["events"] == 3, detail_summary
+        assert detail_summary["languages"] == ["java", "rust"], detail_summary
+        assert detail_summary["by_name"] == {"difft.process": 1, "jdt.batch_parse": 2}, detail_summary
 
 
 def test_list_runs_limit() -> None:

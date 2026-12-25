@@ -30,6 +30,7 @@ from semantic_report import (  # noqa: E402
     render_briefing_text,
 )
 from mcp_views import render_component_text, render_components_text, slim_briefing, slim_component  # noqa: E402
+from dataclasses import replace
 from server_config import ServerConfig  # noqa: E402
 
 
@@ -48,6 +49,7 @@ def _cfg() -> ServerConfig:
         max_repo_bytes=0,
         repo_cache="/cache",
         structured_logs=False,
+        github_fetch=False,
     )
 
 
@@ -483,33 +485,34 @@ def test_source_context() -> None:
                 "statistics": {"changed_paths": 2},
             }},
         )
-        previous = api_service.CACHE_ROOT
-        api_service.CACHE_ROOT = cache
-        try:
-            api = ApiService(data, _cfg())
-            window = api.get_source_context("run-src", SRC, start_line=3, end_line=5)
-            assert [item["line"] for item in window["lines"]] == [3, 4, 5]
-            assert window["lines"][0]["text"] == "// line 3"
-            assert window["total_lines"] == 20
-            assert window["truncated_before"] is True and window["truncated_after"] is True
-            assert window["revision"] == sha and window["side"] == "after"
-            whole = api.get_source_context("run-src", SRC)
-            assert whole["returned"] == 20 and whole["truncated_after"] is False
-            before = api.get_source_context("run-src", SRC, 1, 2, side="before")
-            assert before["side"] == "before" and before["returned"] == 2
-            for call in (
-                lambda: api.get_source_context("run-src", "../etc/passwd"),
-                lambda: api.get_source_context("run-src", SRC, side="middle"),
-                lambda: api.get_source_context("run-src", "src/missing.java"),
-                lambda: api.get_source_context("nope", SRC),
-            ):
-                try:
-                    call()
-                    raise AssertionError("expected ApiError")
-                except ApiError as exc:
-                    assert exc.code in (400, 404)
-        finally:
-            api_service.CACHE_ROOT = previous
+        # Cache-only: the per-file GitHub fallback is covered by
+        # scripts/test-source-fallback.py with an injected fetcher.
+        api = ApiService(
+            data,
+            replace(_cfg(), repo_cache=str(cache)),
+            source_fetcher=lambda *args: None,
+        )
+        window = api.get_source_context("run-src", SRC, start_line=3, end_line=5)
+        assert [item["line"] for item in window["lines"]] == [3, 4, 5]
+        assert window["lines"][0]["text"] == "// line 3"
+        assert window["total_lines"] == 20
+        assert window["truncated_before"] is True and window["truncated_after"] is True
+        assert window["revision"] == sha and window["side"] == "after"
+        whole = api.get_source_context("run-src", SRC)
+        assert whole["returned"] == 20 and whole["truncated_after"] is False
+        before = api.get_source_context("run-src", SRC, 1, 2, side="before")
+        assert before["side"] == "before" and before["returned"] == 2
+        for call in (
+            lambda: api.get_source_context("run-src", "../etc/passwd"),
+            lambda: api.get_source_context("run-src", SRC, side="middle"),
+            lambda: api.get_source_context("run-src", "src/missing.java"),
+            lambda: api.get_source_context("nope", SRC),
+        ):
+            try:
+                call()
+                raise AssertionError("expected ApiError")
+            except ApiError as exc:
+                assert exc.code in (400, 404)
 
 
 def test_missing_artifacts() -> None:

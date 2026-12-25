@@ -9,8 +9,9 @@ trap 'rm -rf "$WORK"' EXIT
 DIFFMAGIC_ROOT="$WORK/Diffmagic"
 FILES_DIR="$DIFFMAGIC_ROOT/difftastic_for_diffmagic/Files"
 SCRIPTS_DIR="$ROOT/scripts"
-mkdir -p "$FILES_DIR/lhs" "$FILES_DIR/rhs" "$DIFFMAGIC_ROOT/diffmagic/diffmagicmaven"
+mkdir -p "$FILES_DIR/lhs" "$FILES_DIR/rhs" "$DIFFMAGIC_ROOT/diffmagic/diffmagicmaven/lib"
 mkdir -p "$DIFFMAGIC_ROOT/difftastic_for_diffmagic/target/release"
+: >"$DIFFMAGIC_ROOT/diffmagic/diffmagicmaven/diffmagicmaven.jar"
 
 printf '#!/bin/sh\necho difft-offline\n' >"$DIFFMAGIC_ROOT/difftastic_for_diffmagic/target/release/difft"
 chmod +x "$DIFFMAGIC_ROOT/difftastic_for_diffmagic/target/release/difft"
@@ -23,18 +24,20 @@ done
 echo "lhs-src" >"$FILES_DIR/lhs/a.java"
 echo "rhs-src" >"$FILES_DIR/rhs/a.java"
 
-MAVEN_BIN="$DIFFMAGIC_ROOT/runtime/apache-maven-3.8.7/bin"
-mkdir -p "$MAVEN_BIN"
-cat >"$MAVEN_BIN/mvn" <<MVN
+JAVA_BIN="$DIFFMAGIC_ROOT/runtime/bin"
+mkdir -p "$JAVA_BIN"
+cat >"$JAVA_BIN/java" <<JAVA
 #!/bin/sh
-if [ "\$1" = "-B" ]; then
-  for out in lhs.json rhs.json result.txt log.txt diff_components.json diff_nodes.json precomputed_diffs.json; do
-    echo "offline-\$out" >"$FILES_DIR/\$out"
-  done
-fi
+case "\$1" in
+  -version|--version) echo "openjdk version stub (offline test)"; exit 0 ;;
+esac
+files="\${FILES_DIR:?}"
+for out in lhs.json rhs.json result.txt log.txt diff_components.json diff_nodes.json precomputed_diffs.json; do
+  echo "offline-\$out" >"\$files/\$out"
+done
 exit 0
-MVN
-chmod +x "$MAVEN_BIN/mvn"
+JAVA
+chmod +x "$JAVA_BIN/java"
 
 PROVENANCE_FILE="$WORK/provenance.txt"
 echo "offline provenance" >"$PROVENANCE_FILE"
@@ -45,9 +48,9 @@ cat >"$MATERIALIZATION_FILE" <<'JSON'
 JSON
 
 export DIFFMAGIC_ROOT FILES_DIR PROVENANCE_FILE STAGING_PARENT MATERIALIZATION_FILE
-export DIFFMAGIC_SCRIPTS_DIR="$SCRIPTS_DIR" ARTIFACT_PREFIX="offline" MAVEN_HOME="$DIFFMAGIC_ROOT/runtime/apache-maven-3.8.7"
+export DIFFMAGIC_SCRIPTS_DIR="$SCRIPTS_DIR" ARTIFACT_PREFIX="offline"
 export FILES_DIR
-export PATH="$MAVEN_BIN:$PATH"
+export PATH="$JAVA_BIN:$PATH"
 
 bash "$SCRIPTS_DIR/diffmagic-pipeline.sh"
 

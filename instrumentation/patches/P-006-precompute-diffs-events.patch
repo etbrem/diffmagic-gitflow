@@ -1,0 +1,123 @@
+diff --git a/precompute_diffs.py b/precompute_diffs.py
+index 03997ed..f48ea7b 100644
+--- a/precompute_diffs.py
++++ b/precompute_diffs.py
+@@ -21,6 +21,71 @@ import os
+ import re
+ from typing import Any, Dict, List, Optional, Tuple
+ 
++# ---------------------------------------------------------------------------
++# LIN-12 instrumentation: aggregate phase events for this Python stage.
++# Fail-open: timings never change the output and never raise.  One JSON
++# object per line; schema: instrumentation/events.schema.json.
++# ---------------------------------------------------------------------------
++import time as _dm_time
++
++_DM_LANG = "python"
++_DM_SEQ = 0
++
++
++def _dm_mode():
++    return (os.environ.get("DIFFMAGIC_INSTRUMENTATION") or "1").strip()
++
++
++def _dm_sink():
++    """Return the detail JSONL path, or "" when instrumentation is off."""
++    if _dm_mode() in ("0", "off"):
++        return ""
++    path = os.environ.get("DIFFMAGIC_TIMINGS_DETAIL", "")
++    if not path:
++        ledger = os.environ.get("DIFFMAGIC_TIMINGS_FILE", "")
++        if ledger:
++            path = os.path.join(
++                os.path.dirname(os.path.abspath(ledger)), "timings_detail.jsonl"
++            )
++    return path
++
++
++def _dm_detail():
++    """True when per-file records are wanted (mode 1/detail, not summary)."""
++    return bool(_dm_sink()) and _dm_mode() != "summary"
++
++
++def _dm_emit(name, scope_kind, t0_ns, status="ok", **attrs):
++    """Append one timing event; never raises, never changes the diff."""
++    global _DM_SEQ
++    sink = _dm_sink()
++    if not sink:
++        return
++    try:
++        _DM_SEQ += 1
++        attrs["clock"] = "monotonic"
++        record = {
++            "v": 1,
++            "seq": _DM_SEQ,
++            "ts_ms": int(_dm_time.time() * 1000),
++            "dur_ns": max(0, _dm_time.perf_counter_ns() - int(t0_ns)),
++            "lang": _DM_LANG,
++            "name": name,
++            "status": status,
++            "scope": scope_kind,
++            "attrs": attrs,
++        }
++        line = json.dumps(record, ensure_ascii=False, separators=(",", ":"))
++        with open(sink, "a", encoding="utf-8") as fh:
++            fh.write(line + "\n")
++    except Exception:
++        pass
++
++
++def _dm_now():
++    return _dm_time.perf_counter_ns()
++
++
+ # ---------------------------------------------------------------------------
+ # Line-level Myers diff (delegated to difflib.SequenceMatcher)
+ # ---------------------------------------------------------------------------
+@@ -362,24 +427,44 @@ def main() -> None:
+     print(f"Precomputing diffs for {len(all_paths)} file(s) in {base_dir} ...")
+ 
+     result: Dict[str, Any] = {}  # keyed by file id
++    _dm_detail_on = _dm_detail()
++    _dm_run_t0 = _dm_now()
++    _dm_files = 0
++    _dm_lines = 0
++    _dm_total_ns = 0
+ 
+     for rel_path, status_kind in all_paths:
+         fid = file_id(rel_path, status_kind)
++        _dm_t0 = _dm_now()
+         diff = compute_diff_for_file(lhs_dir, rhs_dir, rel_path, status_kind)
++        _dm_dur = _dm_now() - _dm_t0
+         if diff is not None:
+             result[fid] = diff
+             n_hunks = len(diff["hunks"])
+             n_lines = sum(len(h["lines"]) for h in diff["hunks"])
+             print(f"  {fid}: {n_hunks} hunk(s), {n_lines} line(s)")
++            _dm_files += 1
++            _dm_lines += n_lines
++            _dm_total_ns += _dm_dur
++            if _dm_detail_on:
++                _dm_emit("viewer.diffs", {"kind": "file", "path": rel_path}, _dm_t0,
++                         status_kind=status_kind, hunks=n_hunks, lines=n_lines)
+         else:
+             print(f"  {fid}: skipped (unreadable)")
++            if _dm_detail_on:
++                _dm_emit("viewer.diffs", {"kind": "file", "path": rel_path}, _dm_t0,
++                         status="skipped", status_kind=status_kind)
+ 
++    _dm_t0 = _dm_now()
+     out_path = os.path.join(base_dir, "precomputed_diffs.json")
+     with open(out_path, "w", encoding="utf-8") as fh:
+         json.dump(result, fh, ensure_ascii=False)
+ 
+-    size_kb = os.path.getsize(out_path) / 1024
+-    print(f"Written {out_path} ({size_kb:.1f} KB)")
++    _dm_emit("viewer.diffs", {"kind": "stage", "name": "write"}, _dm_t0,
++             files=len(result), bytes=os.path.getsize(out_path))
++    _dm_emit("viewer.diffs", {"kind": "run"}, _dm_run_t0, files=len(result),
++             lines=_dm_lines, diffed_files=_dm_files,
++             diff_ns=_dm_total_ns)
+ 
+ 
+ if __name__ == "__main__":

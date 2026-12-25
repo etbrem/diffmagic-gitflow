@@ -1,0 +1,105 @@
+diff --git a/diffmagic.sh b/diffmagic.sh
+index b274a210c..0c4d323c0 100644
+--- a/diffmagic.sh
++++ b/diffmagic.sh
+@@ -2,6 +2,14 @@
+ 
+ # Get the directory where this script is located
+ BASE_PATH="$(cd "$(dirname "$0")" && pwd)"
++# LIN-19: per-run Files root (fallback: $BASE_PATH/Files for legacy layouts).
++if [ -n "${DIFFMAGIC_FILES_DIR:-}" ]; then
++  FILES_ROOT="$DIFFMAGIC_FILES_DIR"
++elif [ -n "${FILES_DIR:-}" ]; then
++  FILES_ROOT="$FILES_DIR"
++else
++  FILES_ROOT="$BASE_PATH/Files"
++fi
+ 
+ # ---------------------------------------------------------------------------
+ # LIN-12 instrumentation (fail-open: timing never changes the diff output and
+@@ -57,7 +65,7 @@ inst_emit() {
+ echo "▶ Running diffmagic(target/release/difft) - Processing files individually"
+ 
+ # Clear or create result file
+-> "$BASE_PATH/Files/result.txt"
++> "$FILES_ROOT/result.txt"
+ if [ -n "$INST_SINK" ]; then
+   inst_now_us
+   inst_emit "result.reset" '{"kind":"run"}' 0 ""
+@@ -66,15 +74,15 @@ fi
+ # Find all Java files in lhs directory and process them one by one (sorted for consistent ordering)
+ while read -r lhs_file; do
+     # Get the relative path from lhs directory
+-    rel_path="${lhs_file#"$BASE_PATH"/Files/lhs/}"
+-    rhs_file="$BASE_PATH/Files/rhs/$rel_path"
++    rel_path="${lhs_file#"$FILES_ROOT"/lhs/}"
++    rhs_file="$FILES_ROOT/rhs/$rel_path"
+ 
+     # Check if corresponding rhs file exists
+     if [ -f "$rhs_file" ]; then
+         echo "Processing: $rel_path"
+         inst_now_us
+         inst_t0_us=$INST_NOW_US
+-        "$BASE_PATH/target/release/difft" --width 200 "$lhs_file" "$rhs_file" >> "$BASE_PATH/Files/result.txt" 2>&1
++        "$BASE_PATH/target/release/difft" --width 200 "$lhs_file" "$rhs_file" >> "$FILES_ROOT/result.txt" 2>&1
+         inst_rc=$?
+         inst_now_us
+         inst_dur_us=$(( INST_NOW_US - inst_t0_us ))
+@@ -87,9 +95,9 @@ while read -r lhs_file; do
+             $(( inst_dur_us * 1000 )) \
+             ",\"attrs\":{\"exit_code\":$inst_rc,\"clock\":\"wall\"}"
+         fi
+-        echo -e "\n==========================================\n" >> "$BASE_PATH/Files/result.txt"
++        echo -e "\n==========================================\n" >> "$FILES_ROOT/result.txt"
+     fi
+-done < <(find "$BASE_PATH/Files/lhs" -name "*.java" -type f | sort)
++done < <(find "$FILES_ROOT/lhs" -name "*.java" -type f | sort)
+ 
+ if [ -n "$INST_SINK" ]; then
+   inst_now_us
+@@ -97,7 +105,7 @@ if [ -n "$INST_SINK" ]; then
+     ",\"attrs\":{\"files\":$INST_FILES,\"mode\":$(inst_json "$INST_MODE"),\"clock\":\"wall\",\"summary\":$([ "$INST_MODE" = summary ] && echo true || echo false)}"
+ fi
+ 
+-echo "✅ Saved to $BASE_PATH/Files/result.txt"
++echo "✅ Saved to $FILES_ROOT/result.txt"
+ 
+ # echo
+ # echo "▶ Running expected(bin/release/difft)"
+diff --git a/src/main.rs b/src/main.rs
+index 17e7df2fe..c755ddaf9 100644
+--- a/src/main.rs
++++ b/src/main.rs
+@@ -239,6 +239,19 @@ fn reset_sigpipe() {
+     // Do nothing.
+ }
+ 
++/// LIN-19: JSON model path override via DIFFMAGIC_FILES_DIR / FILES_DIR.
++fn diffmagic_files_json(name: &str) -> String {
++    use std::path::PathBuf;
++    let base = std::env::var("DIFFMAGIC_FILES_DIR")
++        .or_else(|_| std::env::var("FILES_DIR"))
++        .unwrap_or_else(|_| {
++            "/mnt/c/Users/Bitroix/Desktop/Technion/Diff/difftastic/Files".to_string()
++        });
++    let mut path = PathBuf::from(base);
++    path.push(name);
++    path.to_string_lossy().into_owned()
++}
++
+ /// The entrypoint.
+ fn main() {
+     pretty_env_logger::try_init_timed_custom_env("DFT_LOG")
+@@ -1029,8 +1042,10 @@ fn diff_file_content_inner(
+                                 "\"phase\":\"syntax\"",
+                             );
+                             let t_json_read = Instant::now();
+-                            let lhs_json = std::fs::read_to_string("/mnt/c/Users/Bitroix/Desktop/Technion/Diff/difftastic/Files/lhs.json").unwrap();
+-                            let rhs_json = std::fs::read_to_string("/mnt/c/Users/Bitroix/Desktop/Technion/Diff/difftastic/Files/rhs.json").unwrap();
++                            let lhs_json =
++                                std::fs::read_to_string(diffmagic_files_json("lhs.json")).unwrap();
++                            let rhs_json =
++                                std::fs::read_to_string(diffmagic_files_json("rhs.json")).unwrap();
+                             dm_inst::emit(
+                                 "json.read",
+                                 "ok",

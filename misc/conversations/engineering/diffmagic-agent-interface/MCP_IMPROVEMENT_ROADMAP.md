@@ -1,8 +1,8 @@
 # MCP improvement roadmap (token efficiency)
 
-**Status:** PARTIALLY IMPLEMENTED IN PR #32; Docker CI run #37 passed on implementation head `39552afc`; corpus measurements remain pending. See [PROGRESS.md](PROGRESS.md) and [EVIDENCE.md](EVIDENCE.md) §20  
-**Targets:** [`docker/mcp_server.py`](../../../../docker/mcp_server.py), [`docker/semantic_report.py`](../../../../docker/semantic_report.py), [`docker/api_service.py`](../../../../docker/api_service.py), [`docker/MCP.md`](../../../../docker/MCP.md)  
-**Audit:** [MCP_TOKEN_AUDIT.md](MCP_TOKEN_AUDIT.md) at baseline `3dfcd89f`  
+**Status:** PARTIALLY IMPLEMENTED IN PR #32; Docker CI run #37 passed on implementation head `39552afc`; corpus measurements remain pending. See [PROGRESS.md](PROGRESS.md) and [EVIDENCE.md](EVIDENCE.md) §20
+**Targets:** [`docker/mcp_server.py`](../../../../docker/mcp_server.py), [`docker/semantic_report.py`](../../../../docker/semantic_report.py), [`docker/api_service.py`](../../../../docker/api_service.py), [`docker/MCP.md`](../../../../docker/MCP.md)
+**Audit:** [MCP_TOKEN_AUDIT.md](MCP_TOKEN_AUDIT.md) at baseline `3dfcd89f`
 **Constraints:** [DECISIONS.md](DECISIONS.md) — same `ApiService` for MCP/REST, evidence-backed fields, miscellaneous changes must stay visible, no semantic-algorithm rewrite.
 
 Each item should land with tests in `scripts/test-semantic-report.py` and/or `scripts/test-mcp-integration.py` (and `scripts/test-mcp-api.py` when auth-sensitive), plus an [EVIDENCE.md](EVIDENCE.md) entry with before/after byte counts on the 17-run corpus where applicable.

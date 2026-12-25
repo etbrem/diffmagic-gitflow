@@ -11,8 +11,8 @@ Thin [Model Context Protocol](https://modelcontextprotocol.io/) layer over the s
 | `wait_for_run` | Poll until `done`/`failed` or `timeout_sec` |
 | `list_runs` | Optional `limit`; each run carries the same timestamps/timings fields |
 | `get_results` | Manifest, output summaries, `links` (HTTP + `diffmagic://` URIs) |
-| `get_file` | One artifact file: `outputs/*`, `manifest.json`, `input-diff.patch`, `provenance.txt`, `timings.json` or the run's `log.txt`. `offset` (byte offset) / `max_bytes` read large files in slices; whole-file reads over the 1 MiB cap return 413 |
-| `get_pipeline` | Step timings (`started_ms`/`finished_ms`/`total_ms`, `steps[{name,duration_ms,status}]`) and bounded log tails (job log + pipeline `log.txt`); `tail_bytes` clamped to 1 KiB..4 MiB, default 8 KiB |
+| `get_file` | One artifact file: `outputs/*`, `manifest.json`, `input-diff.patch`, `provenance.txt`, `timings.json`, `timings_detail.jsonl` or the run's `log.txt`. Run-level files are read from the run directory when they are not inside the artifact (timings sit next to it). `offset` (byte offset) / `max_bytes` read large files in slices; whole-file reads over the 1 MiB cap return 413 |
+| `get_pipeline` | Step timings (`started_ms`/`finished_ms`/`total_ms`, `steps[{name,duration_ms,status}]`), a `timings_detail` summary (`events`, `languages`, `by_name`; `available:false` when absent) and bounded log tails (job log + pipeline `log.txt`); `tail_bytes` clamped to 1 KiB..4 MiB, default 8 KiB |
 | `get_briefing` | Semantic briefing for a completed run: counts, size-ranked highlights, coverage, warnings. `max_components`, `include_imports`, `format` (`json`/`text`), `verbose` |
 | `list_components` | Paginated change-batch inventory; `component_kind` is `add`, `delete` or `rename`; optional `path` prefix/glob and `query` filters; `format` (`json`/`text`). `include_imports` remains `true` so inventory does not hide import-only batches |
 | `get_component` | One batch; compact defaults, `detail` (`summary`/`members`/`full`), `member_offset`/`member_limit`, `include_nodes`, `include_evidence`, `verbose`, `format` (`json`/`text`) |
@@ -46,9 +46,13 @@ roughly a third of the JSON bytes). It returns, from the artifacts the pipeline 
   coverage fact, never an empty component list.
 
 `get_source` closes the "what does the code say" gap: the artifacts carry positions only, so the
-tool reads `<DIFFMAGIC_REPO_CACHE>/<owner>/<repo>` at the run's pinned SHA via the same
-`git_show_file` path the viewer uses. Up to 400 lines per call, 404 when the repository or
-revision is not cached (an explicit gap, never a guess).
+tool reads `<DIFFMAGIC_REPO_CACHE>/<owner>/<repo>` at the run's pinned SHA through the same
+`read_source` path the viewer's file view uses. When the cache cannot answer (no checkout, or the
+pinned revision is not in it) exactly one file is fetched from GitHub at that revision — never the
+whole repository; `source_origin` is `"cache"` or `"github"`. A token in `GITHUB_TOKEN`/`GH_TOKEN`
+is used when present (private repositories, higher rate limit); public repositories need none.
+Set `DIFFMAGIC_GITHUB_FETCH=0` to disable the fallback. Up to 400 lines per call; 404 means neither
+the cache nor GitHub had the file (an explicit gap, never a guess).
 
 Errors are structured `{"error", "code"}` **and** carry MCP `isError: true`, so a client sees the
 same failure shape as a validation error.
@@ -104,6 +108,8 @@ Env:
 | `DIFFMAGIC_PUBLIC_BASE_URL` | derived | `get_results` `http_*` links |
 
 ## Cursor (`mcp.json`)
+
+Ready-to-adapt stdio and streamable HTTP examples are in [`mcp.json.example`](../mcp.json.example). Replace its example local paths and key placeholders before use.
 
 **Stdio:**
 

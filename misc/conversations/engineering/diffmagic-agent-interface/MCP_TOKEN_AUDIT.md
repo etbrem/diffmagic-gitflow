@@ -1,7 +1,7 @@
 # MCP token-efficiency audit
 
-**Status:** VERIFIED (code + corpus measurements at recorded baseline)  
-**Baseline commit:** `3dfcd89f2919ad4f3ce5c60c81e7668b9716f129` (`main`, post PRs #28–#31)  
+**Status:** VERIFIED (code + corpus measurements at recorded baseline)
+**Baseline commit:** `3dfcd89f2919ad4f3ce5c60c81e7668b9716f129` (`main`, post PRs #28–#31)
 **Scope:** Diffmagic Gitflow MCP surface — [`docker/mcp_server.py`](../../../../docker/mcp_server.py), [`docker/semantic_report.py`](../../../../docker/semantic_report.py) (`SCHEMA_VERSION = "0.2.0"`), [`docker/api_service.py`](../../../../docker/api_service.py), [`docker/MCP.md`](../../../../docker/MCP.md). Corpus stats reuse the 17-run archive documented in [EVIDENCE.md](EVIDENCE.md) §10–18.
 
 ## Context and objective

@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 import os
 import re
+import shutil
 import subprocess
 import threading
 import time
@@ -21,7 +22,12 @@ from repo_git import (
     validate_sha_label,
 )
 from retention import apply_retention
+from access_policy import AuthMode, auth_mode, trusted_anonymous_owner
+from run_discovery import validate_run_id
 from server_config import ServerConfig
+from git_security import sanitized_git_environment, public_cache_root
+from repo_admission import AdmissionError, admit_public_repository
+from request_log import log_event
 
 GITHUB_HTTPS = re.compile(
     r"^https://github\.com/(?P<owner>[A-Za-z0-9_.-]+)/(?P<repo>[A-Za-z0-9_.-]+?)(?:\.git)?/?$",
@@ -50,16 +56,26 @@ class RunJob:
     request_before: str = ""
     request_after: str = ""
     request_commit: str = ""
+    principal_id: str | None = None
+    principal_kind: str | None = None
+    source_kind: str = "repository"  # repository | upload
+    upload_id: str | None = None
+    source_id: str | None = None
 
     def to_public(self, log_tail: str | None = None) -> dict:
         payload = {
             "id": self.id,
             "status": self.status,
-            "source_repository": self.repo,
-            "before": self.before,
-            "after": self.after,
+            "source_kind": self.source_kind,
             "created_at": self.created_at,
         }
+        if self.source_kind == "upload":
+            payload["source_id"] = self.source_id
+            payload["upload_id"] = self.upload_id
+        else:
+            payload["source_repository"] = self.repo
+            payload["before"] = self.before
+            payload["after"] = self.after
         if self.started_at is not None:
             payload["started_at"] = self.started_at
         if self.finished_at is not None:
@@ -153,6 +169,7 @@ class RunQueue:
         allow_post: bool | None = None,
         timeout_sec: int | None = None,
         on_complete: Callable[[], None] | None = None,
+        worker_enabled: bool = True,
     ) -> None:
         self.data_root = data_root.resolve()
         self.config = config or ServerConfig.from_environ()
@@ -166,17 +183,29 @@ class RunQueue:
         self.timeout_sec = timeout_sec if timeout_sec is not None else self.config.run_timeout_sec
         self.max_queue_length = self.config.max_queue_length
         self.on_complete = on_complete
+        self._worker_enabled = worker_enabled
+        self.max_parallel_runs = max(1, int(getattr(self.config, "max_parallel_runs", 1) or 1))
         self._lock = threading.Lock()
         self._jobs: dict[str, RunJob] = {}
         self._dedupe_index: dict[str, str] = {}
-        self._wake = threading.Event()
-        self._worker: threading.Thread | None = None
+        self._wake = threading.Condition()
+        self._worker_lock = threading.Lock()
+        self._retention_lock = threading.Lock()
+        self._workers: list[threading.Thread] = []
+        self._shutdown = False
         if self.allow_post:
             self.jobs_dir.mkdir(parents=True, exist_ok=True)
             self._load_dedupe_index()
             self._load_jobs_from_disk()
             self._recover_interrupted()
-            self._ensure_worker()
+            if self._worker_enabled:
+                self._ensure_worker()
+
+    def start_worker(self) -> None:
+        """Start (or wake) the background worker after jobs were enqueued with it disabled."""
+        self._worker_enabled = True
+        self._ensure_worker()
+        self._notify()
 
     def _load_dedupe_index(self) -> None:
         if not self.dedupe_path.is_file():
@@ -195,12 +224,17 @@ class RunQueue:
         for path in sorted(self.jobs_dir.glob("*.json")):
             if path.name == "dedupe-index.json":
                 continue
+            stem = path.stem
+            if not validate_run_id(stem):
+                continue
             try:
                 raw = json.loads(path.read_text(encoding="utf-8"))
                 job = RunJob(**{k: raw[k] for k in RunJob.__dataclass_fields__ if k in raw})
-                self._jobs[job.id] = job
             except (OSError, json.JSONDecodeError, TypeError, KeyError):
                 continue
+            if job.id != stem:
+                continue
+            self._jobs[stem] = job
 
     def _recover_interrupted(self) -> None:
         changed = False
@@ -213,17 +247,46 @@ class RunQueue:
                     self._persist(job)
                     changed = True
         if changed:
-            self._wake.set()
+            self._notify()
 
     def _persist(self, job: RunJob) -> None:
         path = self.jobs_dir / f"{job.id}.json"
         path.write_text(json.dumps(asdict(job), indent=2), encoding="utf-8")
 
+    def _notify(self) -> None:
+        with self._wake:
+            self._wake.notify_all()
+
     def _ensure_worker(self) -> None:
-        if self._worker and self._worker.is_alive():
+        if self._shutdown or not self._worker_enabled:
             return
-        self._worker = threading.Thread(target=self._worker_loop, name="diffmagic-run-queue", daemon=True)
-        self._worker.start()
+        with self._worker_lock:
+            self._workers = [worker for worker in self._workers if worker.is_alive()]
+            while len(self._workers) < self.max_parallel_runs:
+                index = len(self._workers) + 1
+                worker = threading.Thread(
+                    target=self._worker_loop,
+                    name=f"diffmagic-run-queue-{index}",
+                    daemon=True,
+                )
+                self._workers.append(worker)
+                worker.start()
+
+    def shutdown_and_join(self, timeout: float = 30.0) -> None:
+        """Stop the background workers and wait for them to exit (tests and graceful teardown)."""
+        with self._worker_lock:
+            workers = list(self._workers)
+        if not workers:
+            return
+        self._shutdown = True
+        self._notify()
+        deadline = time.monotonic() + max(0.1, float(timeout))
+        for worker in workers:
+            worker.join(timeout=max(0.1, deadline - time.monotonic()))
+        if any(worker.is_alive() for worker in workers):
+            raise RuntimeError("RunQueue worker did not stop within timeout")
+        with self._worker_lock:
+            self._workers = [worker for worker in self._workers if worker.is_alive()]
 
     def posts_enabled(self) -> bool:
         return self.allow_post
@@ -237,7 +300,7 @@ class RunQueue:
             )
 
     def _resolve_job_shas(self, job: RunJob) -> None:
-        cache_root = Path(self.config.repo_cache)
+        cache_root = public_cache_root(self.config.repo_cache, mode=auth_mode(self.config).value)
         log_path = Path(job.log_path) if job.log_path else self.jobs_dir / f"{job.id}.log"
         with log_path.open("ab") as log_fp:
             log_fp.write(b"\n--- resolving commit range (git) ---\n")
@@ -249,7 +312,7 @@ class RunQueue:
             commit=job.request_commit,
         )
         key = dedupe_key(job.repo, before_sha, after_sha)
-        existing = self._find_dedupe_job(key)
+        existing = self._find_dedupe_job(key, principal_id=job.principal_id)
         with self._lock:
             if existing is not None and existing.id != job.id:
                 job.status = "done"
@@ -269,7 +332,13 @@ class RunQueue:
             job.dedupe_key = key
             self._persist(job)
 
-    def _find_dedupe_job(self, key: str) -> RunJob | None:
+    def _scope_dedupe_key(self, key: str, principal_id: str | None) -> str:
+        if auth_mode(self.config) == AuthMode.MULTI and principal_id:
+            return f"{principal_id}:{key}"
+        return key
+
+    def _find_dedupe_job(self, key: str, *, principal_id: str | None = None) -> RunJob | None:
+        key = self._scope_dedupe_key(key, principal_id)
         job_id = self._dedupe_index.get(key)
         if job_id:
             job = self._jobs.get(job_id)
@@ -301,6 +370,8 @@ class RunQueue:
         after: str = "",
         *,
         commit: str = "",
+        principal_id: str | None = None,
+        principal_kind: str | None = None,
     ) -> RunJob:
         if not self.allow_post:
             raise PermissionError("POST /api/runs is disabled (DIFFMAGIC_ALLOW_POST_RUNS=0)")
@@ -321,7 +392,7 @@ class RunQueue:
             before_sha = validate_sha("before", before_v)
             after_sha = validate_sha("after", after_v)
             key = dedupe_key(repo, before_sha, after_sha)
-            existing = self._find_dedupe_job(key)
+            existing = self._find_dedupe_job(key, principal_id=principal_id)
             if existing is not None:
                 return existing
 
@@ -351,11 +422,118 @@ class RunQueue:
             request_before=before_v,
             request_after=after_v,
             request_commit=commit_v,
+            principal_id=principal_id,
+            principal_kind=principal_kind,
         )
         with self._lock:
             self._jobs[job_id] = job
             self._persist(job)
-        self._wake.set()
+        self._notify()
+        self._ensure_worker()
+        return job
+
+    def upload_side_dir(self, upload_id: str, side: str) -> Path:
+        """Staged finalized tree under ``.uploads`` (validation only)."""
+        if side not in ("lhs", "rhs"):
+            raise ValueError("side must be lhs or rhs")
+        if not re.fullmatch(r"[0-9a-f]{24}", upload_id or ""):
+            raise ValueError("invalid upload id")
+        return self.data_root / ".uploads" / upload_id / "extracted" / side
+
+    @staticmethod
+    def run_input_dir(data_root: Path, run_id: str, side: str) -> Path:
+        if side not in ("lhs", "rhs"):
+            raise ValueError("side must be lhs or rhs")
+        return data_root / run_id / "inputs" / side
+
+    def find_upload_job(self, upload_id: str) -> RunJob | None:
+        with self._lock:
+            for job in self._jobs.values():
+                if job.source_kind == "upload" and job.upload_id == upload_id:
+                    return job
+        return None
+
+    def find_upload_job_public(self, upload_id: str) -> dict | None:
+        job = self.find_upload_job(upload_id)
+        if job is None:
+            return None
+        log_tail = read_log_tail(Path(job.log_path) if job.log_path else None)
+        return job.to_public(log_tail=log_tail)
+
+    def _promote_upload_inputs(self, job_id: str, lhs_src: Path, rhs_src: Path) -> tuple[Path, Path]:
+        """Copy validated staging trees into the run-owned input directory."""
+        lhs_dest = self.run_input_dir(self.data_root, job_id, "lhs")
+        rhs_dest = self.run_input_dir(self.data_root, job_id, "rhs")
+        if lhs_dest.is_dir() and rhs_dest.is_dir():
+            return lhs_dest, rhs_dest
+        lhs_dest.parent.mkdir(parents=True, exist_ok=True)
+        if lhs_dest.exists() or rhs_dest.exists():
+            raise ValueError("run input directory is already partially prepared")
+        shutil.copytree(lhs_src, lhs_dest)
+        shutil.copytree(rhs_src, rhs_dest)
+        return lhs_dest, rhs_dest
+
+    def enqueue_upload(
+        self,
+        upload_id: str,
+        source_id: str,
+        lhs_path: str,
+        rhs_path: str,
+        *,
+        principal_id: str | None = None,
+        principal_kind: str | None = None,
+    ) -> RunJob:
+        """Queue a run over finalized upload trees; no repo admission/SHA/dedupe."""
+        if not self.allow_post:
+            raise PermissionError("POST /api/runs is disabled (DIFFMAGIC_ALLOW_POST_RUNS=0)")
+        if not isinstance(source_id, str) or not source_id or len(source_id) > 128:
+            raise ValueError("invalid source id")
+        for side, given in (("lhs", lhs_path), ("rhs", rhs_path)):
+            expected = self.upload_side_dir(upload_id, side).resolve()
+            try:
+                actual = Path(given).resolve()
+            except (OSError, TypeError) as exc:
+                raise ValueError(f"invalid {side} path") from exc
+            if actual != expected or not actual.is_dir():
+                raise ValueError(f"{side} path is not the finalized upload tree")
+
+        # Idempotent finalize: one run per upload session, including after a crash
+        # between a successful enqueue and the session metadata write.
+        with self._lock:
+            for existing in self._jobs.values():
+                if existing.source_kind == "upload" and existing.upload_id == upload_id:
+                    return existing
+            active = sum(
+                1 for j in self._jobs.values() if j.status in ("queued", "resolving", "running")
+            )
+            if active >= self.max_queue_length:
+                raise OverflowError(
+                    f"Queue is full ({active} jobs, limit {self.max_queue_length}); try again later"
+                )
+
+        job_id = uuid.uuid4().hex[:12]
+        lhs_src = Path(lhs_path).resolve()
+        rhs_src = Path(rhs_path).resolve()
+        lhs_dest, rhs_dest = self._promote_upload_inputs(job_id, lhs_src, rhs_src)
+        job = RunJob(
+            id=job_id,
+            repo="",
+            before="",
+            after="",
+            status="queued",
+            created_at=time.time(),
+            log_path=str(self.jobs_dir / f"{job_id}.log"),
+            principal_id=principal_id,
+            principal_kind=principal_kind,
+            source_kind="upload",
+            upload_id=upload_id,
+            source_id=source_id,
+        )
+        with self._lock:
+            self._jobs[job_id] = job
+            self._persist(job)
+        _ = lhs_dest, rhs_dest
+        self._notify()
         self._ensure_worker()
         return job
 
@@ -380,10 +558,23 @@ class RunQueue:
                     out.append(job.to_public(log_tail=log_tail))
             return sorted(out, key=lambda item: item["created_at"])
 
+    def list_active_for_principal(self, principal_id: str) -> list[dict]:
+        with self._lock:
+            out = []
+            for job in self._jobs.values():
+                if trusted_anonymous_owner(self.data_root, job.id) != principal_id:
+                    continue
+                if job.status in ("queued", "resolving", "running"):
+                    log_tail = read_log_tail(Path(job.log_path) if job.log_path else None)
+                    out.append(job.to_public(log_tail=log_tail))
+            return sorted(out, key=lambda item: item["created_at"])
+
     def _worker_loop(self) -> None:
-        while True:
-            self._wake.wait(timeout=2.0)
-            self._wake.clear()
+        while not self._shutdown:
+            with self._wake:
+                self._wake.wait(timeout=2.0)
+            if self._shutdown:
+                break
             job = self._pick_next()
             if job is None:
                 continue
@@ -391,12 +582,15 @@ class RunQueue:
 
     def _pick_next(self) -> RunJob | None:
         with self._lock:
-            if any(j.status in ("running", "resolving") for j in self._jobs.values()):
+            active = sum(
+                1 for j in self._jobs.values() if j.status in ("running", "resolving")
+            )
+            if active >= self.max_parallel_runs:
                 return None
             for job in sorted(self._jobs.values(), key=lambda j: j.created_at):
                 if job.status == "queued":
                     job.started_at = time.time()
-                    if needs_async_resolution(
+                    if job.source_kind == "repository" and needs_async_resolution(
                         job.request_before, job.request_after, job.request_commit
                     ):
                         job.status = "resolving"
@@ -410,6 +604,12 @@ class RunQueue:
         out_dir = self.data_root / job.id
         log_path = Path(job.log_path) if job.log_path else self.jobs_dir / f"{job.id}.log"
         try:
+            if job.source_kind == "repository" and auth_mode(self.config) == AuthMode.MULTI:
+                try:
+                    admit_public_repository(job.repo, phase="execute")
+                except AdmissionError as exc:
+                    log_event("repository.admission.denied", phase="execute", reason=exc.reason)
+                    raise
             if job.status == "resolving":
                 try:
                     self._resolve_job_shas(job)
@@ -430,6 +630,13 @@ class RunQueue:
                 with self._lock:
                     job.status = "running"
                     self._persist(job)
+        except AdmissionError:
+            with self._lock:
+                job.status = "failed"
+                job.finished_at = time.time()
+                job.error = "Repository is not available for anonymous analysis"
+                self._persist(job)
+            return
         except Exception as exc:
             with self._lock:
                 job.status = "failed"
@@ -438,22 +645,54 @@ class RunQueue:
                 self._persist(job)
             return
 
+        if job.source_kind == "repository" and auth_mode(self.config) == AuthMode.MULTI:
+            try:
+                admit_public_repository(job.repo, phase="execute")
+            except AdmissionError as exc:
+                log_event("repository.admission.denied", phase="execute", reason=exc.reason)
+                with self._lock:
+                    job.status = "failed"
+                    job.finished_at = time.time()
+                    job.error = "Repository is not available for anonymous analysis"
+                    self._persist(job)
+                return
+
         out_dir.mkdir(parents=True, exist_ok=True)
-        env = os.environ.copy()
+        env = sanitized_git_environment(os.environ.copy(), mode=auth_mode(self.config).value)
+        env["DIFFMAGIC_AUTH_MODE"] = auth_mode(self.config).value
+        env["DIFFMAGIC_REPO_CACHE"] = str(self.config.repo_cache)
         if self.config.max_repo_bytes > 0:
             env["DIFFMAGIC_MAX_REPO_BYTES"] = str(self.config.max_repo_bytes)
-        cmd = [
-            self.diffmagic_bin,
-            "run",
-            job.repo,
-            job.before,
-            job.after,
-            "--out",
-            str(out_dir),
-        ]
+        if job.source_kind == "upload":
+            lhs = self.run_input_dir(self.data_root, job.id, "lhs")
+            rhs = self.run_input_dir(self.data_root, job.id, "rhs")
+            cmd = [
+                self.diffmagic_bin,
+                "run-upload",
+                "--lhs",
+                str(lhs),
+                "--rhs",
+                str(rhs),
+                "--out",
+                str(out_dir),
+                "--source-id",
+                str(job.source_id),
+            ]
+            log_line = f"\n--- diffmagic run-upload {job.source_id} ---\n"
+        else:
+            cmd = [
+                self.diffmagic_bin,
+                "run",
+                job.repo,
+                job.before,
+                job.after,
+                "--out",
+                str(out_dir),
+            ]
+            log_line = f"\n--- diffmagic run {job.repo} {job.before} -> {job.after} ---\n"
         try:
             with log_path.open("ab") as log_fp:
-                log_fp.write(f"\n--- diffmagic run {job.repo} {job.before} -> {job.after} ---\n".encode())
+                log_fp.write(log_line.encode())
                 log_fp.flush()
                 result = subprocess.run(
                     cmd,
@@ -471,21 +710,24 @@ class RunQueue:
                 job.finished_at = time.time()
                 job.artifact_name = artifact_name
                 if job.dedupe_key:
-                    self._dedupe_index[job.dedupe_key] = job.id
+                    scoped = self._scope_dedupe_key(job.dedupe_key, job.principal_id)
+                    self._dedupe_index[scoped] = job.id
                     self._save_dedupe_index()
                 self._persist(job)
-            protect = {
-                j.id
-                for j in self._jobs.values()
-                if j.status in ("queued", "resolving", "running")
-            }
-            apply_retention(
-                self.data_root,
-                max_runs=self.config.max_runs,
-                max_data_bytes=self.config.max_data_bytes,
-                max_run_age_sec=self.config.max_run_age_sec,
-                protect_ids=protect,
-            )
+            with self._lock:
+                protect = {
+                    j.id
+                    for j in self._jobs.values()
+                    if j.status in ("queued", "resolving", "running")
+                }
+            with self._retention_lock:
+                apply_retention(
+                    self.data_root,
+                    max_runs=self.config.max_runs,
+                    max_data_bytes=self.config.max_data_bytes,
+                    max_run_age_sec=self.config.max_run_age_sec,
+                    protect_ids=protect,
+                )
         except subprocess.TimeoutExpired:
             with self._lock:
                 job.status = "failed"
@@ -499,6 +741,7 @@ class RunQueue:
                 job.error = str(exc)
                 self._persist(job)
         finally:
+            self._notify()
             if self.on_complete:
                 try:
                     self.on_complete()

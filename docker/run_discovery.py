@@ -44,7 +44,7 @@ def discover_runs(data_root: Path) -> list[RunRef]:
         put(RunRef(zip_path.stem, zip_path=zip_path))
 
     for entry in sorted(data_root.iterdir()):
-        if not entry.is_dir() or entry.name == ".jobs":
+        if not entry.is_dir() or entry.name in (".jobs", ".uploads"):
             continue
         if (entry / "manifest.json").is_file():
             put(RunRef(entry.name, manifest_path=entry / "manifest.json", artifact_dir=entry))
