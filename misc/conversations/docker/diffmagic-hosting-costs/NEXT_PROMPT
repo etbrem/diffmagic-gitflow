@@ -1,0 +1,25 @@
+# Continue: validate Diffmagic hosting candidate
+
+**Repository:** `etbrem/diffmagic-gitflow`  
+**Branch:** `main`  
+**Workspace:** `misc/conversations/docker/diffmagic-hosting-costs/`
+
+## Bootstrap
+
+Read this workspace's README.md, PROGRESS.md and NEXT_PROMPT. Follow INDEX.md only for the task-specific reading path. Then inspect the current Compose file and operator guide.
+
+## Current position
+
+OVHcloud VPS-2 is the preferred initial candidate on advertised price/specification grounds: 4 vCores, 8 GB RAM, 75 GB NVMe, from $8.50/month before tax. This is not yet a performance-validated choice. AWS Lightsail's comparable 8 GB IPv4 plan is $44/month; AWS EC2 in Tel Aviv is a different, separately billed product and is more expensive for an always-on small host.
+
+## Task
+
+Verify current OVH VPS-2 orderability and total checkout cost for a suitable location. Confirm public IPv4 allocation, backup/restore details and renewal terms. Do not provision anything unless explicitly authorized.
+
+If provisioning is later approved, deploy the existing Compose application without redesigning it. Use an immutable GHCR image reference, persistent /data and /cache mounts, a reverse proxy with HTTPS, restricted administration access, non-zero retention limits, and set `DIFFMAGIC_MAX_PARALLEL_RUNS=1`.
+
+Before sizing is finalized, run a representative workload and record peak RAM, sustained CPU, disk growth and timings. Do not infer CPU/RAM sufficiency from nominal provider specifications alone.
+
+## Boundaries
+
+No engine or viewer changes, no distributed-worker architecture, no Kubernetes, no managed database/queue, and no cloud provisioning or billable benchmark without explicit approval.
