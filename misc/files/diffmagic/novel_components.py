@@ -2,6 +2,7 @@ import inspect
 import json
 import re
 from datetime import datetime
+from difflib import SequenceMatcher
 from functools import reduce
 from typing import Dict, Set, List
 import networkx as nx
@@ -411,8 +412,8 @@ def filter_novel_edges(json_path: str, diff_path: str):
             cleaned_components.append(cleaned)
     
     _trace(
-        f"filter_novel_edges END json_path={json_path!r} components={len(cleaned_components)} "
-        f"novel_ids={len(novel_unique_ids)}"
+        f"filter_novel_edges END cleaned_components={len(cleaned_components)} "
+        f"unique_id_to_info={len(unique_id_to_info)} novel_unique_ids={len(novel_unique_ids)}"
     )
     return cleaned_components, unique_id_to_info, parent_map, novel_unique_ids
 
@@ -553,11 +554,152 @@ def compute_node_reachability(components: List[List[dict]],
     return result_components
 
 
+def build_node_by_id(syntax_tree: dict) -> Dict[int, dict]:
+    """Build a mapping from uniqueId to the actual syntax tree node dict."""
+    nodes = {}
+
+    def traverse(node):
+        if isinstance(node, dict):
+            unique_id = node.get('uniqueId')
+            if unique_id is not None:
+                nodes[unique_id] = node
+            for child in node.get('children', []):
+                traverse(child)
+
+    for value in syntax_tree.values():
+        if isinstance(value, dict):
+            traverse(value)
+    return nodes
+
+
+def canonical_node_signature(node: dict):
+    """Return a hashable signature of a syntax subtree that ignores all
+    position/ID data but keeps the code structure and content."""
+    node_kind = node.get('node_kind')
+    if node_kind == 'atom':
+        return ('atom', node.get('nodeClass', ''), node.get('content', ''))
+    return (
+        'list',
+        node.get('nodeClass', ''),
+        node.get('open_content', ''),
+        node.get('close_content', ''),
+        tuple(canonical_node_signature(c)
+              for c in node.get('children', []) if isinstance(c, dict)),
+    )
+
+
+def component_code_signature(component_edges: list,
+                             parent_map: Dict[int, int],
+                             novel_ids: Set[int],
+                             node_by_id: Dict[int, dict]) -> tuple:
+    """Build an exact-code signature for a component.
+
+    Every edge endpoint is collapsed to its largest novel ancestor (the
+    changed code chunk), and each collapsed chunk is serialised by its
+    syntax subtree (content + structure, without positions or IDs).
+    """
+    cache = {}
+    roots = set()
+    for edge in component_edges:
+        for unique_id in (edge['fromUniqueId'], edge['toUniqueId']):
+            roots.add(find_largest_novel_ancestor(
+                unique_id, parent_map, novel_ids, cache))
+
+    signatures = []
+    for root in roots:
+        node = node_by_id.get(root)
+        if node is not None:
+            signatures.append(canonical_node_signature(node))
+    return tuple(sorted(signatures, key=repr))
+
+
+def find_move_components(lhs_results: tuple,
+                         rhs_results: tuple,
+                         unify_comps: list,
+                         lhs_tree: dict,
+                         rhs_tree: dict) -> list:
+    """Find deletion/addition component pairs with exactly the same code.
+
+    Only components not already merged into a rename are candidates. Returns
+    a list of (lhs_component_index, rhs_component_index) pairs. Matching is
+    one-to-one, so duplicated code pairs up in order.
+    """
+    lhs_components, _, lhs_parent_map, lhs_novel_ids = lhs_results
+    rhs_components, _, rhs_parent_map, rhs_novel_ids = rhs_results
+
+    lhs_count = len(lhs_components)
+    rhs_count = len(rhs_components)
+    if lhs_count == 0 or rhs_count == 0:
+        return []
+
+    parent = list(range(lhs_count + rhs_count))
+
+    def find(x):
+        if parent[x] != x:
+            parent[x] = find(parent[x])
+        return parent[x]
+
+    def union(x, y):
+        px, py = find(x), find(y)
+        if px != py:
+            parent[px] = py
+
+    # Map edge endpoint ids to component indices, then apply rename unions.
+    lhs_node_to_comp = {}
+    for idx, component in enumerate(lhs_components):
+        for edge in component:
+            lhs_node_to_comp[edge['fromUniqueId']] = idx
+            lhs_node_to_comp[edge['toUniqueId']] = idx
+    rhs_node_to_comp = {}
+    for idx, component in enumerate(rhs_components):
+        for edge in component:
+            rhs_node_to_comp[edge['fromUniqueId']] = idx + lhs_count
+            rhs_node_to_comp[edge['toUniqueId']] = idx + lhs_count
+
+    for rhs_id, lhs_id in unify_comps:
+        if rhs_id in rhs_node_to_comp and lhs_id in lhs_node_to_comp:
+            union(lhs_node_to_comp[lhs_id], rhs_node_to_comp[rhs_id])
+
+    roots_with_lhs = {find(i) for i in range(lhs_count)}
+    roots_with_rhs = {find(i) for i in range(lhs_count, lhs_count + rhs_count)}
+
+    lhs_node_by_id = build_node_by_id(lhs_tree)
+    rhs_node_by_id = build_node_by_id(rhs_tree)
+
+    deletions_by_signature = {}
+    for idx, component in enumerate(lhs_components):
+        if find(idx) in roots_with_rhs:
+            continue  # already part of a rename/move merge
+        signature = component_code_signature(
+            component, lhs_parent_map, lhs_novel_ids, lhs_node_by_id)
+        if signature:
+            deletions_by_signature.setdefault(signature, []).append(idx)
+
+    additions_by_signature = {}
+    for idx, component in enumerate(rhs_components):
+        if find(idx + lhs_count) in roots_with_lhs:
+            continue
+        signature = component_code_signature(
+            component, rhs_parent_map, rhs_novel_ids, rhs_node_by_id)
+        if signature:
+            additions_by_signature.setdefault(signature, []).append(idx)
+
+    move_pairs = []
+    for signature, lhs_indices in deletions_by_signature.items():
+        rhs_indices = additions_by_signature.get(signature)
+        if not rhs_indices:
+            continue
+        for lhs_idx, rhs_idx in zip(lhs_indices, rhs_indices):
+            move_pairs.append((lhs_idx, rhs_idx))
+    return move_pairs
+
+
 def create_diff_nodes(
         lhs_results: tuple,
         rhs_results: tuple,
         unify_comps: list,
-        output_path: str
+        output_path: str,
+        move_comps: list = None
 ):
     """
     Create a JSON file with nodes per component and their reachability counts.
@@ -622,6 +764,10 @@ def create_diff_nodes(
             rhs_comp_idx = rhs_node_to_comp[rhs_collapsed] + len(lhs_node_components)
             lhs_comp_idx = lhs_node_to_comp[lhs_collapsed]
             union(lhs_comp_idx, rhs_comp_idx)
+
+    # Merge matched move components (one deletion component + one addition component)
+    for lhs_idx, rhs_idx in (move_comps or []):
+        union(lhs_idx, rhs_idx + len(lhs_node_components))
     
     # Group components by their root
     merged_components = {}
@@ -649,31 +795,75 @@ def create_diff_nodes(
 
     with open(output_path, 'w') as f:
         json.dump(output, f, indent=2)
-
     _trace(f"create_diff_nodes END output_path={output_path!r} components={len(all_components)}")
+
+
+FALLBACK_COMPONENT_NAME = "Can't generate name"
+
+_NODE_INDEX_CACHE = {}
+
+
+def get_node_index(tree: dict) -> Dict[int, tuple]:
+    """Build and cache a map from uniqueId to (node, parent) for a syntax tree."""
+    key = id(tree)
+    cached = _NODE_INDEX_CACHE.get(key)
+    if cached is not None and cached[0] is tree:
+        return cached[1]
+    index = {}
+    if isinstance(tree, dict):
+        if 'nodeClass' in tree:
+            stack = [(tree, None)]
+        else:
+            stack = [(value, None) for value in tree.values() if isinstance(value, dict)]
+        while stack:
+            node, parent = stack.pop()
+            unique_id = node.get('uniqueId')
+            if unique_id is not None and unique_id not in index:
+                index[unique_id] = (node, parent)
+            for child in node.get('children', []):
+                if isinstance(child, dict):
+                    stack.append((child, node))
+    _NODE_INDEX_CACHE[key] = (tree, index)
+    return index
+
+
+def find_id(tree: dict, id: int) -> tuple:
+    """Find a node and its parent by uniqueId. Iterative, so deep trees are safe."""
+    return get_node_index(tree).get(id, (None, None))
 
 
 def get_node_content(node: dict) -> str:
     """Extract display content from a syntax node.
     SimpleName nodes have 'content'; QualifiedName nodes are lists whose
     content must be reconstructed by joining their leaf SimpleName children."""
+    if not isinstance(node, dict):
+        return ''
     if 'content' in node:
-        return node['content']
+        content = node['content']
+        return content if isinstance(content, str) else ''
     # QualifiedName (or other list nodes): recursively collect leaf content
     parts = []
     for child in node.get('children', []):
         if isinstance(child, dict):
-            parts.append(get_node_content(child))
-    return '.'.join(parts) if parts else node.get('open_content', '')
+            part = get_node_content(child)
+            if part:
+                parts.append(part)
+    if parts:
+        return '.'.join(parts)
+    open_content = node.get('open_content', '')
+    return open_content if isinstance(open_content, str) else ''
 
 
 def generate_rename_name(
         lhs_node: dict, lhs_parent: dict, lhs_tree: dict,
         rhs_node: dict, rhs_parent: dict, rhs_tree: dict) -> str:
-    parent_class = lhs_parent['nodeClass']
-    assert(lhs_node['nodeClass'] == 'SimpleName' and rhs_node['nodeClass'] == 'SimpleName')
+    if not lhs_node or not rhs_node:
+        return ''
     lhs_name = get_node_content(lhs_node)
     rhs_name = get_node_content(rhs_node)
+    if not lhs_name and not rhs_name:
+        return ''
+    parent_class = lhs_parent.get('nodeClass', '') if lhs_parent else ''
     if parent_class == 'TypeDeclaration':
         renamed_kind = 'type'
     elif parent_class == 'VariableDeclarationFragment':
@@ -683,120 +873,153 @@ def generate_rename_name(
     elif parent_class == 'MethodDeclaration':
         renamed_kind = 'method'
     else:
-        assert False, parent_class
+        renamed_kind = 'name'
     base_name = f"{renamed_kind} renamed from {lhs_name} to {rhs_name}"
     # Walk up ancestors to find enclosing method or class
     current_node = lhs_parent
     while current_node:
-        _, ancestor = find_id(lhs_tree, current_node['uniqueId'])
+        _, ancestor = find_id(lhs_tree, current_node.get('uniqueId'))
         if ancestor is None:
             break
-        if ancestor['nodeClass'] == 'MethodDeclaration':
-            method_name = get_node_content(ancestor['children'][0])
-            base_name += f' in {method_name}'
+        if ancestor.get('nodeClass') == 'MethodDeclaration':
+            children = [c for c in ancestor.get('children', []) if isinstance(c, dict)]
+            method_name = get_node_content(children[0]) if children else ''
+            if method_name:
+                base_name += f' in {method_name}'
             break
-        if ancestor['nodeClass'] in ('TypeDeclaration', 'EnumDeclaration', 'AnnotationTypeDeclaration',
-                                     'RecordDeclaration', 'AnonymousClassDeclaration'):
-            if ancestor['nodeClass'] != 'AnonymousClassDeclaration' and ancestor.get('children'):
-                class_name = get_node_content(ancestor['children'][0])
-                base_name += f' in {class_name}'
+        if ancestor.get('nodeClass') in ('TypeDeclaration', 'EnumDeclaration', 'AnnotationTypeDeclaration',
+                                         'RecordDeclaration', 'AnonymousClassDeclaration'):
+            if ancestor.get('nodeClass') != 'AnonymousClassDeclaration':
+                children = [c for c in ancestor.get('children', []) if isinstance(c, dict)]
+                class_name = get_node_content(children[0]) if children else ''
+                if class_name:
+                    base_name += f' in {class_name}'
             break
         current_node = ancestor
     return base_name
+
 
 def find_descendant(node: dict, node_class: str) -> dict | None:
     """Find the first descendant node with the given nodeClass (depth-first)."""
     if node.get('nodeClass') == node_class:
         return node
     for child in node.get('children', []):
-        result = find_descendant(child, node_class)
-        if result is not None:
-            return result
+        if isinstance(child, dict):
+            result = find_descendant(child, node_class)
+            if result is not None:
+                return result
     return None
 
 
-def generate_addrem_name(node: dict, add: bool, tree: dict) -> str:
-    action = 'added' if add else 'removed'
-    node_class = node['nodeClass']
+TYPE_NODE_CLASSES = ('PrimitiveType', 'SimpleType', 'ArrayType', 'ParameterizedType', 'QualifiedType',
+                     'WildcardType', 'UnionType', 'IntersectionType', 'NameQualifiedType')
+TYPE_DECLARATION_CLASSES = ('TypeDeclaration', 'EnumDeclaration', 'AnnotationTypeDeclaration',
+                            'RecordDeclaration', 'AnonymousClassDeclaration')
+
+
+def get_declaration_name_node(node: dict) -> dict | None:
+    """Best-effort lookup of the name node of a declaration."""
+    node_class = node.get('nodeClass', '')
+    children = [c for c in node.get('children', []) if isinstance(c, dict)]
+    if node_class == 'MethodDeclaration':
+        for child in children:
+            if child.get('nodeClass') in ('SimpleName', 'QualifiedName'):
+                return child
+    elif node_class in ('VariableDeclarationStatement', 'FieldDeclaration'):
+        vdf = find_descendant(node, 'VariableDeclarationFragment')
+        if vdf is not None:
+            vdf_children = [c for c in vdf.get('children', []) if isinstance(c, dict)]
+            if vdf_children:
+                return vdf_children[0]
+    elif node_class in ('SingleVariableDeclaration', 'TypeParameter', 'ImportDeclaration'):
+        if children:
+            return children[0]
+    return None
+
+
+def generate_addrem_name(node: dict, add: bool, tree: dict, action: str = None,
+                         include_location: bool = True, _visited: set = None) -> str:
+    if action is None:
+        action = 'added' if add else 'removed'
+    if not isinstance(node, dict):
+        return ''
+    if _visited is None:
+        _visited = set()
+    unique_id = node.get('uniqueId')
+    if unique_id is not None:
+        if unique_id in _visited:
+            return ''
+        _visited.add(unique_id)
+    node_class = node.get('nodeClass', '')
     if node_class == 'VariableDeclarationStatement':
         added_kind = 'variable'
-        name_loc = node['children'][1]['children'][0]['children'][0]
+        name_loc = get_declaration_name_node(node)
     elif node_class == 'MethodDeclaration':
         added_kind = 'method'
-        name_loc = node['children'][0]
-    elif node_class in ('PrimitiveType', 'SimpleType', 'ArrayType', 'ParameterizedType', 'QualifiedType', 'WildcardType', 'UnionType', 'IntersectionType', 'NameQualifiedType'): #TODO kill me
-        added_kind = ''
-        _, parent = find_id(tree, node['uniqueId'])
-        assert parent is not None, f"Type node {node.get('uniqueId')} has no parent"
-        if parent['nodeClass'] == 'VariableDeclarationStatement':
-            name_loc = parent['children'][1]['children'][0]['children'][0]
-        elif parent['nodeClass'] == 'FieldDeclaration':
-            # FieldDeclaration: find VariableDeclarationFragment (may be nested under Structural)
-            vdf = find_descendant(parent, 'VariableDeclarationFragment')
-            assert vdf is not None, f'No VariableDeclarationFragment found in FieldDeclaration {parent.get("uniqueId")}'
-            name_loc = vdf['children'][0]
-        elif parent['nodeClass'] == 'SingleVariableDeclaration':
-            name_loc = parent['children'][0]
-        else:
-            # Delegate upward for any other parent (e.g. nested inside another type node)
-            return generate_addrem_name(parent, add, tree)
+        name_loc = get_declaration_name_node(node)
+    elif node_class in TYPE_NODE_CLASSES:
+        # A type node is not a declaration by itself. Use its parent declaration.
+        _, parent = find_id(tree, unique_id)
+        if parent is None:
+            return ''
+        return generate_addrem_name(parent, add, tree, action, include_location, _visited)
     elif node_class == 'FieldDeclaration':
         added_kind = 'field'
-        # Find VariableDeclarationFragment (may be nested under Structural after modifier additions)
-        vdf = find_descendant(node, 'VariableDeclarationFragment')
-        assert vdf is not None, f'No VariableDeclarationFragment found in FieldDeclaration {node.get("uniqueId")}'
-        name_loc = vdf['children'][0]
+        name_loc = get_declaration_name_node(node)
     elif node_class == 'SingleVariableDeclaration':
         added_kind = 'parameter'
-        name_loc = node['children'][0]
+        name_loc = get_declaration_name_node(node)
     elif node_class == 'TypeParameter':
         added_kind = 'type parameter'
-        name_loc = node['children'][0]
-        tree = rhs_tree if add else lhs_tree
-        _, tp_parent = find_id(tree, node['uniqueId'])
-        if tp_parent and tp_parent['nodeClass'] == 'Structural':
-            _, tp_grandparent = find_id(tree, tp_parent['uniqueId'])
-            if tp_grandparent and tp_grandparent['nodeClass'] in ('TypeDeclaration', 'MethodDeclaration'):
-                owner_name = get_node_content(tp_grandparent['children'][0])
-                assert name_loc['nodeClass'] == 'SimpleName'
-                return f'{added_kind} {get_node_content(name_loc)} {action} in {owner_name}'
+        name_loc = get_declaration_name_node(node)
     elif node_class == 'ImportDeclaration':
         added_kind = 'import'
-        name_loc = node['children'][0]
+        name_loc = get_declaration_name_node(node)
     elif node_class in ('SimpleName', 'Structural'):
-        # Type-name SimpleName or transparent Structural wrapper — delegate to parent.
-        _, parent = find_id(tree, node['uniqueId'])
-        assert parent is not None, f"SimpleName sink {node.get('uniqueId')} has no parent in tree"
-        return generate_addrem_name(parent, add, tree)
-    else:
-        # Unknown / expression-level node — walk up to the nearest recognizable declaration.
-        _, parent = find_id(tree, node['uniqueId'])
+        # Type-name SimpleName or transparent Structural wrapper - delegate to parent.
+        _, parent = find_id(tree, unique_id)
         if parent is None:
-            # Reached the tree root (e.g. CompilationUnit) without a recognizable declaration
-            content = node.get('content', node_class)
-            return f'{content} {action}'
-        return generate_addrem_name(parent, add, tree)
-    assert name_loc['nodeClass'] == 'SimpleName' or name_loc['nodeClass'] == 'QualifiedName' #TODO, fix
-    base_name = f'{added_kind} {get_node_content(name_loc)} {action}'
+            return ''
+        return generate_addrem_name(parent, add, tree, action, include_location, _visited)
+    else:
+        # Unknown / expression-level node - walk up to the nearest recognizable declaration.
+        _, parent = find_id(tree, unique_id)
+        if parent is None:
+            content = get_node_content(node)
+            return f'{content} {action}' if content else ''
+        return generate_addrem_name(parent, add, tree, action, include_location, _visited)
+
+    if not isinstance(name_loc, dict):
+        return ''
+    name_text = get_node_content(name_loc)
+    if not name_text:
+        return ''
+    base_name = f'{added_kind} {name_text} {action}'
     # Find enclosing method or class by walking up ancestors
-    current_node = node
-    while current_node:
-        _, ancestor = find_id(tree, current_node['uniqueId'])
-        if ancestor is None:
-            break
-        if ancestor['nodeClass'] == 'MethodDeclaration':
-            method_name = get_node_content(ancestor['children'][0])
-            base_name += f' in {method_name}'
-            break
-        if ancestor['nodeClass'] in ('TypeDeclaration', 'EnumDeclaration', 'AnnotationTypeDeclaration',
-                                     'RecordDeclaration', 'AnonymousClassDeclaration'):
-            # children[0] is the SimpleName for named types; AnonymousClassDeclaration has no name
-            if ancestor['nodeClass'] != 'AnonymousClassDeclaration' and ancestor.get('children'):
-                class_name = get_node_content(ancestor['children'][0])
-                base_name += f' in {class_name}'
-            break
-        current_node = ancestor
+    if include_location:
+        current_node = node
+        while current_node:
+            _, ancestor = find_id(tree, current_node.get('uniqueId'))
+            if ancestor is None:
+                break
+            ancestor_class = ancestor.get('nodeClass', '')
+            if ancestor_class == 'MethodDeclaration':
+                children = [c for c in ancestor.get('children', []) if isinstance(c, dict)]
+                method_name = get_node_content(children[0]) if children else ''
+                if method_name:
+                    base_name += f' in {method_name}'
+                break
+            if ancestor_class in TYPE_DECLARATION_CLASSES:
+                # children[0] is the SimpleName for named types; AnonymousClassDeclaration has no name
+                if ancestor_class != 'AnonymousClassDeclaration':
+                    children = [c for c in ancestor.get('children', []) if isinstance(c, dict)]
+                    class_name = get_node_content(children[0]) if children else ''
+                    if class_name:
+                        base_name += f' in {class_name}'
+                break
+            current_node = ancestor
     return base_name
+
 
 def get_top_reachability_node_id(edges: List[dict], parent_map: Dict[int, int],
                                 novel_ids: Set[int], cache: Dict[int, int]) -> int | None:
@@ -821,7 +1044,8 @@ def create_diff_components(
     unify_comps: list,
     lhs_tree: dict,
     rhs_tree: dict,
-    output_path: str
+    output_path: str,
+    move_comps: list = None
 ):
     """
     Create the final diff_components JSON with LHS (Removal) and RHS (Addition) changes.
@@ -874,6 +1098,17 @@ def create_diff_components(
             rhs_comp_idx = rhs_node_to_comp[rhs_id] + len(lhs_components_json)
             lhs_comp_idx = lhs_node_to_comp[lhs_id]
             union(lhs_comp_idx, rhs_comp_idx)
+
+    # Merge matched move components (one deletion component + one addition component)
+    for lhs_idx, rhs_idx in (move_comps or []):
+        union(lhs_idx, rhs_idx + len(lhs_components_json))
+
+    move_roots = set()
+    for lhs_idx, rhs_idx in (move_comps or []):
+        lhs_root = find(lhs_idx)
+        rhs_root = find(rhs_idx + len(lhs_components_json))
+        if lhs_root == rhs_root:
+            move_roots.add(lhs_root)
     
     # Group components by their root
     merged_components = {}
@@ -890,7 +1125,7 @@ def create_diff_components(
     final_components = []
     component_id = 1
     
-    for comp_data in merged_components.values():
+    for root, comp_data in merged_components.items():
         component_changes = []
         
         # Add all LHS edges as removals
@@ -909,7 +1144,7 @@ def create_diff_components(
 
         def get_kind() -> str:
             if comp_data['lhs'] and comp_data['rhs']:
-                return 'rename'
+                return 'move' if root in move_roots else 'rename'
             elif comp_data['lhs']:
                 return 'delete'
             else:
@@ -927,29 +1162,60 @@ def create_diff_components(
             component_kind = get_kind()
             tos = {c['to']['java_id'] for c in component_changes}
             reachability_cache = {}
-            if component_kind == 'rename':
-                sinks_matched = list(filter(lambda sinks: sinks[0] in tos or sinks[1] in tos, unify_comps))
-                if sinks_matched:
-                    rhs_sink, lhs_sink = sinks_matched[0]
-                    rhs_node, rhs_parent = find_id(rhs_tree, rhs_sink)
-                    lhs_node, lhs_parent = find_id(lhs_tree, lhs_sink)
-                    name = generate_rename_name(lhs_node, lhs_parent, lhs_tree, rhs_node, rhs_parent, rhs_tree)
+            name = ''
+            try:
+                if component_kind == 'rename':
+                    sinks_matched = list(filter(lambda sinks: sinks[0] in tos or sinks[1] in tos, unify_comps))
+                    if sinks_matched:
+                        rhs_sink, lhs_sink = sinks_matched[0]
+                        rhs_node, rhs_parent = find_id(rhs_tree, rhs_sink)
+                        lhs_node, lhs_parent = find_id(lhs_tree, lhs_sink)
+                        name = generate_rename_name(lhs_node, lhs_parent, lhs_tree, rhs_node, rhs_parent, rhs_tree)
+                    else:
+                        name = ''
+                elif component_kind == 'add':
+                    rhs_edges = [c for c in component_changes if c['kind'] == 'Addition']
+                    top_id = get_top_reachability_node_id(rhs_edges, rhs_parent_map, rhs_novel_ids, reachability_cache)
+                    rhs_node, _ = find_id(rhs_tree, top_id) if top_id is not None else (None, None)
+                    name = generate_addrem_name(rhs_node, True, rhs_tree) if rhs_node else ''
+                elif component_kind == 'delete':
+                    lhs_edges = [c for c in component_changes if c['kind'] == 'Removal']
+                    top_id = get_top_reachability_node_id(lhs_edges, lhs_parent_map, lhs_novel_ids, reachability_cache)
+                    lhs_node, _ = find_id(lhs_tree, top_id) if top_id is not None else (None, None)
+                    name = generate_addrem_name(lhs_node, False, lhs_tree) if lhs_node else ''
+                elif component_kind == 'move':
+                    lhs_edges = [c for c in component_changes if c['kind'] == 'Removal']
+                    rhs_edges = [c for c in component_changes if c['kind'] == 'Addition']
+                    top_id = get_top_reachability_node_id(rhs_edges, rhs_parent_map, rhs_novel_ids, reachability_cache)
+                    rhs_node, _ = find_id(rhs_tree, top_id) if top_id is not None else (None, None)
+                    source_files = {c['from'].get('file') for c in lhs_edges} - {None, 'Unknown', ''}
+                    target_files = {c['from'].get('file') for c in rhs_edges} - {None, 'Unknown', ''}
+                    source_file = next(iter(source_files)) if len(source_files) == 1 else None
+                    target_file = next(iter(target_files)) if len(target_files) == 1 else None
+                    if source_file and target_file and source_file != target_file:
+                        if source_file.endswith('.java'):
+                            source_file = source_file[:-5]
+                        if target_file.endswith('.java'):
+                            target_file = target_file[:-5]
+                        name = generate_addrem_name(
+                            rhs_node, True, rhs_tree,
+                            action=f'moved from {source_file} to {target_file}',
+                            include_location=False) if rhs_node else ''
+                    else:
+                        name = generate_addrem_name(rhs_node, True, rhs_tree, action='moved') if rhs_node else ''
                 else:
-                    name = ''
-            elif component_kind == 'add':
-                rhs_edges = [c for c in component_changes if c['kind'] == 'Addition']
-                top_id = get_top_reachability_node_id(rhs_edges, rhs_parent_map, rhs_novel_ids, reachability_cache)
-                rhs_node, _ = find_id(rhs_tree, top_id) if top_id is not None else (None, None)
-                name = generate_addrem_name(rhs_node, True, rhs_tree) if rhs_node else ''
-            elif component_kind == 'delete':
-                lhs_edges = [c for c in component_changes if c['kind'] == 'Removal']
-                top_id = get_top_reachability_node_id(lhs_edges, lhs_parent_map, lhs_novel_ids, reachability_cache)
-                lhs_node, _ = find_id(lhs_tree, top_id) if top_id is not None else (None, None)
-                name = generate_addrem_name(lhs_node, False, lhs_tree) if lhs_node else ''
-            else:
-                raise Exception()
+                    raise Exception()
 
-            final_component_name = name[0].upper() + name[1:] if name else ''
+            except Exception as exc:
+                print(f"Warning: could not generate name for component {component_id}: {exc}")
+                name = ''
+
+            used_fallback = not name
+            if used_fallback:
+                print(f"Warning: can't generate name for component {component_id} ({component_kind}); using fallback")
+                name = FALLBACK_COMPONENT_NAME
+
+            final_component_name = name[0].upper() + name[1:] if name else FALLBACK_COMPONENT_NAME
 
             # If all edges belong to a single file, append "in file X" to disambiguate
             all_files = set()
@@ -1006,11 +1272,11 @@ if __name__ == "__main__":
     # Process LHS and RHS
     lhs_results = filter_novel_edges(lhs_json_path, diff_path)
     rhs_results = filter_novel_edges(rhs_json_path, diff_path)
-    #!!!
+
     novels = parse_diff_file_novels(diff_path)
-    #!!!
+
     pairs = parse_diff_file_unchangeds(diff_path)
-    #!!!
+
 
 
 
@@ -1018,25 +1284,6 @@ if __name__ == "__main__":
         lhs_tree = json.load(f)['syntax']
     with open(rhs_json_path, 'r') as f:
         rhs_tree = json.load(f)['syntax']
-
-    def find_id(tree: dict, id: int) -> (dict | None, dict | None):
-        def find_id_internal(tree: dict, parent: dict) -> (dict | None, dict | None):
-            if tree['uniqueId'] == id:
-                return (tree, parent)
-            else:
-                if 'children' not in tree:
-                    return (None, None)
-                for child in tree['children']:
-                    (node,parent) = find_id_internal(child,tree)
-                    if node:
-                        return (node, parent)
-                return (None, None)
-
-        for cu in tree.values():
-            (node,parent) = find_id_internal(cu, None)
-            if node:
-                return (node, parent)
-        return (None, None)
 
     def get_sinks(component: List[dict]) -> set[int]:
         froms = set(e['fromUniqueId'] for e in component)
@@ -1047,30 +1294,27 @@ if __name__ == "__main__":
     def get_matches(first: list[dict],second: list[dict], matches:dict[int,int]) -> list[(int,int)]:
         '''
         Match two lists with a matching dict `matches`,
-        :returns: the indices that match in each list
+        :returns: the alignment anchors (index pairs) in each list
         '''
-        fidx = 0
-        sidx = 0
-        res = []
-        while fidx < len(first) and sidx < len(second):
-            if first[fidx]['uniqueId'] in matches:
-                if second[sidx]['uniqueId'] == matches[first[fidx]['uniqueId']]:
-                    res.append((fidx,sidx))
-                    fidx += 1
+        # Align children by the order-preserving longest common subsequence of
+        # matched ids. The previous two-pointer walk asserted that a second
+        # child matching a later first child was impossible, which crashes on
+        # valid trees whose matched children are not in the same relative order.
+        first_keys = [('m', matches[c['uniqueId']]) if c['uniqueId'] in matches else ('first', i)
+                      for i, c in enumerate(first)]
+        second_keys = [('m', c['uniqueId']) if c['uniqueId'] in matches else ('second', i)
+                       for i, c in enumerate(second)]
+        blocks = SequenceMatcher(None, first_keys, second_keys, autojunk=False).get_matching_blocks()
+        matched = [(block.a + i, block.b + i)
+                   for block in blocks if block.size
+                   for i in range(block.size)]
+        return [(-1,-1)] + matched + [(len(first),len(second))]
 
-                else:
-                    assert second[sidx]['uniqueId'] not in matches
-                sidx += 1
-            else:
-                fidx += 1
-        return [(-1,-1)] + res + [(len(first),len(second))]
 
-    #!!!
     _trace("rhs_all_sinks / lhs_all_sinks START")
     rhs_all_sinks = reduce(lambda s1,s2: s1.union(s2), (get_sinks(c) for c in rhs_results[0]), set())
     lhs_all_sinks = reduce(lambda s1,s2: s1.union(s2), (get_sinks(c) for c in lhs_results[0]), set())
     _trace(f"rhs_all_sinks / lhs_all_sinks END rhs={len(rhs_all_sinks)} lhs={len(lhs_all_sinks)}")
-    #!!!
     _trace("unify_comps loop START")
     unify_comps = []
     # We're looking for symmetrical things so you can only do it on one side and not the other, right?
@@ -1087,24 +1331,32 @@ if __name__ == "__main__":
             if parent and parent['uniqueId'] in pairs:
                 parent_match_id = pairs[parent['uniqueId']]
                 (parent_match,_) = find_id(lhs_tree,parent_match_id)
-                alignments = get_matches(parent['children'],parent_match['children'],pairs)
+                if parent_match is None:
+                    _trace(f"unify_comps skip sink={sink_id}: paired parent {parent_match_id} not found in lhs tree")
+                    continue
+                parent_children = parent.get('children', [])
+                match_children = parent_match.get('children', [])
+                alignments = get_matches(parent_children, match_children, pairs)
                 for (start,end) in zip(alignments, alignments[1:]):
-                    range_this = (n['uniqueId'] for n in  parent['children'][start[0]+1:end[0]] if n['uniqueId'] in rhs_all_sinks)
-                    range_match = (n['uniqueId'] for n in parent_match['children'][start[1]+1:end[1]] if n['uniqueId'] in lhs_all_sinks)
+                    range_this = (n['uniqueId'] for n in parent_children[start[0]+1:end[0]] if n['uniqueId'] in rhs_all_sinks)
+                    range_match = (n['uniqueId'] for n in match_children[start[1]+1:end[1]] if n['uniqueId'] in lhs_all_sinks)
                     unify_comps.extend(zip(range_this,range_match))
+
     _trace(f"unify_comps loop END pairs={len(unify_comps)}")
-    #!!!
     _trace("unmatched_sinks START")
     unmatched_sinks = set()
     unmatched_sinks.update(filter(lambda s: s not in [c[1] for c in unify_comps], lhs_all_sinks))
     unmatched_sinks.update(filter(lambda s: s not in [c[0] for c in unify_comps], rhs_all_sinks))
+
     _trace(f"unmatched_sinks END count={len(unmatched_sinks)}")
-    #!!!
+    # Find deletion/addition component pairs with exactly the same code (moves)
+    move_comps = find_move_components(lhs_results, rhs_results, unify_comps, lhs_tree, rhs_tree)
+
     # Create diff_components.json with merged components based on unify_comps
-    create_diff_components(lhs_results, rhs_results, unify_comps, lhs_tree, rhs_tree, diff_components_path)
-    #!!!
+    create_diff_components(lhs_results, rhs_results, unify_comps, lhs_tree, rhs_tree,
+                           diff_components_path, move_comps=move_comps)
+
     # Create diff_nodes.json with node reachability counts per merged component
-    create_diff_nodes(lhs_results, rhs_results, unify_comps, diff_nodes_path)
-    #!!!
+    create_diff_nodes(lhs_results, rhs_results, unify_comps, diff_nodes_path,
+                      move_comps=move_comps)
     _trace('__main__ block END')
-    _trace('after __main__ body')
