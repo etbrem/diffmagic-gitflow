@@ -35,7 +35,7 @@ This is a **provider shortlist, not a final performance verdict**. OVH vCores an
 - [EVIDENCE.md](EVIDENCE.md) — source snapshot, workload evidence and limitations.
 - Existing Docker implementation notes: [docker/README.md](../../../../docker/README.md) and [docker-compose.yml](../../../../docker-compose.yml).
 - Existing Docker workspace: [../diffmagic-docker/README.md](../diffmagic-docker/README.md).
-- Workspace rules: [../../playbooks/conversations.md](../../playbooks/conversations.md).
+- Workspace rules: [../../../playbooks/conversations.md](../../playbooks/conversations.md).
 
 ## Status
 
