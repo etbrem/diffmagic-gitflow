@@ -4,7 +4,7 @@
 
 ## Completed
 
-- [x] Read and follow [misc/playbooks/conversations.md](../../../../playbooks/conversations.md).
+- [x] Read and follow [misc/playbooks/conversations.md](../../../../../../playbooks/conversations.md).
 - [x] Inspected current Compose configuration and Docker operator guide.
 - [x] Compared OVHcloud VPS-1 through VPS-4 with AWS Lightsail IPv4 bundles.
 - [x] Separated AWS Lightsail bundled pricing from EC2 compute + EBS + public IPv4 pricing.
