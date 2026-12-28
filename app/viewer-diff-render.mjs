@@ -1,4 +1,4 @@
-import { classifyDiffLine, lineNumberForSide, lineSide } from './viewer-semantics.mjs';
+import { classifyDiffLine, lineNumberForSide, lineSide, normalizeSide } from './viewer-semantics.mjs';
 import { CONTEXT_STEP, contextRegionId, contextToggleId } from './viewer-context.mjs';
 import { el } from './viewer-dom.mjs';
 import { highlightCode, languageForPath } from './viewer-highlight.mjs';
@@ -108,6 +108,30 @@ function diffRowClass(line, mode, ctx, file) {
   ].join(' ');
 }
 
+function matchesJumpTarget(file, line, ctx, paneSide = null) {
+  if (!ctx.jumpLine) return false;
+  if (ctx.jumpFile && file.path !== ctx.jumpFile) return false;
+  const side = normalizeSide(ctx.jumpSide);
+  if (paneSide) {
+    if (side && side !== paneSide) return false;
+    const num = lineNumberForSide(line, side || paneSide);
+    return num != null && num === ctx.jumpLine;
+  }
+  if (side) {
+    const num = lineNumberForSide(line, side);
+    if (num != null) return num === ctx.jumpLine;
+  }
+  return line.oldLineNumber === ctx.jumpLine || line.newLineNumber === ctx.jumpLine;
+}
+
+function markJumpRow(row, file, ctx) {
+  row.classList.add('diff-jump-target');
+  const seq = (ctx.jumpIdSeq || 0) + 1;
+  ctx.jumpIdSeq = seq;
+  const base = `line-${file.path.replace(/\//g, '_')}-${ctx.jumpLine}`;
+  row.id = seq === 1 ? base : `${base}-${seq}`;
+}
+
 function renderUnifiedLines(file, lines, mode, ctx, hljs, language, wrapLines) {
   const fragment = typeof document.createDocumentFragment === 'function'
     ? document.createDocumentFragment()
@@ -117,9 +141,8 @@ function renderUnifiedLines(file, lines, mode, ctx, hljs, language, wrapLines) {
     if (row.dataset) row.dataset.file = file.path;
     const oldNo = line.oldLineNumber == null ? '' : line.oldLineNumber;
     const newNo = line.newLineNumber == null ? '' : line.newLineNumber;
-    if (ctx.jumpLine && (oldNo === ctx.jumpLine || newNo === ctx.jumpLine)) {
-      row.classList.add('diff-jump-target');
-      row.id = `line-${file.path.replace(/\//g, '_')}-${ctx.jumpLine}`;
+    if (matchesJumpTarget(file, line, ctx)) {
+      markJumpRow(row, file, ctx);
     }
     row.append(
       el('span', 'diff-number', oldNo),
@@ -140,9 +163,8 @@ function renderSideLineCell(line, side, file, mode, ctx, hljs, language, wrapLin
   const row = el('div', diffRowClass(line, mode, ctx, file));
   if (row.dataset) row.dataset.file = file.path;
   const num = sideLineNumber(line, side);
-  if (ctx.jumpLine && (line.oldLineNumber === ctx.jumpLine || line.newLineNumber === ctx.jumpLine)) {
-    row.classList.add('diff-jump-target');
-    row.id = `line-${file.path.replace(/\//g, '_')}-${ctx.jumpLine}`;
+  if (matchesJumpTarget(file, line, ctx, side === 'left' ? 'before' : 'after')) {
+    markJumpRow(row, file, ctx);
   }
   row.append(el('span', 'diff-number', num ?? ''), makeDiffCodeCell(line.text ?? '', hljs, language, wrapLines));
   return row;

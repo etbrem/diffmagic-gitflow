@@ -145,13 +145,15 @@ export function panelsFromUrlParam(value) {
 
 function parseUrlState() {
   if (typeof location === 'undefined') {
-    return { component: 'all', file: '', line: null, view: 'unified', q: '', panels: null };
+    return { component: 'all', file: '', line: null, jumpFile: '', jumpSide: '', view: 'unified', q: '', panels: null };
   }
   const params = new URLSearchParams(location.search);
   return {
     component: params.get('component') || 'all',
     file: params.get('file') || '',
     line: params.get('line') ? Number(params.get('line')) : null,
+    jumpFile: params.get('jumpFile') || '',
+    jumpSide: params.get('jumpSide') || '',
     view: params.get('view') === 'split' ? 'split' : 'unified',
     q: params.get('q') || '',
     panels: panelsFromUrlParam(params.get('panels') || '')
@@ -168,6 +170,10 @@ function pushUrlState(state, runId) {
   else params.delete('file');
   if (state.line) params.set('line', String(state.line));
   else params.delete('line');
+  if (state.jumpFile) params.set('jumpFile', state.jumpFile);
+  else params.delete('jumpFile');
+  if (state.jumpSide) params.set('jumpSide', state.jumpSide);
+  else params.delete('jumpSide');
   if (state.view === 'split') params.set('view', 'split');
   else params.delete('view');
   if (state.q) params.set('q', state.q);
@@ -187,6 +193,9 @@ export function createReportRenderer({ reportEl, getContext, sourceCache, client
   /** The filter input is reused across repaints so typing keeps focus. */
   let filterInput = null;
   let jumpLine = null;
+  /** File + side of the selected location so the jump lands in the right file. */
+  let jumpFile = '';
+  let jumpSide = '';
   let collapsedFiles = new Set();
   /** Revealed context per `${file}\0${hunkIndex}\0${direction}`; cleared on selection change. */
   let expandedContext = new Map();
@@ -274,6 +283,18 @@ export function createReportRenderer({ reportEl, getContext, sourceCache, client
 
   function markJumpScrollPending() {
     pendingJumpScroll = true;
+  }
+
+  function setJumpTarget(location) {
+    jumpFile = location?.file || '';
+    jumpSide = location?.side || '';
+    jumpLine = location?.startLine ?? null;
+  }
+
+  function clearJumpTarget() {
+    jumpLine = null;
+    jumpFile = '';
+    jumpSide = '';
   }
 
   function contextKey(path, hunkIndex, direction) {
@@ -445,7 +466,7 @@ export function createReportRenderer({ reportEl, getContext, sourceCache, client
       // Do not set selectedFile: every file stays discoverable, and unrelated
       // changed lines are dimmed by classification instead of being removed.
       selectedFile = '';
-      jumpLine = component.locations?.[0]?.startLine || null;
+      setJumpTarget(component.locations?.[0]);
       if (jumpLine != null) markJumpScrollPending();
       if (typeof window !== 'undefined' && isNarrowViewport(window.innerWidth)) {
         panels.left = true;
@@ -474,6 +495,8 @@ export function createReportRenderer({ reportEl, getContext, sourceCache, client
     filterQuery = url.q;
     filterText = url.q;
     jumpLine = Number.isFinite(url.line) ? url.line : null;
+    jumpFile = url.jumpFile || '';
+    jumpSide = url.jumpSide || '';
     if (url.panels) panels = { ...url.panels };
     else panels = readPanelPrefs();
     tipDismissed = readTipDismissed();
@@ -489,6 +512,8 @@ export function createReportRenderer({ reportEl, getContext, sourceCache, client
       view: viewMode,
       q: filterQuery,
       line: jumpLine,
+      jumpFile,
+      jumpSide,
       runId: current?.localRunId || current?.run?.id
     };
   }
@@ -622,7 +647,7 @@ export function createReportRenderer({ reportEl, getContext, sourceCache, client
           selected = next;
           selectedNodeIndex = null;
           selectedFile = '';
-          jumpLine = null;
+          clearJumpTarget();
           paintReport();
         }
       }
@@ -634,7 +659,7 @@ export function createReportRenderer({ reportEl, getContext, sourceCache, client
           selected = next;
           selectedNodeIndex = null;
           selectedFile = '';
-          jumpLine = null;
+          clearJumpTarget();
           paintReport();
         }
       }
@@ -793,7 +818,7 @@ export function createReportRenderer({ reportEl, getContext, sourceCache, client
         selected = 'all';
         selectedNodeIndex = null;
         selectedFile = '';
-        jumpLine = null;
+        clearJumpTarget();
         paintReport();
       }
     );
@@ -831,7 +856,7 @@ export function createReportRenderer({ reportEl, getContext, sourceCache, client
           selected = 'misc';
           selectedNodeIndex = null;
           selectedFile = '';
-          jumpLine = null;
+          clearJumpTarget();
           paintReport();
         }
       )
@@ -849,7 +874,7 @@ export function createReportRenderer({ reportEl, getContext, sourceCache, client
         selectedFile = file.path;
         selectedNodeIndex = null;
         if (selected !== 'misc') selected = 'all';
-        jumpLine = null;
+        clearJumpTarget();
         paintReport();
       });
       fileBtn.title = file.path;
@@ -935,7 +960,7 @@ export function createReportRenderer({ reportEl, getContext, sourceCache, client
       filterBar.append(
         button('clear', 'button secondary linkish', () => {
           selectedFile = '';
-          jumpLine = null;
+          clearJumpTarget();
           paintReport();
         })
       );
@@ -947,7 +972,7 @@ export function createReportRenderer({ reportEl, getContext, sourceCache, client
     if (!filesToRender.length) {
       diffPanel.append(el('p', 'muted', 'No diff files match the current selection.'));
     } else {
-      const ctx = { ownership, diagnosticsIndex, jumpLine, focusRange };
+      const ctx = { ownership, diagnosticsIndex, jumpLine, jumpFile, jumpSide, focusRange };
       for (const file of filesToRender) {
         const fileIndex = (data.files || []).indexOf(file);
         diffPanel.append(
@@ -994,17 +1019,19 @@ export function createReportRenderer({ reportEl, getContext, sourceCache, client
           if (selectedNodeIndex === index) {
             selectedNodeIndex = null;
             selectedFile = '';
-            jumpLine = null;
+            clearJumpTarget();
           } else {
             selectedNodeIndex = index;
             const location = target?.locations?.[0];
             if (location) {
               selectedFile = location.file;
-              jumpLine = location.startLine;
+              setJumpTarget(location);
             } else if (node.file) {
               selectedFile = node.file;
               const parsed = node.position?.split(':');
               jumpLine = parsed ? Number(parsed[0]) : null;
+              jumpFile = node.file;
+              jumpSide = '';
             }
             if (jumpLine != null) markJumpScrollPending();
           }
@@ -1107,7 +1134,7 @@ export function createReportRenderer({ reportEl, getContext, sourceCache, client
       filterQuery = '';
       filterText = '';
       if (filterInput) filterInput.value = '';
-      jumpLine = null;
+      clearJumpTarget();
       collapsedFiles = new Set();
       expandedContext = new Map();
       contextSelectionKey = null;

@@ -231,8 +231,16 @@ export function projectSemanticLocations(changes, nodes, files, options = {}) {
     const kind = change?.kind;
     if (kind === 'Addition' || kind === 'Removal') {
       const side = kind === 'Addition' ? SIDE_AFTER : SIDE_BEFORE;
-      mapEndpoint(side, change?.from?.file, change?.from?.position);
-      mapEndpoint(side, change?.to?.file, change?.to?.position);
+      // Addition: `to` is the added (declaring) node, `from` is a usage edge;
+      // Removal: `from` is the removed node. Map the declaring endpoint first so
+      // locations[0] is the component's primary location.
+      if (kind === 'Addition') {
+        mapEndpoint(side, change?.to?.file, change?.to?.position);
+        mapEndpoint(side, change?.from?.file, change?.from?.position);
+      } else {
+        mapEndpoint(side, change?.from?.file, change?.from?.position);
+        mapEndpoint(side, change?.to?.file, change?.to?.position);
+      }
     } else if (kind === 'Modification') {
       mapEndpoint(SIDE_BEFORE, change?.from?.file, change?.from?.position);
       mapEndpoint(SIDE_AFTER, change?.to?.file, change?.to?.position);
