@@ -129,33 +129,32 @@ dirs = sorted(
     p for p in out_dir.iterdir()
     if p.is_dir() and not p.name.startswith(".") and p.name.startswith(prefix + "-")
 )
-assert len(dirs) == 1, dirs
-artifact_dir = dirs[0]
-required = [
-    "lhs.json", "rhs.json", "result.txt", "log.txt",
-    "diff_components.json", "diff_nodes.json", "precomputed_diffs.json",
-]
-outputs = artifact_dir / "outputs"
-for name in required:
-    path = outputs / name
-    assert path.is_file() and path.stat().st_size > 0, name
-manifest_path = artifact_dir / "manifest.json"
-manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
-assert manifest.get("schema_version") == 2
-checksums = manifest.get("file_checksums_sha256") or {}
-assert checksums, "manifest checksum map empty"
-for rel, want in checksums.items():
-    data_path = artifact_dir / rel
-    assert data_path.is_file(), rel
-    got = hashlib.sha256(data_path.read_bytes()).hexdigest()
-    assert got == want, rel
-zip_path = out_dir / f"{artifact_dir.name}.zip"
-assert zip_path.is_file(), "zip missing"
+assert not dirs, f"extracted artifact dir left in {out_dir}: {dirs}"
+zips = sorted(p for p in out_dir.iterdir() if p.is_file() and p.name.startswith(prefix + "-") and p.suffix == ".zip")
+assert len(zips) == 1, zips
+zip_path = zips[0]
 subprocess.run(["unzip", "-t", str(zip_path)], check=True, capture_output=True)
 with zipfile.ZipFile(zip_path) as zf:
     zip_names = set(zf.namelist())
-for rel in checksums:
-    assert rel in zip_names, rel
+requ = {
+    "lhs.json", "rhs.json", "result.txt", "log.txt",
+    "diff_components.json", "diff_nodes.json", "precomputed_diffs.json",
+}
+for name in requ:
+    rel = f"outputs/{name}"
+    assert rel in zip_names, name
+assert "manifest.json" in zip_names, "manifest.json"
+with zipfile.ZipFile(zip_path) as zf:
+    manifest = json.loads(zf.read("manifest.json").decode("utf-8"))
+    assert manifest.get("schema_version") == 2
+    checksums = manifest.get("file_checksums_sha256") or {}
+    assert checksums, "manifest checksum map empty"
+    for rel, want in checksums.items():
+        assert rel in zip_names, rel
+        got = hashlib.sha256(zf.read(rel)).hexdigest()
+        assert got == want, rel
+    for name in requ:
+        assert zf.read(f"outputs/{name}"), name
 PY
 }
 

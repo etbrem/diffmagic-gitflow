@@ -33,9 +33,12 @@ from rate_limit import TokenBucketLimiter
 from semantic_report import Projection, ProjectionError
 from repo_git import safe_repo_relative_path, validate_sha_label
 from run_discovery import (
+    artifact_file_size,
     artifact_zip_path,
     discover_runs,
     load_manifest,
+    read_artifact_file,
+    read_artifact_file_slice,
     resolve_artifact_dir,
     resolve_run,
     validate_run_id,
@@ -335,29 +338,33 @@ class ApiService:
         if ref is None:
             raise ApiError(404, "Unknown run id")
         artifact_dir = resolve_artifact_dir(ref)
-        if artifact_dir is None:
-            raise ApiError(404, "Artifact not found")
-        manifest = load_manifest(artifact_dir / "manifest.json")
+        manifest_bytes = read_artifact_file(ref, "manifest.json")
+        if manifest_bytes is None:
+            raise ApiError(404, "Artifact not found" if artifact_dir is None else "Manifest missing")
+        try:
+            manifest = json.loads(manifest_bytes.decode("utf-8"))
+        except (UnicodeDecodeError, json.JSONDecodeError):
+            manifest = None
         if manifest is None:
             raise ApiError(404, "Manifest missing")
-        outputs_dir = artifact_dir / "outputs"
         summaries: dict[str, object] = {}
         for name in OUTPUT_NAMES:
-            path = outputs_dir / name
-            if not path.is_file():
+            rel = f"outputs/{name}"
+            size = artifact_file_size(ref, rel)
+            if size is None:
                 continue
-            size = path.stat().st_size
             entry: dict[str, object] = {"bytes": size}
             if name.endswith(".txt") and size <= 8192:
-                entry["preview"] = path.read_text(encoding="utf-8", errors="replace")[:4000]
+                data = read_artifact_file(ref, rel) or b""
+                entry["preview"] = data.decode("utf-8", errors="replace")[:4000]
             if name.endswith(".json") and size <= 262_144:
                 try:
-                    parsed = json.loads(path.read_text(encoding="utf-8"))
+                    parsed = json.loads((read_artifact_file(ref, rel) or b"").decode("utf-8"))
                     if isinstance(parsed, list):
                         entry["item_count"] = len(parsed)
                     elif isinstance(parsed, dict):
                         entry["key_count"] = len(parsed)
-                except json.JSONDecodeError:
+                except (UnicodeDecodeError, json.JSONDecodeError):
                     pass
             summaries[name] = entry
         links = self._run_links(run_id)
@@ -629,21 +636,26 @@ class ApiService:
         if ref is None:
             raise ApiError(404, "Unknown run id")
         artifact_dir = resolve_artifact_dir(ref)
-        if artifact_dir is None:
-            raise ApiError(404, "Artifact not found")
-        file_path = (artifact_dir / rel).resolve()
-        if not str(file_path).startswith(str(artifact_dir.resolve())):
-            raise ApiError(400, "Invalid path")
         run_dir = (self.data_root / run_id).resolve()
-        if not file_path.is_file() and not rel.startswith("outputs/"):
-            # Some run-level files (timings.json, timings_detail.jsonl) are written
-            # next to the artifact, in the run dir, not inside it.
-            candidate = (run_dir / rel).resolve()
-            if str(candidate).startswith(str(run_dir)) and candidate.is_file():
-                file_path = candidate
-        if not file_path.is_file():
-            raise ApiError(404, "File not found")
-        size = file_path.stat().st_size
+        source_path: Path | None = None
+        zip_backed = False
+        if artifact_dir is not None or ref.zip_path is not None:
+            # Artifacts live in an extracted dir (older runs) or only in the
+            # kept run zip; both are read through run_discovery helpers.
+            zip_backed = artifact_dir is None
+        if zip_backed or artifact_dir is not None:
+            size = artifact_file_size(ref, rel)
+            if size is None and not rel.startswith("outputs/"):
+                # Some run-level files (timings.json, timings_detail.jsonl) are written
+                # next to the artifact, in the run dir, not inside it.
+                candidate = (run_dir / rel).resolve()
+                if str(candidate).startswith(str(run_dir)) and candidate.is_file():
+                    source_path = candidate
+                    size = candidate.stat().st_size
+            if size is None:
+                raise ApiError(404, "File not found")
+        else:
+            raise ApiError(404, "Artifact not found")
         start = max(0, int(offset or 0))
         if start and start >= size:
             raise ApiError(400, f"Offset {start} is beyond the file size ({size})")
@@ -654,10 +666,16 @@ class ApiService:
             raise ApiError(413, f"File exceeds cap ({size} > {self.max_output_bytes}); pass offset/max_bytes")
         length = requested or (size - start)
         length = min(length, self.max_output_bytes, size - start)
-        with file_path.open("rb") as handle:
-            if start:
-                handle.seek(start)
-            data = handle.read(length)
+        if source_path is not None:
+            with source_path.open("rb") as handle:
+                if start:
+                    handle.seek(start)
+                data = handle.read(length)
+        else:
+            sliced = read_artifact_file_slice(ref, rel, start, length)
+            if sliced is None:
+                raise ApiError(404, "File not found")
+            data = sliced[0]
         payload = {
             "path": rel,
             "bytes": size,
@@ -693,12 +711,29 @@ class ApiService:
         if ref is None:
             raise ApiError(404, "Unknown run id")
         artifact_dir = resolve_artifact_dir(ref)
-        if artifact_dir is None:
-            raise ApiError(404, "Artifact not found")
-        manifest = load_manifest(artifact_dir / "manifest.json")
-        if manifest is None:
-            raise ApiError(404, "Manifest missing")
-        return Projection(artifact_dir, manifest, run_id)
+        if artifact_dir is not None:
+            manifest_bytes = read_artifact_file(ref, "manifest.json")
+            try:
+                manifest = json.loads(manifest_bytes.decode("utf-8")) if manifest_bytes else None
+            except (UnicodeDecodeError, json.JSONDecodeError):
+                manifest = None
+            if manifest is None:
+                raise ApiError(404, "Manifest missing")
+            return Projection(artifact_dir, manifest, run_id)
+        if ref.zip_path is not None and ref.zip_path.is_file():
+            manifest_bytes = read_artifact_file(ref, "manifest.json")
+            if manifest_bytes is None:
+                raise ApiError(404, "Artifact not found")
+            try:
+                manifest = json.loads(manifest_bytes.decode("utf-8"))
+            except (UnicodeDecodeError, json.JSONDecodeError):
+                manifest = None
+            if manifest is None:
+                raise ApiError(404, "Manifest missing")
+            return Projection(
+                None, manifest, run_id, file_reader=lambda rel: read_artifact_file(ref, rel)
+            )
+        raise ApiError(404, "Artifact not found")
 
     def get_semantic_briefing(
         self, run_id: str, limit: int = 8, include_imports: bool = False
@@ -900,11 +935,10 @@ class ApiService:
         if ref is None:
             raise ApiError(404, "Unknown run")
         if kind == "manifest":
-            artifact_dir = resolve_artifact_dir(ref)
-            if artifact_dir is None:
+            manifest_bytes = read_artifact_file(ref, "manifest.json")
+            if manifest_bytes is None:
                 raise ApiError(404, "Manifest missing")
-            text = (artifact_dir / "manifest.json").read_text(encoding="utf-8")
-            return text, "application/json"
+            return manifest_bytes.decode("utf-8"), "application/json"
         zip_path = artifact_zip_path(self.data_root, ref)
         if zip_path is None or not zip_path.is_file():
             raise ApiError(404, "Artifact zip missing")

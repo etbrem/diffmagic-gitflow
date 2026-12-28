@@ -103,3 +103,96 @@ def resolve_artifact_dir(ref: RunRef) -> Path | None:
     if ref.manifest_path and ref.manifest_path.is_file():
         return ref.manifest_path.parent
     return None
+
+
+def _safe_member(rel: str) -> str | None:
+    """Normalize an artifact-relative path; None when it escapes the artifact."""
+    name = (rel or "").lstrip("/")
+    if not name or "\\" in name or "\x00" in name:
+        return None
+    parts = name.split("/")
+    if any(part in ("", ".", "..") for part in parts):
+        return None
+    return name
+
+
+def artifact_file_size(ref: RunRef, rel: str) -> int | None:
+    """Size of one artifact file, from the extracted dir or the kept zip."""
+    name = _safe_member(rel)
+    if name is None:
+        return None
+    artifact_dir = resolve_artifact_dir(ref)
+    if artifact_dir is not None:
+        path = artifact_dir / name
+        return path.stat().st_size if path.is_file() else None
+    if ref.zip_path and ref.zip_path.is_file():
+        try:
+            with zipfile.ZipFile(ref.zip_path) as zf:
+                try:
+                    return zf.getinfo(name).file_size
+                except KeyError:
+                    return None
+        except (OSError, zipfile.BadZipFile):
+            return None
+    return None
+
+
+def read_artifact_file(ref: RunRef, rel: str) -> bytes | None:
+    """Read one artifact file, from the extracted dir or the kept zip."""
+    name = _safe_member(rel)
+    if name is None:
+        return None
+    artifact_dir = resolve_artifact_dir(ref)
+    if artifact_dir is not None:
+        path = artifact_dir / name
+        try:
+            return path.read_bytes() if path.is_file() else None
+        except OSError:
+            return None
+    if ref.zip_path and ref.zip_path.is_file():
+        try:
+            with zipfile.ZipFile(ref.zip_path) as zf:
+                try:
+                    return zf.read(name)
+                except KeyError:
+                    return None
+        except (OSError, zipfile.BadZipFile):
+            return None
+    return None
+
+
+def read_artifact_file_slice(
+    ref: RunRef, rel: str, start: int, length: int
+) -> tuple[bytes, int] | None:
+    """Read ``length`` bytes at ``start`` of one artifact file.
+
+    Returns (bytes, size) or None when the file is absent. Reads zip members
+    sequentially so a large member is never loaded whole.
+    """
+    name = _safe_member(rel)
+    if name is None:
+        return None
+    artifact_dir = resolve_artifact_dir(ref)
+    if artifact_dir is not None:
+        path = artifact_dir / name
+        if not path.is_file():
+            return None
+        with path.open("rb") as handle:
+            size = path.stat().st_size
+            if start:
+                handle.seek(start)
+            return handle.read(length), size
+    if ref.zip_path and ref.zip_path.is_file():
+        try:
+            with zipfile.ZipFile(ref.zip_path) as zf:
+                try:
+                    info = zf.getinfo(name)
+                except KeyError:
+                    return None
+                with zf.open(info) as handle:
+                    if start:
+                        handle.read(start)
+                    return handle.read(length), info.file_size
+        except (OSError, zipfile.BadZipFile):
+            return None
+    return None

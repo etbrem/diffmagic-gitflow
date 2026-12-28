@@ -121,11 +121,21 @@ PY
 }
 
 artifact_dir_for() { # out prefix
-  local out="$1" prefix="$2" dirs
-  dirs="$(find "$out" -maxdepth 1 -type d -name "${prefix}-*" ! -name '.*' | sort)"
-  [[ -n "$dirs" ]] || fail "no artifact dir for $prefix in $out"
-  [[ "$(printf '%s\n' "$dirs" | wc -l | tr -d ' ')" -eq 1 ]] || fail "multiple artifact dirs: $dirs"
-  printf '%s' "$dirs"
+  # Runs keep only the compressed artifact in --out (D-017); extract it so the
+  # tree assertions below can run against the zip contents.
+  local out="$1" prefix="$2" zips zip dest
+  zips="$(find "$out" -maxdepth 1 -type f -name "${prefix}-*.zip" | sort)"
+  [[ -n "$zips" ]] || fail "no artifact zip for $prefix in $out"
+  [[ "$(printf '%s\n' "$zips" | wc -l | tr -d ' ')" -eq 1 ]] || fail "multiple artifact zips: $zips"
+  zip="$zips"
+  local leaked
+  leaked="$(find "$out" -maxdepth 1 -type d -name "${prefix}-*" ! -name '.*' | sort)"
+  [[ -z "$leaked" ]] || fail "extracted artifact dir left in $out: $leaked"
+  dest="$WORK/extracted/$(basename "${zip%.zip}")"
+  rm -rf "$dest"
+  mkdir -p "$dest"
+  unzip -q "$zip" -d "$dest"
+  printf '%s' "$dest"
 }
 
 assert_artifact_tree() { # out prefix

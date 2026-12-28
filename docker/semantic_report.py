@@ -80,6 +80,18 @@ def _clip(value: Any, limit: int) -> str:
     return text[:limit]
 
 
+def _parse_json_doc(data: bytes | None) -> tuple[Any | None, str | None]:
+    """Return (parsed, error) for raw artifact JSON bytes."""
+    if data is None:
+        return None, "missing"
+    if len(data) > MAX_ARTIFACT_BYTES:
+        return None, f"too large ({len(data)} bytes)"
+    try:
+        return json.loads(data.decode("utf-8")), None
+    except (UnicodeDecodeError, json.JSONDecodeError) as exc:
+        return None, f"unreadable ({exc.__class__.__name__})"
+
+
 def _read_json(path: Path) -> tuple[Any | None, str | None]:
     """Return (parsed, error). Never raises for missing/invalid files."""
     try:
@@ -153,16 +165,30 @@ def _diff_entries(precomputed: Any) -> list[dict]:
 class Projection:
     """Deterministic projection for one run's artifact directory."""
 
-    def __init__(self, artifact_dir: Path, manifest: dict | None = None, run_id: str = "") -> None:
-        self.artifact_dir = Path(artifact_dir)
-        self.outputs_dir = self.artifact_dir / "outputs"
+    def __init__(
+        self,
+        artifact_dir: Path | None,
+        manifest: dict | None = None,
+        run_id: str = "",
+        file_reader: Callable[[str], bytes | None] | None = None,
+    ) -> None:
+        self.artifact_dir = Path(artifact_dir) if artifact_dir is not None else None
+        self.outputs_dir = (self.artifact_dir / "outputs") if self.artifact_dir is not None else None
         self.run_id = run_id
         self.manifest = manifest if isinstance(manifest, dict) else {}
         self.warnings: list[dict] = []
 
-        components_raw, comp_err = _read_json(self.outputs_dir / "diff_components.json")
-        nodes_raw, nodes_err = _read_json(self.outputs_dir / "diff_nodes.json")
-        diffs_raw, diffs_err = _read_json(self.outputs_dir / "precomputed_diffs.json")
+        if file_reader is None and self.outputs_dir is None:
+            raise ProjectionError("artifact directory or reader required")
+
+        def read_output(name: str) -> tuple[Any | None, str | None]:
+            if file_reader is not None:
+                return _parse_json_doc(file_reader(f"outputs/{name}"))
+            return _read_json(self.outputs_dir / name)
+
+        components_raw, comp_err = read_output("diff_components.json")
+        nodes_raw, nodes_err = read_output("diff_nodes.json")
+        diffs_raw, diffs_err = read_output("precomputed_diffs.json")
 
         self.components_raw = components_raw
         self.nodes_raw = nodes_raw

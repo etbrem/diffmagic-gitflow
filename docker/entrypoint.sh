@@ -298,10 +298,10 @@ run_pipeline() { # prefix provenance materialization
 
 run_finish() {
   begin_step package
-  cp -a "$artifact_path" "$RUN_OUT/"
+  # Keep only the compressed artifact: zip straight from the staged directory
+  # and never leave an extracted copy in --out (auto-cleanup, D-017).
   (cd "$artifact_path" && zip -rq "$RUN_OUT/${artifact_name}.zip" .)
   echo "Artifact: $artifact_name"
-  echo "Directory: $RUN_OUT/$artifact_name"
   echo "Zip: $RUN_OUT/${artifact_name}.zip"
   end_step
 
