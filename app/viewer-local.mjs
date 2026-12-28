@@ -33,7 +33,10 @@ export function startLocalViewer(options = {}) {
   if (!root) throw new Error('Viewer root element is missing.');
   const client = options.client || createLocalServerClient(options.apiBase || '');
 
+  const RUNS_PAGE_SIZE = 10;
   let current = null;
+  let runsOffset = 0;
+  let runsTotal = 0;
   const sourceCache = new Map();
 
   root.replaceChildren();
@@ -142,7 +145,19 @@ export function startLocalViewer(options = {}) {
   runsList.append(runsHead, runsBody);
   runsTableWrap.append(runsList);
 
-  listPanel.append(runForm, runProgress, runsHeader, runsTableWrap);
+  const runsPager = el('div', 'runs-pager');
+  const prevPageButton = button('Previous', 'button secondary runs-pager-prev', () => {
+    goToRunsPage(runsOffset - RUNS_PAGE_SIZE);
+  });
+  prevPageButton.type = 'button';
+  const pageLabel = el('span', 'muted runs-pager-label', '');
+  const nextPageButton = button('Next', 'button secondary runs-pager-next', () => {
+    goToRunsPage(runsOffset + RUNS_PAGE_SIZE);
+  });
+  nextPageButton.type = 'button';
+  runsPager.append(prevPageButton, pageLabel, nextPageButton);
+
+  listPanel.append(runForm, runProgress, runsHeader, runsTableWrap, runsPager);
   shell.append(siteNav.nav, listPanel, message, report);
   root.append(shell);
 
@@ -269,7 +284,7 @@ export function startLocalViewer(options = {}) {
             clearInterval(pollTimer);
             pollTimer = null;
             setMessage(`Run ${runId} finished.`, 'success');
-            await refreshRuns();
+            await refreshRuns(0);
             await loadRun({
               id: runId,
               artifact_name: status.artifact_name || runId,
@@ -343,7 +358,20 @@ export function startLocalViewer(options = {}) {
     }
   }
 
-  async function refreshRuns() {
+  function goToRunsPage(offset) {
+    refreshRuns(Math.max(0, offset)).catch(handleError);
+  }
+
+  function updatePager(pageCount) {
+    const totalPages = Math.max(1, pageCount);
+    const pageNumber = Math.floor(runsOffset / RUNS_PAGE_SIZE) + 1;
+    pageLabel.textContent = `Page ${pageNumber} of ${totalPages} (${runsTotal} run${runsTotal === 1 ? '' : 's'})`;
+    prevPageButton.disabled = runsOffset <= 0;
+    nextPageButton.disabled = runsOffset + RUNS_PAGE_SIZE >= runsTotal;
+  }
+
+  async function refreshRuns(offset = runsOffset) {
+    runsOffset = Math.max(0, offset);
     refreshButton.disabled = true;
     runsBody.replaceChildren();
     const loadingRow = el('tr', '');
@@ -352,15 +380,22 @@ export function startLocalViewer(options = {}) {
     loadingRow.append(loadingCell);
     runsBody.append(loadingRow);
     try {
-      const runs = await client.localJson('/api/runs');
+      const page = await client.localRunsPage(`/api/runs?limit=${RUNS_PAGE_SIZE}&offset=${runsOffset}`);
+      const runs = page.runs;
+      runsTotal = page.total;
+      if (!runs.length && runsTotal > 0 && runsOffset > 0) {
+        runsOffset = Math.max(0, (Math.ceil(runsTotal / RUNS_PAGE_SIZE) - 1) * RUNS_PAGE_SIZE);
+        return await refreshRuns(runsOffset);
+      }
       runsBody.replaceChildren();
+      updatePager(Math.ceil(runsTotal / RUNS_PAGE_SIZE));
       if (!runs.length) {
         const row = el('tr', '');
-        const cell = el('td', 'muted', 'No runs yet.');
+        const cell = el('td', 'muted', runsTotal ? 'No runs on this page.' : 'No runs yet.');
         cell.colSpan = 6;
         row.append(cell);
         runsBody.append(row);
-        setMessage('No local runs found.', 'warning');
+        setMessage(runsTotal ? 'No runs on this page.' : 'No local runs found.', 'warning');
         return;
       }
       for (const run of runs) {
@@ -402,10 +437,15 @@ export function startLocalViewer(options = {}) {
         row.append(repoCell, rangeCell, statusCell, idCell, artifactCell, actionCell);
         runsBody.append(row);
       }
-      setMessage(`Found ${runs.length} run(s).`, 'success');
+      setMessage(`Showing ${runs.length} of ${runsTotal} run(s).`, 'success');
       if (options.autoRunId) {
         const picked = runs.find(item => item.id === options.autoRunId);
-        if (picked) await loadRun(picked);
+        if (picked) {
+          await loadRun(picked);
+        } else {
+          const status = await client.fetchRunStatus(options.autoRunId).catch(() => null);
+          if (status && status.id) await loadRun(status);
+        }
       }
     } finally {
       refreshButton.disabled = false;

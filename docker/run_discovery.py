@@ -14,6 +14,7 @@ class RunRef:
     manifest_path: Path | None = None
     artifact_dir: Path | None = None
     zip_path: Path | None = None
+    mtime: float = 0.0
 
 
 def load_manifest(path: Path) -> dict | None:
@@ -28,11 +29,22 @@ def discover_runs(data_root: Path) -> list[RunRef]:
         return []
     by_id: dict[str, RunRef] = {}
 
+    def ref_mtime(ref: RunRef) -> float:
+        for path in (ref.zip_path, ref.manifest_path):
+            if path is not None:
+                try:
+                    return path.stat().st_mtime
+                except OSError:
+                    continue
+        return 0.0
+
     def put(ref: RunRef) -> None:
+        ref.mtime = ref_mtime(ref)
         existing = by_id.get(ref.run_id)
         if existing is None:
             by_id[ref.run_id] = ref
             return
+        existing.mtime = max(existing.mtime, ref.mtime)
         for field in ("manifest_path", "artifact_dir", "zip_path"):
             if getattr(ref, field) and not getattr(existing, field):
                 setattr(existing, field, getattr(ref, field))

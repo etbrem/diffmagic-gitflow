@@ -325,10 +325,41 @@ class ApiService:
             time.sleep(1.0)
         raise ApiError(408, f"Timeout waiting for run {run_id}")
 
-    def list_runs(self, limit: int = 50) -> list[dict]:
+    def list_runs(self, limit: int = 50, offset: int = 0) -> list[dict]:
+        return self.list_runs_page(limit=limit, offset=offset)["runs"]
+
+    def list_runs_page(self, limit: int = 50, offset: int = 0) -> dict:
         limit = max(1, min(int(limit), 500))
-        runs = self._list_runs()
-        return runs[:limit]
+        offset = max(0, int(offset))
+        principal = self.current_principal()
+        mode = auth_mode(self.config)
+        if mode == AuthMode.MULTI and not principal.all_runs:
+            runs = self._list_runs_multi_anonymous(principal.id)
+            return {
+                "runs": runs[offset : offset + limit],
+                "total": len(runs),
+                "limit": limit,
+                "offset": offset,
+            }
+        active: list[dict] = []
+        if self.queue is not None:
+            for item in self.queue.list_active():
+                item.setdefault("artifact_name", item.get("id"))
+                active.append(item)
+        active.sort(key=lambda item: float(item.get("created_at") or 0), reverse=True)
+        refs = discover_runs(self.data_root)
+        refs.sort(key=lambda ref: (ref.mtime, ref.run_id), reverse=True)
+        total = len(active) + len(refs)
+        runs: list[dict] = []
+        end = min(offset + limit, total)
+        for index in range(offset, end):
+            if index < len(active):
+                runs.append(active[index])
+                continue
+            entry = self._local_run_entry(refs[index - len(active)])
+            if entry is not None:
+                runs.append(entry)
+        return {"runs": runs, "total": total, "limit": limit, "offset": offset}
 
     def get_results(self, run_id: str) -> dict:
         payload = self.get_run(run_id)
@@ -419,15 +450,16 @@ class ApiService:
             freed += self.queue.forget(run_id)
         return {"deleted": run_id, "freed_bytes": freed}
 
-    def _run_dir(self, run_id: str) -> Path:
+    def _run_dir(self, run_id: str, ref=None) -> Path:
         """Directory holding run-level metadata (timings.json, job log)."""
-        ref = resolve_run(run_id, self.data_root)
+        if ref is None:
+            ref = resolve_run(run_id, self.data_root)
         artifact_dir = resolve_artifact_dir(ref) if ref is not None else None
         return artifact_dir or (self.data_root / run_id)
 
-    def _load_timings(self, run_id: str) -> dict:
+    def _load_timings(self, run_id: str, ref=None) -> dict:
         """timings.json next to the artifact or in the run dir; {} when absent."""
-        for candidate in (self._run_dir(run_id) / "timings.json", self.data_root / run_id / "timings.json"):
+        for candidate in (self._run_dir(run_id, ref) / "timings.json", self.data_root / run_id / "timings.json"):
             if not candidate.is_file():
                 continue
             try:
@@ -444,7 +476,7 @@ class ApiService:
             return None
         return time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(float(epoch_sec)))
 
-    def _timing_block(self, run_id: str) -> dict:
+    def _timing_block(self, run_id: str, ref=None) -> dict:
         """Timestamps + per-step timings attached to run status payloads.
 
         Created/started/finished come from the job file in .jobs (epoch
@@ -467,7 +499,7 @@ class ApiService:
                     block["duration_ms"] = int(round((float(finished) - float(started)) * 1000))
                 if job.get("error"):
                     block["error"] = job.get("error")
-        timings = self._load_timings(run_id)
+        timings = self._load_timings(run_id, ref)
         steps = [
             {
                 "name": step.get("name"),
@@ -1033,45 +1065,53 @@ class ApiService:
             raise ApiError(404, "Artifact zip missing")
         return zip_path.read_bytes()
 
+    def _local_run_entry(self, ref) -> dict | None:
+        payload = load_manifest(ref.manifest_path) if ref.manifest_path else None
+        if payload is None and ref.zip_path and ref.zip_path.is_file():
+            import zipfile
+
+            try:
+                with zipfile.ZipFile(ref.zip_path) as zf:
+                    if "manifest.json" in zf.namelist():
+                        payload = json.loads(zf.read("manifest.json"))
+            except (OSError, json.JSONDecodeError, zipfile.BadZipFile):
+                payload = None
+        if payload is None:
+            return None
+        refs = payload.get("input_references", {}) or {}
+        source = refs.get("source_repository")
+        entry = {
+            "id": ref.run_id,
+            "status": "done",
+            "artifact_name": payload.get("artifact_name", ref.run_id),
+            "identity": payload.get("identity", {}),
+            "source_kind": refs.get("source_kind") or "repository",
+            "source_id": refs.get("source_id"),
+            "source_repository": source,
+            "before": refs.get("before_sha"),
+            "after": refs.get("after_sha"),
+        }
+        entry.update(self._timing_block(ref.run_id, ref))
+        return entry
+
     def _list_runs(self) -> list[dict]:
         principal = self.current_principal()
         mode = auth_mode(self.config)
         if mode == AuthMode.MULTI and not principal.all_runs:
             return self._list_runs_multi_anonymous(principal.id)
-
-        runs: list[dict] = []
+        active: list[dict] = []
         if self.queue is not None:
-            for active in self.queue.list_active():
-                active.setdefault("artifact_name", active.get("id"))
-                runs.append(active)
-
-        for ref in discover_runs(self.data_root):
-            payload = load_manifest(ref.manifest_path) if ref.manifest_path else None
-            if payload is None and ref.zip_path and ref.zip_path.is_file():
-                with __import__("zipfile").ZipFile(ref.zip_path) as zf:
-                    if "manifest.json" in zf.namelist():
-                        payload = json.loads(zf.read("manifest.json"))
-            if payload is None:
-                if self.queue and self.queue.get(ref.run_id):
-                    job = self.queue.get(ref.run_id)
-                    if job and job.status != "done":
-                        continue
-                continue
-            refs = payload.get("input_references", {}) or {}
-            source = refs.get("source_repository")
-            entry = {
-                "id": ref.run_id,
-                "status": "done",
-                "artifact_name": payload.get("artifact_name", ref.run_id),
-                "identity": payload.get("identity", {}),
-                "source_kind": refs.get("source_kind") or "repository",
-                "source_id": refs.get("source_id"),
-                "source_repository": source,
-                "before": refs.get("before_sha"),
-                "after": refs.get("after_sha"),
-            }
-            entry.update(self._timing_block(ref.run_id))
-            runs.append(entry)
+            for item in self.queue.list_active():
+                item.setdefault("artifact_name", item.get("id"))
+                active.append(item)
+        active.sort(key=lambda item: float(item.get("created_at") or 0), reverse=True)
+        refs = discover_runs(self.data_root)
+        refs.sort(key=lambda ref: (ref.mtime, ref.run_id), reverse=True)
+        runs = list(active)
+        for ref in refs:
+            entry = self._local_run_entry(ref)
+            if entry is not None:
+                runs.append(entry)
         return runs
 
     def _list_runs_multi_anonymous(self, principal_id: str) -> list[dict]:

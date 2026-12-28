@@ -63,7 +63,7 @@ export async function verifyArtifact({ zipBytes, entries, artifact, repository, 
   const sums = manifest.file_checksums_sha256;
   assert(sums && typeof sums === 'object' && !Array.isArray(sums), 'Manifest checksum map is missing.');
   const names = Object.keys(sums).sort();
-  const actual = [...entries.keys()].filter(name => name !== 'manifest.json').sort();
+  const actual = [...entries.keys()].filter(name => name !== 'manifest.json' && !name.endsWith('/')).sort();
   assert(names.length > 0 && names.length === actual.length && names.every((name, i) => name === actual[i]), 'Artifact files do not match manifest checksum list.');
   for (const name of names) {
     assert(safeRelativePath(name), `Unsafe artifact path: ${name}`);
@@ -86,7 +86,7 @@ export async function verifyArtifactOffline({ zipBytes, entries, repositoryFullN
   const sums = manifest.file_checksums_sha256;
   assert(sums && typeof sums === 'object' && !Array.isArray(sums), 'Manifest checksum map is missing.');
   const names = Object.keys(sums).sort();
-  const actual = [...entries.keys()].filter(name => name !== 'manifest.json').sort();
+  const actual = [...entries.keys()].filter(name => name !== 'manifest.json' && !name.endsWith('/')).sort();
   assert(names.length > 0 && names.length === actual.length && names.every((name, i) => name === actual[i]), 'Artifact files do not match manifest checksum list.');
   for (const name of names) {
     assert(safeRelativePath(name), `Unsafe artifact path: ${name}`);

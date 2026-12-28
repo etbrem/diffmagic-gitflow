@@ -354,7 +354,23 @@ class Handler(BaseHTTPRequestHandler):
                 self._handle_api_error(exc)
             return
         if path == "/api/runs":
-            self._json_response(200, self.api.list_runs(limit=500))
+            query = parse_qs(parsed.query)
+            try:
+                limit = int((query.get("limit") or ["50"])[0] or 50)
+                offset = int((query.get("offset") or ["0"])[0] or 0)
+            except ValueError:
+                self.send_error(400)
+                return
+            page = self.api.list_runs_page(limit=limit, offset=offset)
+            self._json_response(
+                200,
+                page["runs"],
+                extra_headers=[
+                    ("X-Total-Count", str(page["total"])),
+                    ("X-Limit", str(page["limit"])),
+                    ("X-Offset", str(page["offset"])),
+                ],
+            )
             return
         if path.startswith("/api/runs/") and path.endswith("/pipeline"):
             run_id = unquote(path[len("/api/runs/") : -len("/pipeline")].rstrip("/"))

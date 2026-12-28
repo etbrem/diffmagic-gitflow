@@ -24,6 +24,18 @@ export function createLocalServerClient(apiBase = '') {
       }
       return response.json();
     },
+    async localRunsPage(path) {
+      const response = await fetch(`${base}${path}`, { credentials: 'same-origin' });
+      if (!response.ok) {
+        throw new Error(`Local API failed (${response.status}) for ${path}`);
+      }
+      const runs = await response.json();
+      const total = Number.parseInt(response.headers.get('X-Total-Count') || '', 10);
+      return {
+        runs: Array.isArray(runs) ? runs : [],
+        total: Number.isFinite(total) ? total : runs.length
+      };
+    },
     async localBytes(path) {
       const response = await fetch(`${base}${path}`, { credentials: 'same-origin' });
       if (!response.ok) {
