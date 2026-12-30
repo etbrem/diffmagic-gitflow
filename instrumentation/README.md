@@ -18,7 +18,7 @@ instrumentation/
   manifest.json        pins, patch order, allowlists, event names
   AUDIT.md             phase 1 call-graph audit at the pinned revisions
   events.schema.json   contract for one timings_detail.jsonl line
-  patches/             P-001..P-006 .patch files, all ready
+  patches/             P-001..P-009 .patch files, all ready
   scripts/
     apply-patches.sh       verify pins -> git apply --check -> apply, fail closed
     validate-patches.py    static validation of manifest + patch files
@@ -98,6 +98,13 @@ P-006 per-file `viewer.diffs`).
 | P-004 | difftastic | `src/main.rs` | `difft.process`, `tsp.parse`, `json.read`/`json.parse`/`json.rebuild`, `match.*`, `output.*` |
 | P-005 | java | `novel_components.py` | `json.load`, `result.parse`, `components.build`, `components.report` |
 | P-006 | java | `precompute_diffs.py` | `viewer.diffs` |
+| P-009 | java | `Main.java`, `novel_components.py` | trace logging on stdout / `log.txt` (no new schema events) |
+
+P-009 ports the timestamped trace logging (`logWithTimestamp` in `Main.java`,
+`_trace` in `novel_components.py`) from the fork commit `221888f3`. It emits no
+`timings_detail.jsonl` events; it is gated at runtime by
+`DIFFMAGIC_INSTRUMENTATION` (`0`/`off` makes both helpers no-ops, unset defaults
+to on), belt-and-braces with the build-time `INSTRUMENTATION=off` path.
 
 Every patch is fail-open: if the sink is unset or unwritable, if the mode is
 `0`, or if the emitter itself throws, the run continues exactly as before.
@@ -126,7 +133,8 @@ instrumentation/tests/validate-detail.py data/<run_id> --expect-none   # INSTRUM
 - Phase 0 (skeleton): this tree.
 - Phase 1 (audit): `AUDIT.md`, call sites named at the pins.
 - Phase 2 (patches, event contract, all languages): P-001, P-002, P-003,
-  P-004, P-005, P-006 authored, `ready` in the manifest, gated by
+  P-004, P-005, P-006, P-007, P-008 and P-009 (trace logging) authored,
+  `ready` in the manifest, gated by
   `validate-patches.py` + `apply-patches.sh` and smoke-tested for the shell and
   Python parts (no JDK here; Java patches are verified by `git apply` only and
   need the cloud build). P-004 (Rust) compiles in the image build.

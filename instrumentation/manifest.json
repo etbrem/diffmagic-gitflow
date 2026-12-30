@@ -183,6 +183,18 @@
         "src/main.rs"
       ],
       "note": "LIN-19 per-run FILES_DIR / DIFFMAGIC_FILES_DIR propagation (Technion path fallback preserved)"
+    },
+    {
+      "id": "P-009",
+      "tree": "java",
+      "status": "ready",
+      "patch": "patches/P-009-logging.patch",
+      "sha256": "f11235e2e01e0b2ccc6ae9f438bbd523ec4f634c93ea76cdb55e54600b75a616",
+      "targets": [
+        "diffmagicmaven/src/main/java/Main.java",
+        "novel_components.py"
+      ],
+      "note": "timestamped trace logging (Main.logWithTimestamp, novel_components._trace), gated at runtime by DIFFMAGIC_INSTRUMENTATION (D-004); temporary exclamation markers dropped (D-003/D-007); no new schema events"
     }
   ]
 }
