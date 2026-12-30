@@ -47,3 +47,8 @@
 The related viewer exploration in `personal34/ws-diffmagic` is documented in its `misc/conversations/distribution/github-pr-viewer/` workspace, especially PR #11. This Gitflow workspace records the execution/distribution decisions specific to this repository.
 
 The repository's shared working conventions are in [../../../playbooks/conversations.md](../../../playbooks/conversations.md) and [../../../playbooks/plan.md](../../../playbooks/plan.md).
+
+
+## Authentication/session architecture workstream
+
+The separate authentication/session design investigation is documented in [`misc/conversations/engineering/diffmagic-gitflow-auth/`](../diffmagic-gitflow-auth/README.md). Use it for the reload sign-in issue, PR #21 assessment, Cloudflare BFF proposal, token custody, replay/CSRF design and VPS-1 Gate security-pattern research. This does not replace the existing Pages/artifact/viewer documentation above.

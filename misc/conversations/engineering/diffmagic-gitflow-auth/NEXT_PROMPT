@@ -1,0 +1,65 @@
+Continue the Diffmagic GitHub Pages BFF implementation and staging-readiness review.
+
+Repository: etbrem/diffmagic-gitflow
+Architecture workspace: misc/conversations/engineering/diffmagic-gitflow-auth/
+Implementation PR: #23 (open draft, base gh-pages)
+Documentation PR: #22 (open draft)
+Interim browser-storage PR: #21 (open draft; leave untouched)
+
+## User authorization and finalized decisions
+
+The user explicitly authorized starting implementation and asked to finalize session expiry/logout and finish the reverse proxy.
+
+1. **Hosting:** use a Worker hostname under the existing etbrem3.workers.dev namespace. The candidate Worker script name diffmagic-gitflow was checked against the connected Cloudflare account and is currently unused; the account workers.dev subdomain is etbrem3, giving candidate origin https://diffmagic-gitflow.etbrem3.workers.dev. It is not deployed or reserved; recheck before deployment. No custom domain or zone is needed.
+2. **Static hosting:** retain GitHub Pages as the static origin. The Worker is the browser origin and reverse-proxies the fixed Pages project path. Git pushes remain the static publishing mechanism.
+3. **Session expiry:** 30-day idle timeout and 180-day absolute lifetime. Authenticated API/session activity extends only idle expiry; static requests do not. Refresh does not extend absolute expiry. Effective expiry is the earlier of 180 days and GitHub refresh-token expiry.
+4. **Cookie:** persistent opaque host-only __Host-dm_session cookie, Secure, HttpOnly, SameSite=Lax, Path=/, no Domain. Browser restart restores a valid session; server-side idle/absolute expiry remains authoritative.
+5. **Logout:** normal sign-out revokes only the local BFF session, deletes its encrypted token envelopes and clears the cookie. It does not revoke the user's GitHub App grant or remove the App installation. A future App disconnect is a separate explicit and confirmed action.
+6. **Viewer operations:** preserve all current read and write features, including workflow dispatch and repository setup/install writes. Optional feature gating and permission reduction are future work.
+7. **Authorization boundary:** GitHub user authorization; never use a broad installation token as a substitute.
+
+## Implementation in PR #23
+
+Branch: feat/cloudflare-bff-session-proxy
+
+Files include:
+- cloudflare/src/index.js — Worker routes, OAuth login/callback, BFF API, fixed Pages reverse proxy.
+- cloudflare/src/durable-objects.js — one-use OAuth transaction and per-session Durable Object state, token refresh, expiry alarms, revocation and idempotency.
+- cloudflare/src/github-routes.js — finite GitHub method/path/query/body allowlist.
+- cloudflare/src/security.js — AES-GCM, cookie, hashing and validated Pages path helpers.
+- cloudflare/wrangler.toml.example — workers.dev and SQLite Durable Object configuration template.
+- docs/cloudflare-bff-setup.md — staging/deployment instructions and policy.
+- auth/bootstrap.mjs, viewer-github.mjs, viewer-config.mjs, viewer.js and index.html — browser session restore and same-origin BFF calls.
+- cloudflare/test/security.test.mjs and .github/workflows/cloudflare-bff-check.yml — automated syntax/security/route/path tests.
+
+Implementation properties:
+- GitHub tokens never return to browser JavaScript. Access and refresh tokens are encrypted at rest with AES-256-GCM, fresh 96-bit IVs and AAD bound to session/user/token type.
+- OAuth state and PKCE verifier are server-side; verifier is encrypted and consumed once with a browser-binding cookie.
+- Refresh rotation is serialized and fails closed after an ambiguous provider/storage outcome. Never retry the old refresh token.
+- Session alarms clean up at idle and absolute expiry; request-time checks remain authoritative.
+- Same-origin browser Fetch Metadata, exact Origin, synchronizer CSRF and durable idempotency protect writes.
+- GitHub API methods/paths/queries/bodies are allowlisted; no caller-controlled upstream URL.
+- Artifact ZIPs are streamed server-side, GitHub Authorization is not forwarded to storage, storage URL host is restricted to HTTPS Azure Blob Storage and size is capped at 50 MiB.
+- Static proxy maps root/nested paths to fixed Pages origin/project path, strips browser credentials and Pages cookies, rewrites same-project redirects, uses bounded cache policy and bounded upstream timeouts.
+- /auth/bootstrap.mjs is the only static /auth path explicitly proxied; login/callback/API routes are handled by the Worker.
+
+## Immediate next tasks
+
+1. PR #23 current head is `2f8dd4d`; it is OPEN/DRAFT and mergeable. Latest GitHub Actions passed: Worker/browser syntax checks, 17 Node tests and Wrangler v4 dry-run build. Recheck status before continuing.
+2. Fix any syntax/test failures. Review the complete diff, especially route coverage against every current frontend read/write call and strict body validators.
+3. Review OAuth callback URL, offline_access, token refresh response shape and refresh-token rotation against current official GitHub docs.
+4. Verify Worker runtime compatibility for Durable Object RPC/storage alarms, AbortSignal.any/timeout, streaming Response bodies and multiple Set-Cookie headers. Do not deploy merely to test without an approved staging plan.
+5. Reconcile parent GITHUB_PAGES.md and SECURITY.md read-only claims with the deployed write-capable viewer.
+6. Check whether the candidate Worker name is available in the connected Cloudflare account. Do not deploy or create secrets.
+7. Before live OAuth tests, ask the user to approve a separate staging GitHub App (recommended) or another safe callback strategy. Do not alter the production App callback/permissions.
+8. Verify the actual GitHub App registered permissions. Do not assume the frontend declaration is the registered configuration.
+9. Prepare an isolated staging acceptance checklist for OAuth, callback replay, browser restart, 30-day idle, 180-day absolute expiry, refresh concurrency/crash, local logout, private repositories, all API writes, artifact ZIP streaming, proxy paths/redirects/cache and Git-push propagation.
+10. Keep PR #23 draft and do not merge or deploy until tests pass and the user separately approves staging/cutover.
+
+## Safety boundaries
+
+- No production Worker deployment, Durable Object provisioning, secrets, GitHub App registration/callback/permission changes, DNS, Cloudflare Access changes or Pages cutover without explicit approval.
+- Do not modify or remove the existing Pages/exchange Worker rollback path.
+- Do not merge/close PR #21 or PR #22 without explicit instruction.
+- Do not expose tokens, secrets, PKCE verifiers, CSRF tokens, encryption keys or signed artifact URLs in logs, output or source.
+- Keep all GitHub API operations under the authenticated user's access and App permission intersection.
